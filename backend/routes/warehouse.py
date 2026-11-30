@@ -1310,9 +1310,16 @@ def create_movement():
                 return error_response('transaction_date harus format tanggal (YYYY-MM-DD)'), 400
 
         # Create movement record
+        #
+        # Pemindahan ditulis sebagai DUA baris (keluar dari asal, masuk ke
+        # tujuan), sama seperti alur Pemindahan Barang. Satu baris bertanda
+        # 'out' untuk barang yang cuma pindah gudang membuat saldo berjalan di
+        # laporan mutasi menyusut seolah barangnya hilang - Bu Lisa melihat
+        # rayon 2.168,7 padahal stoknya 2.368,7 (2026-11-30). Baris keduanya
+        # ditulis sesudah stoknya dipindah, di bawah.
         movement = record_inventory_transaction(
             transaction_date=tanggal or None,
-            transaction_type='transfer' if movement_type == 'transfer' else ('adjustment' if movement_type == 'adjust' else movement_type),
+            transaction_type='transfer_out' if movement_type == 'transfer' else ('adjustment' if movement_type == 'adjust' else movement_type),
             direction=txn_direction,
             quantity=quantity,
             product_id=product_id,
@@ -1420,11 +1427,14 @@ def create_movement():
                 from_query = from_query.filter(Inventory.batch_number == requested_batch)
             from_inventory = from_query.with_for_update().first()
 
-            if not from_inventory or from_inventory.quantity_available < quantity:
+            if not from_inventory or float(from_inventory.quantity_available or 0) < quantity:
                 return error_response('Insufficient stock at source location'), 400
 
-            from_inventory.quantity_on_hand -= quantity
-            from_inventory.quantity_available -= quantity
+            # Kolomnya Numeric (Decimal); `quantity` datang sebagai float.
+            # Mengurangkan float langsung ke Decimal melempar TypeError dan
+            # seluruh pemindahan gagal - ketahuan waktu menulis tes 2026-11-30.
+            from_inventory.quantity_on_hand = float(from_inventory.quantity_on_hand or 0) - quantity
+            from_inventory.quantity_available = float(from_inventory.quantity_available or 0) - quantity
 
             # Update source location occupied
             from_location = db.session.get(WarehouseLocation, from_location_id)
@@ -1441,8 +1451,8 @@ def create_movement():
             ).with_for_update().first()
 
             if to_inventory:
-                to_inventory.quantity_on_hand += quantity
-                to_inventory.quantity_available += quantity
+                to_inventory.quantity_on_hand = float(to_inventory.quantity_on_hand or 0) + quantity
+                to_inventory.quantity_available = float(to_inventory.quantity_available or 0) + quantity
             else:
                 to_inventory = Inventory(
                     product_id=product_id,
@@ -1464,6 +1474,20 @@ def create_movement():
             to_location = db.session.get(WarehouseLocation, to_location_id)
             if to_location:
                 to_location.occupied = float(to_location.occupied or 0) + quantity
+
+            # Kaki kedua: barang masuk di gudang tujuan. Dengan dua kaki, saldo
+            # berjalan pemindahan berjumlah nol - barangnya memang tidak ke mana-mana.
+            record_inventory_transaction(
+                transaction_date=tanggal or None,
+                transaction_type='transfer_in', direction='in', quantity=quantity,
+                product_id=product_id, material_id=material_id,
+                from_location_id=from_location_id, to_location_id=to_location_id,
+                reference_number=data.get('reference_number'), reference_type=data.get('reference_type'),
+                reference_id=data.get('reference_id'), batch_number=effective_batch,
+                lot_number=data.get('lot_number'), unit_cost=unit_cost,
+                total_cost=round(quantity * unit_cost, 2) if unit_cost else None,
+                notes=data.get('notes'), created_by=user_id,
+            )
         
         elif movement_type == 'adjust':
             location_id = data.get('location_id')

@@ -199,20 +199,29 @@ def jalankan(berkas, terapkan, username):
                 tujuan.quantity_on_hand = float(tujuan.quantity_on_hand or 0) + keluar
                 tujuan.quantity_available = float(tujuan.quantity_available or 0) + keluar
 
-            record_inventory_transaction(
-                transaction_type='transfer' if tujuan is not None else ('stock_in' if masuk else 'stock_out'),
-                direction='in' if masuk else 'out',
-                quantity=masuk or keluar,
-                material_id=bahan.id,
-                to_location_id=(tujuan.location_id if tujuan is not None else (stok.location_id if masuk else None)),
-                from_location_id=None if masuk else stok.location_id,
-                batch_number=baris['batch'],
-                reference_type=jenis_referensi,
-                reference_number=kartu.get('referensi') or 'KARTU-GUDANG',
-                notes=baris.get('catatan') or kartu['judul'],
-                transaction_date=baris['tanggal_obj'],
-                created_by=user.id,
-            )
+            ciri = dict(material_id=bahan.id, batch_number=baris['batch'],
+                        reference_type=jenis_referensi,
+                        reference_number=kartu.get('referensi') or 'KARTU-GUDANG',
+                        notes=baris.get('catatan') or kartu['judul'],
+                        transaction_date=baris['tanggal_obj'], created_by=user.id)
+            if tujuan is not None:
+                # Pemindahan ditulis DUA baris: keluar dari asal, masuk ke tujuan.
+                # Satu baris 'out' saja membuat saldo berjalan di laporan mutasi
+                # menyusut seolah barangnya hilang, padahal cuma pindah gudang.
+                record_inventory_transaction(transaction_type='transfer_out', direction='out',
+                                             quantity=keluar, from_location_id=stok.location_id,
+                                             to_location_id=tujuan.location_id, **ciri)
+                record_inventory_transaction(transaction_type='transfer_in', direction='in',
+                                             quantity=keluar, from_location_id=stok.location_id,
+                                             to_location_id=tujuan.location_id, **ciri)
+            else:
+                record_inventory_transaction(
+                    transaction_type='stock_in' if masuk else 'stock_out',
+                    direction='in' if masuk else 'out',
+                    quantity=masuk or keluar,
+                    to_location_id=stok.location_id if masuk else None,
+                    from_location_id=None if masuk else stok.location_id,
+                    **ciri)
         db.session.commit()
         print(f"\nSelesai: {len(rencana)} mutasi dicatat.")
         return 0
