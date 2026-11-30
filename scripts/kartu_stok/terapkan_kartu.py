@@ -23,6 +23,10 @@ Pakai:
     python3 scripts/kartu_stok/terapkan_kartu.py ... --terapkan     # benar-benar menulis
 
 Tanpa `--terapkan` skrip hanya menghitung dan menampilkan hasilnya.
+
+SATU KARTU SEKALI JALAN. Skrip ini tidak tahu baris mana yang sudah pernah
+masuk, jadi menjalankannya dua kali dengan `--terapkan` akan mencatat mutasi
+yang sama dua kali. Uji cobanya dulu, baca hasilnya, baru terapkan.
 """
 import argparse
 import json
@@ -114,16 +118,28 @@ def jalankan(berkas, terapkan, username):
 
         total_keluar = sum(float(b.get('keluar') or 0) for b in kartu['baris'])
         total_masuk = sum(float(b.get('masuk') or 0) for b in kartu['baris'])
-        sekarang = float(db.session.query(db.func.coalesce(db.func.sum(Inventory.quantity_on_hand), 0))
-                         .filter(Inventory.material_id == bahan.id).scalar() or 0)
+        # Kartu gudang mencatat saldo GUDANG ASALNYA. Untuk baris pemindahan,
+        # barangnya tidak hilang - cuma pindah gudang - jadi membandingkan
+        # kartu dengan stok SELURUH gudang akan selalu meleset sebanyak yang
+        # dipindahkan. Yang dihitung di sini stok di gudang asal saja.
+        lokasi_asal = {r[1].location_id for r in rencana if r[1] is not None}
+        if lokasi_id:
+            lokasi_asal.add(lokasi_id)
+        q = db.session.query(db.func.coalesce(db.func.sum(Inventory.quantity_on_hand), 0)).filter(
+            Inventory.material_id == bahan.id)
+        if lokasi_asal:
+            q = q.filter(Inventory.location_id.in_(lokasi_asal))
+        sekarang = float(q.scalar() or 0)
         sesudah = sekarang + total_masuk - total_keluar
-        print(f"\n  stok sistem sekarang : {sekarang:,.2f} {bahan.primary_uom}")
-        print(f"  masuk / keluar kartu : +{total_masuk:,.2f} / -{total_keluar:,.2f}")
-        print(f"  stok sesudah         : {sesudah:,.2f} {bahan.primary_uom}")
+        dipindah = sum(float(b.get('keluar') or 0) for b in kartu['baris'] if b.get('ke_lokasi'))
+        print(f"\n  stok gudang asal sekarang : {sekarang:,.2f} {bahan.primary_uom}")
+        print(f"  masuk / keluar kartu      : +{total_masuk:,.2f} / -{total_keluar:,.2f}"
+              + (f"  (termasuk {dipindah:,.2f} pindah gudang)" if dipindah else ''))
+        print(f"  stok gudang asal sesudah  : {sesudah:,.2f} {bahan.primary_uom}")
         if 'saldo_akhir_kartu' in kartu:
             selisih = sesudah - float(kartu['saldo_akhir_kartu'])
             tanda = 'COCOK' if abs(selisih) < 0.005 else f'SELISIH {selisih:+,.2f}'
-            print(f"  saldo akhir di kartu : {float(kartu['saldo_akhir_kartu']):,.2f}  -> {tanda}")
+            print(f"  saldo akhir di kartu      : {float(kartu['saldo_akhir_kartu']):,.2f}  -> {tanda}")
             if abs(selisih) >= 0.005:
                 print('\nTIDAK DITERAPKAN - hasilnya tidak sama dengan saldo yang ditulis gudang.')
                 return 1
