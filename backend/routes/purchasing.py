@@ -2459,16 +2459,31 @@ def update_grn(grn_id):
         if not grn:
             return jsonify({'error': 'GRN not found'}), 404
 
-        locked = grn.status == 'approved'
+        # Penerimaan yang sudah DIFAKTUR dengan nilai: jumlahnya tidak boleh
+        # bergeser lagi, dan barang baru tidak boleh menumpang - faktur dan
+        # penerimaan harus tetap bercerita hal yang sama.
+        #
+        # Faktur bernilai NOL tidak menahan apa-apa: tidak ada nilai yang perlu
+        # dijaga kecocokannya. Penerimaan tanpa PO di sini memang selalu
+        # berfaktur Rp 0 (dibuat untuk melengkapi dokumen), dan itulah yang
+        # membuat gudang tidak bisa menambah barang yang terlewat (2026-11-26).
+        #
+        # Pencarian fakturnya lewat PO maupun lewat grn_id: penerimaan tanpa PO
+        # hanya tertaut ke fakturnya lewat grn_id, jadi sebelumnya penerimaan
+        # semacam itu TIDAK pernah terhitung difaktur sama sekali.
+        syarat_faktur = [Invoice.invoice_type == 'purchase', Invoice.status != 'cancelled',
+                         Invoice.total_amount > 0]
+        tautan = [Invoice.grn_id == grn.id]
+        if grn.po_id:
+            tautan.append(Invoice.purchase_order_id == grn.po_id)
+        faktur_bernilai = Invoice.query.filter(db.or_(*tautan), *syarat_faktur).first()
 
-        invoiced = Invoice.query.filter(
-            Invoice.purchase_order_id == grn.po_id,
-            Invoice.invoice_type == 'purchase',
-            Invoice.status != 'cancelled'
-        ).first() if grn.po_id else None
+        # Stok sudah lahir sejak penerimaan disimpan, jadi JUMLAH baris yang ada
+        # tetap tidak bisa diubah begitu disetujui - mengubahnya membuat catatan
+        # dan stok fisik berselisih tanpa jejak. Menambah barang baru lain
+        # perkara: barang tambahan membawa stoknya sendiri.
+        locked = grn.status == 'approved' or bool(faktur_bernilai)
         data = request.get_json() or {}
-        if invoiced and not locked:
-            locked = True
         # location_id TIDAK ikut terkunci: mengubah gudang itu memindahkan barang,
         # bukan mengubah nilai penerimaan, dan stoknya ikut dipindahkan di bawah.
         stock_fields = {'quantity_accepted', 'quantity_rejected'}
@@ -2497,7 +2512,10 @@ def update_grn(grn_id):
                 for f in stock_fields:
                     if f in item_data and item_data[f] is not None and str(item_data[f]) != str(getattr(gi, f)) \
                             and float(item_data[f]) != float(getattr(gi, f) or 0):
-                        return jsonify({'error': 'Jumlah tidak bisa diubah karena GRN sudah disetujui atau difaktur. Ubah gudang, catatan, batch, lot, tanggal, atau buat retur.'}), 400
+                        return jsonify({'error': 'Jumlah tidak bisa diubah karena stoknya sudah masuk gudang. '
+                                                 'Barang yang terlewat bisa DITAMBAH di layar ini; untuk mengurangi '
+                                                 'jumlah pakai Retur Pembelian atau Penyesuaian Stok. Gudang, catatan, '
+                                                 'batch, lot, dan tanggal tetap bisa diubah.'}), 400
 
         new_no = (data.get('grn_number') or '').strip()
         if new_no and new_no != grn.grn_number:
@@ -2536,10 +2554,10 @@ def update_grn(grn_id):
                     # koreksi. Baris yang tidak menunjuk barang apa pun (sisa
                     # baris kosong di layar) tetap dilewati.
                     if item_data.get('product_id') or item_data.get('material_id'):
-                        if locked:
+                        if faktur_bernilai:
                             db.session.rollback()
-                            return jsonify({'error': 'Penerimaan ini sudah difaktur, barang baru tidak bisa '
-                                                     'ditambahkan. Buat penerimaan tersendiri.'}), 400
+                            return jsonify({'error': f'Penerimaan ini sudah difaktur ({faktur_bernilai.invoice_number}), '
+                                                     'barang baru tidak bisa ditambahkan. Buat penerimaan tersendiri.'}), 400
                         try:
                             baru_item, baris_jurnal, nilai = _tambah_item_saat_koreksi(grn, item_data, user_id)
                         except ValueError as e:

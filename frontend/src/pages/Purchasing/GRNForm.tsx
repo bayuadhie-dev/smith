@@ -424,7 +424,7 @@ export default function GRNForm() {
           <div className="fn-label mb-1.5">PEMBELIAN · PENERIMAAN BARANG</div>
           <h1 className="text-[28px] font-semibold text-gray-900 dark:text-white tracking-tight leading-tight">{isEdit ? `Koreksi GRN ${grnNumber}` : 'Penerimaan Barang (GRN)'}</h1>
           <p className="text-sm text-gray-500 dark:text-gray-400">
-            {isEdit ? 'Data pengiriman, lot, tanggal, dan catatan bisa diubah (juga setelah disetujui). Jumlah dan gudang terkunci setelah disetujui atau difaktur.' : 'Pilih pemasok, lalu ambil dari PO atau tambahkan barang manual. Stok bertambah saat disimpan; jasa tidak perlu gudang.'}
+            {isEdit ? 'Barang yang terlewat bisa ditambahkan di bawah, dan stoknya ikut bertambah. Data pengiriman, gudang, batch, lot, tanggal, dan catatan juga bisa diubah. Yang terkunci hanya JUMLAH barang yang sudah tercatat - untuk menguranginya pakai Retur Pembelian atau Penyesuaian Stok.' : 'Pilih pemasok, lalu ambil dari PO atau tambahkan barang manual. Stok bertambah saat disimpan; jasa tidak perlu gudang.'}
           </p>
         </div>
       </div>
