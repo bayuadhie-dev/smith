@@ -41,7 +41,7 @@ def test_berisi_produk_dan_bahan_dalam_satu_berkas(client, auth_headers, barang)
     kode = [b[0] for b in semua[1:]]
     assert 'FG-UJI-01' in kode and 'RM-UJI-01' in kode
     # Judul kolom bahasa orang, bukan nama kolom tabel.
-    assert semua[0][:4] == ['Kode', 'Nama Barang', 'Kelompok', 'Jenis']
+    assert semua[0][:4] == ['Kode', 'Nama Barang', 'Golongan', 'Jenis']
     # Baris judul dibekukan dan penyaring menyala - itu yang bikin "rapi".
     assert wb['Semua Barang'].freeze_panes == 'A2'
     assert wb['Semua Barang'].auto_filter.ref

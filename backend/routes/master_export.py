@@ -49,17 +49,29 @@ JENIS_BARANG = {
 }
 
 
+def _kategori(obj):
+    """Material menyimpan kategorinya sebagai teks; Product lewat tabel kategori.
+    Tanpa ini kolom Kategori kosong untuk seluruh produk."""
+    teks = getattr(obj, 'category', None)
+    if isinstance(teks, str):
+        return teks
+    kat = getattr(obj, 'category', None) or getattr(obj, 'product_category', None)
+    if kat is not None and hasattr(kat, 'name'):
+        return kat.name
+    return getattr(obj, 'nonwoven_category', '') or ''
+
+
 def _baris(obj, kelompok_barang, stok, dengan_harga, harga):
     baris = [
         obj.code, obj.name, kelompok_barang,
         JENIS_BARANG.get(obj.material_type, (obj.material_type or '').replace('_', ' ').title()),
-        obj.category or '', getattr(obj, 'kelompok', '') or '',
-        obj.primary_uom or '', obj.secondary_uom or '',
+        _kategori(obj), getattr(obj, 'kelompok', '') or '',
+        obj.primary_uom or '', obj.secondary_uom or '-',
         round(stok, 2), float(getattr(obj, 'min_stock_level', 0) or 0),
         int(getattr(obj, 'lead_time_days', 0) or 0),
-        getattr(obj, 'ppn_code', '') or '',
-        'Ya' if getattr(obj, 'require_batch', False) else '',
-        'Ya' if getattr(obj, 'require_expiry', False) else '',
+        getattr(obj, 'ppn_code', '') or '-',
+        'Ya' if getattr(obj, 'require_batch', False) else '-',
+        'Ya' if getattr(obj, 'require_expiry', False) else '-',
         'Aktif' if obj.is_active else 'Nonaktif',
     ]
     if dengan_harga:
@@ -116,11 +128,8 @@ def unduh_master_barang():
     dengan_harga = boleh_lihat_uang(user, perms)
 
     stok_produk, stok_bahan = _stok_per_barang()
-    pemasok = {}
-    for m in Material.query.filter(Material.supplier_id.isnot(None)).all():
-        pemasok[m.id] = m.supplier.company_name if m.supplier else ''
 
-    kepala = ['Kode', 'Nama Barang', 'Kelompok', 'Jenis', 'Kategori', 'Kelompok Accurate',
+    kepala = ['Kode', 'Nama Barang', 'Golongan', 'Jenis', 'Kategori', 'Kelompok',
               'Satuan', 'Satuan ke-2', 'Stok Saat Ini', 'Stok Minimum', 'Lead Time (hari)',
               'Kode PPN', 'Wajib Batch', 'Wajib Kedaluwarsa', 'Status']
     if dengan_harga:
