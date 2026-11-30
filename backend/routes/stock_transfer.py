@@ -119,6 +119,42 @@ def sources():
     return jsonify({'sources': out}), 200
 
 
+@stock_transfer_bp.route('/location-stock/<int:loc_id>', methods=['GET'])
+@jwt_required()
+@require_permission('warehouse.view')
+def location_stock(loc_id):
+    """Isi satu lokasi gudang, siap dipakai sebagai baris pemindahan.
+
+    Dipakai pemindahan TANPA dokumen: barang yang sudah terlanjur ada di satu
+    gudang dan mau dipindah ke gudang lain (mis. bahan trial dari Gudang
+    Persiapan ke Gudang Spunlace) tidak punya Permintaan Barang maupun
+    Penerimaan Barang yang bisa jadi sumber. Sebelum ini layar pemindahan tidak
+    punya jalan untuk itu sama sekali (2026-11-26).
+    """
+    baris = []
+    for inv in (Inventory.query
+                .filter(Inventory.location_id == loc_id, Inventory.quantity_available > 0)
+                .all()):
+        obj = (db.session.get(Material, inv.material_id) if inv.material_id
+               else db.session.get(Product, inv.product_id) if inv.product_id else None)
+        if obj is None:
+            continue
+        jenis_fg = getattr(obj, 'material_type', None) == 'finished_goods'
+        baris.append({
+            'material_id': inv.material_id, 'product_id': inv.product_id,
+            'item_code': getattr(obj, 'code', None), 'item_name': getattr(obj, 'name', None),
+            'uom': getattr(obj, 'primary_uom', None) or getattr(obj, 'unit_of_measure', None),
+            'quantity': float(inv.quantity_available or 0),
+            'batch_number': inv.batch_number,
+            'stock_status': inv.stock_status,
+            # Barang jadi tetap wajib lewat Packing List - ditandai di sini supaya
+            # layarnya bisa menjelaskan, bukan baru ditolak waktu disimpan.
+            'butuh_packing_list': jenis_fg,
+        })
+    baris.sort(key=lambda b: ((b['item_name'] or ''), (b['batch_number'] or '')))
+    return jsonify({'lines': baris}), 200
+
+
 @stock_transfer_bp.route('', methods=['GET'])
 @jwt_required()
 @require_permission('warehouse.view')
