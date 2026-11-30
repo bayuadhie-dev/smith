@@ -2226,6 +2226,16 @@ def delete_grn(grn_id):
         for t in masuk + keluar:
             db.session.delete(t)
 
+        # Baris stok menyimpan penunjuk ke penerimaan yang melahirkannya
+        # (inventory.grn_id). Kalau barisnya masih bersisa - karena batch yang
+        # sama juga diterima lewat penerimaan lain - penunjuk itu menahan
+        # penghapusan: "violates foreign key constraint inventory_grn_id_fkey"
+        # (kejadian waktu menghapus BPB-26/11/014 yang batchnya kembar dengan
+        # BPB-26/11/014-1). Penunjuknya dilepas; stoknya sendiri sudah dikurangi
+        # di atas sebanyak yang memang datang dari penerimaan ini.
+        Inventory.query.filter(Inventory.grn_id == grn.id).update({'grn_id': None},
+                                                                  synchronize_session=False)
+
         _balik_jurnal_penerimaan(grn, int(get_jwt_identity()))
 
         po_id = grn.po_id
