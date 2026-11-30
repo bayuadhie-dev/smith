@@ -6,6 +6,10 @@ polyester): tanggal, masuk, keluar, saldo, keterangan. Barang datangnya sudah
 tercatat di sistem lewat penerimaan, tapi PEMAKAIANNYA belum - jadi saldo
 sistem lebih besar daripada saldo buku gudang.
 
+Baris kartu bisa berupa pemasukan, pengeluaran, atau PEMINDAHAN antar gudang
+(`ke_lokasi`) - bahan trial spunlace memang dipindah dulu dari Gudang Bahan Baku
+ke Gudang Spunlace, baru dipakai di sana lewat input produksi.
+
 Skrip ini memindahkan baris pemakaian/pemasukan itu apa adanya:
 - mengurangi (atau menambah) batch yang DISEBUT di kartu, bukan batch mana pun
   yang kebetulan paling tua. Kartu menyebut nomor bal yang diambil, dan itu
@@ -98,8 +102,9 @@ def jalankan(berkas, terapkan, username):
 
         for baris, _stok, masuk, keluar, sisa in rencana:
             gerak = f"+{masuk:,.2f}" if masuk else f"-{keluar:,.2f}"
+            tujuan = f" -> {baris['ke_lokasi']}" if baris.get('ke_lokasi') else ''
             print(f"  {baris['tanggal']}  {(baris['batch'] or '(tanpa batch)'):<34s} {gerak:>12s}  sisa batch {sisa:>10,.2f}"
-                  f"   {baris.get('catatan') or ''}")
+                  f"{tujuan}   {baris.get('catatan') or ''}")
 
         if kurang:
             print('\nTIDAK DITERAPKAN - ada baris yang tidak cocok dengan stok sistem:')
@@ -145,12 +150,33 @@ def jalankan(berkas, terapkan, username):
                 dibuat[batch] = stok
             stok.quantity_on_hand = float(stok.quantity_on_hand or 0) + selisih
             stok.quantity_available = float(stok.quantity_available or 0) + selisih
+            # Pemindahan: barangnya tidak hilang, pindah gudang. Baris stok di
+            # gudang tujuan dibuat kalau belum ada, dan mutasinya mencatat dua
+            # ujungnya sekaligus (dari mana, ke mana).
+            tujuan = None
+            if baris.get('ke_lokasi'):
+                from models.warehouse import WarehouseLocation
+                lok_tujuan = WarehouseLocation.query.filter_by(location_code=baris['ke_lokasi']).first()
+                if not lok_tujuan:
+                    raise SystemExit(f"Lokasi tujuan {baris['ke_lokasi']} tidak ada")
+                tujuan = Inventory.query.filter_by(material_id=bahan.id, location_id=lok_tujuan.id,
+                                                   batch_number=baris['batch'] or None).first()
+                if not tujuan:
+                    tujuan = Inventory(material_id=bahan.id, location_id=lok_tujuan.id,
+                                       batch_number=baris['batch'] or None,
+                                       quantity_on_hand=0, quantity_available=0,
+                                       stock_status='available', is_active=True)
+                    db.session.add(tujuan)
+                    db.session.flush()
+                tujuan.quantity_on_hand = float(tujuan.quantity_on_hand or 0) + keluar
+                tujuan.quantity_available = float(tujuan.quantity_available or 0) + keluar
+
             record_inventory_transaction(
-                transaction_type='stock_in' if masuk else 'stock_out',
+                transaction_type='transfer' if tujuan is not None else ('stock_in' if masuk else 'stock_out'),
                 direction='in' if masuk else 'out',
                 quantity=masuk or keluar,
                 material_id=bahan.id,
-                to_location_id=stok.location_id if masuk else None,
+                to_location_id=(tujuan.location_id if tujuan is not None else (stok.location_id if masuk else None)),
                 from_location_id=None if masuk else stok.location_id,
                 batch_number=baris['batch'],
                 reference_type='kartu_stok_manual',
