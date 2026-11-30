@@ -1,7 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import { Link } from 'react-router-dom';
-import { PencilIcon, ArrowUpTrayIcon } from '@heroicons/react/24/outline';
+import { PencilIcon, ArrowUpTrayIcon, ArrowDownTrayIcon } from '@heroicons/react/24/outline';
 import SearchableSelect from '../../components/SearchableSelect';
 import AccountSlotSelector from '../../components/Finance/AccountSlotSelector';
 import axiosInstance from '../../utils/axiosConfig';
@@ -83,6 +83,7 @@ export default function MasterDataBarangTab() {
   // Pencarian, saringan jenis, dan halaman disimpan di URL supaya kembali ke
   // tempat yang sama kalau halaman ter-refresh atau tautannya dibagikan.
   const setUrl = useUrlMulti();
+  const [mengunduh, setMengunduh] = useState(false);
   const [search] = useUrlState<string>('cari', '');
   const [typeFilter] = useUrlState<'all' | Source | 'non_inventory'>(
     'tipe', 'all', ['all', 'product', 'material', 'non_inventory'] as const);
@@ -274,6 +275,28 @@ export default function MasterDataBarangTab() {
   const safePage = Math.min(page, totalPages);
   const isWip = editingRow?.source === 'product' && form.material_type === 'wip';
 
+  /** Unduhan Excel master barang. Berkasnya dibentuk di server (judul bahasa
+   *  Indonesia, stok ikut dihitung, kolom tersaring) - di sini cuma menerima
+   *  dan menyimpannya. */
+  const unduhExcel = async () => {
+    setMengunduh(true);
+    try {
+      const res = await axiosInstance.get('/api/master-data/barang-excel', { responseType: 'blob' });
+      const url = URL.createObjectURL(res.data as Blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `master-barang-${new Date().toISOString().slice(0, 10)}.xlsx`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch {
+      toast.error('Gagal mengunduh berkas Excel');
+    } finally {
+      setMengunduh(false);
+    }
+  };
+
   return (
     <div className="space-y-4">
       <div className="flex justify-between items-center gap-4 flex-wrap">
@@ -288,6 +311,15 @@ export default function MasterDataBarangTab() {
           <ArrowUpTrayIcon className="h-5 w-5" />
           Import Excel
         </Link>
+        {/* Beda dengan ekspor di Pusat Impor: yang itu berbentuk template
+            Accurate untuk diunggah balik, yang ini untuk dibaca - judul bahasa
+            Indonesia, stok saat ini ikut, kolom tersaring dan terbekukan. */}
+        <button type="button" onClick={unduhExcel} disabled={mengunduh}
+          className="btn-secondary inline-flex items-center gap-2 whitespace-nowrap disabled:opacity-50"
+          title="Unduh daftar barang dalam Excel yang siap dibaca">
+          <ArrowDownTrayIcon className="h-5 w-5" />
+          {mengunduh ? 'Menyiapkan...' : 'Unduh Excel'}
+        </button>
         <select className="input-field w-auto" value={typeFilter} onChange={(e) => setTypeFilter(e.target.value)}>
           <option value="all">Semua Tipe</option>
           <option value="product">Product</option>

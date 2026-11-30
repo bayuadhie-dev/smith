@@ -463,6 +463,7 @@ def create_app(config_class=Config):
     from routes.materials_crud import materials_crud_bp
 
     from routes.master_data_import import master_data_import_bp
+    from routes.master_export import master_export_bp
 
     from routes.spk import spk_bp
 
@@ -528,6 +529,7 @@ def create_app(config_class=Config):
 
     app.register_blueprint(materials_crud_bp, url_prefix='/api/materials')
     app.register_blueprint(master_data_import_bp, url_prefix='/api/master-data')
+    app.register_blueprint(master_export_bp, url_prefix='/api/master-data')
     app.register_blueprint(spk_bp, url_prefix='/api/spk')
     app.register_blueprint(qc_batch_status_bp, url_prefix='/api/qc-batch-status')
 

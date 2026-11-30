@@ -1,7 +1,7 @@
 from flask import Blueprint, request, jsonify
 from flask_jwt_extended import jwt_required
 from utils.auth_decorators import require_permission
-from utils.pemilik import adalah_pemilik
+from utils.akses_uang import boleh_lihat_uang
 from models import db, SalesOrder, WorkOrder, Inventory, Machine, Product, Material, User, Customer, Supplier, PurchaseOrder
 from utils.i18n import success_response, error_response, get_message
 from models.oee import OEERecord, OEEAlert
@@ -511,7 +511,7 @@ def get_module_summaries():
     # admin bisa lebih dari satu (`internalaudit`), dan pemilik minta hanya akun
     # `admin` miliknya yang ikut terbuka tanpa izin (2026-11-26).
     def uang_perusahaan():
-        return adalah_pemilik(user) or 'dashboard.finance' in (perms or set())
+        return boleh_lihat_uang(user, perms if perms is not None else set())
 
     def uang_modul(module):
         return uang_perusahaan() or f'{module}.approve' in (perms or set())
