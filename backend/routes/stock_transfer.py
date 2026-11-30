@@ -92,7 +92,15 @@ def sources():
             rem = _d(it.quantity_accepted) - _already_transferred('grn', g.id, it.material_id, it.product_id)
             if rem > 0:
                 loc = loc or it.location_id
-                lines.append({'material_id': it.material_id, 'product_id': it.product_id, 'item_code': it.item_code, 'item_name': it.item_name,
+                # Baris penerimaan tidak menyimpan kode barang sendiri - kodenya
+                # ada di master yang ditunjuknya. Membaca `it.item_code` membuat
+                # SELURUH daftar sumber gagal (500), jadi layar Pemindahan Barang
+                # tampak kosong sama sekali: tidak ada penerimaan, tidak ada
+                # permintaan, tidak ada packing list. Ketahuan 2026-11-26.
+                master = it.material or it.product
+                lines.append({'material_id': it.material_id, 'product_id': it.product_id,
+                              'item_code': getattr(master, 'code', None),
+                              'item_name': it.item_name or getattr(master, 'name', None),
                               'uom': it.uom, 'quantity': float(rem), 'batch_number': it.batch_number})
         if lines:
             out.append({'source_type': 'grn', 'source_id': g.id, 'source_number': g.grn_number, 'from_location_id': loc, 'lines': lines})
