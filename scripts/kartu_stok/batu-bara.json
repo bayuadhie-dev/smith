@@ -1,0 +1,18 @@
+{
+  "judul": "Kartu stok manual BATU BARA - bahan bakar boiler",
+  "kode_barang": "5100000005",
+  "referensi": "KARTU-GUDANG/BATU-BARA",
+  "lokasi": "WH-RM-01",
+  "saldo_akhir_kartu": 11170,
+  "catatan_sumber": "Buku gudang tulis tangan, difoto 2026-11-26. Barang ini dulu tercatat sebagai non-persediaan sehingga penerimaannya tidak pernah menjadi stok - pemasukannya ikut dimasukkan di sini.",
+  "baris": [
+    {"tanggal": "2026-10-30", "batch": "", "masuk": 9920,   "catatan": "Batu bara - barang datang"},
+    {"tanggal": "2026-11-04", "batch": "", "keluar": 7920,  "catatan": "Batu bara - uji coba pemanasan boiler +/- 1 minggu"},
+    {"tanggal": "2026-11-05", "batch": "", "masuk": 14920,  "catatan": "Batu bara - barang datang (BPB-26/11/001)"},
+    {"tanggal": "2026-11-13", "batch": "", "keluar": 1250,  "catatan": "Batu bara - trial mesin spunlace, 5 bucket @ +/- 250 kg"},
+    {"tanggal": "2026-11-19", "batch": "", "keluar": 250,   "catatan": "Batu bara - trial mesin spunlace, 1 bucket"},
+    {"tanggal": "2026-11-20", "batch": "", "keluar": 1750,  "catatan": "Batu bara - trial mesin spunlace, 7 bucket @ 250 kg"},
+    {"tanggal": "2026-11-21", "batch": "", "keluar": 1500,  "catatan": "Batu bara - trial mesin spunlace, 6 bucket @ 250 kg"},
+    {"tanggal": "2026-11-22", "batch": "", "keluar": 1000,  "catatan": "Batu bara - trial mesin spunlace, 4 bucket @ 250 kg"}
+  ]
+}

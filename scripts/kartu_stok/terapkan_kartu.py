@@ -56,6 +56,18 @@ def jalankan(berkas, terapkan, username):
             raise SystemExit(f"Bahan {kartu['kode_barang']} tidak ada di master")
 
         print(f"Kartu {kartu['judul']}  ->  {bahan.code} {bahan.name} ({bahan.primary_uom})")
+        # Baris pemasukan boleh menciptakan baris stok baru (kartu batu bara:
+        # barangnya belum pernah berstok di sistem karena dulu tercatat sebagai
+        # barang non-persediaan). Lokasinya disebut di berkas kartu.
+        lokasi_bawaan = kartu.get('lokasi')
+        lokasi_id = None
+        if lokasi_bawaan:
+            from models.warehouse import WarehouseLocation
+            lok = WarehouseLocation.query.filter_by(location_code=lokasi_bawaan).first()
+            if not lok:
+                raise SystemExit(f'Lokasi {lokasi_bawaan} tidak ada')
+            lokasi_id = lok.id
+
         rencana, kurang = [], []
         # Saldo per batch dihitung berjalan supaya beberapa baris dari batch yang
         # sama tetap ketahuan kalau totalnya melebihi isi batch itu.
@@ -63,10 +75,14 @@ def jalankan(berkas, terapkan, username):
         for baris in kartu['baris']:
             batch = baris['batch']
             stok = Inventory.query.filter_by(material_id=bahan.id, batch_number=batch).first()
-            if not stok:
+            if not stok and not float(baris.get('masuk') or 0):
                 kurang.append(f"{baris['tanggal']}: batch {batch} tidak ada di stok sistem")
                 continue
-            saldo.setdefault(batch, float(stok.quantity_on_hand or 0))
+            if not stok and not lokasi_id:
+                kurang.append(f"{baris['tanggal']}: batch {batch} belum ada stoknya dan kartu "
+                              f"tidak menyebut lokasi gudang")
+                continue
+            saldo.setdefault(batch, float(stok.quantity_on_hand or 0) if stok else 0.0)
             jumlah = float(baris.get('keluar') or 0)
             masuk = float(baris.get('masuk') or 0)
             saldo[batch] += masuk - jumlah
@@ -108,6 +124,13 @@ def jalankan(berkas, terapkan, username):
 
         for baris, stok, masuk, keluar, _sisa in rencana:
             selisih = masuk - keluar
+            if stok is None:
+                stok = Inventory(material_id=bahan.id, location_id=lokasi_id,
+                                 batch_number=baris['batch'] or None,
+                                 quantity_on_hand=0, quantity_available=0,
+                                 stock_status='available', is_active=True)
+                db.session.add(stok)
+                db.session.flush()
             stok.quantity_on_hand = float(stok.quantity_on_hand or 0) + selisih
             stok.quantity_available = float(stok.quantity_available or 0) + selisih
             record_inventory_transaction(
