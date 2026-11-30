@@ -77,6 +77,10 @@ const AccountingManagement: React.FC<AccountingManagementProps> = ({ initialTab 
   const [loadingJournalDetail, setLoadingJournalDetail] = useState(false);
   const [showAddJournalModal, setShowAddJournalModal] = useState(false);
   const [editingJournalId, setEditingJournalId] = useState<number | null>(null);
+  // Tombol Simpan dikunci selama permintaannya berjalan. Tanpa ini, menekan dua
+  // kali mengirim dua perubahan untuk jurnal yang sama, dan yang kedua berakhir
+  // dengan bentrok nomor jurnal (dilaporkan Finance 2026-11-30).
+  const [menyimpanJurnal, setMenyimpanJurnal] = useState(false);
   const [fxRates, setFxRates] = useState<Record<string, number>>({});
   const [sourceFilter, setSourceFilter] = useUrlFilter<string>('sumber', '')
   const [journalSort, setJournalSort] = useState<{ key: string; dir: 'asc' | 'desc' }>({ key: 'entry_date', dir: 'desc' });
@@ -211,6 +215,8 @@ const AccountingManagement: React.FC<AccountingManagementProps> = ({ initialTab 
       return;
     }
 
+    if (menyimpanJurnal) return;
+    setMenyimpanJurnal(true);
     try {
       // FIX 2026-08-17: POST /finance/accounting/journal-entries never
       // existed in the backend (only GET list + GET detail did) - this
@@ -230,7 +236,9 @@ const AccountingManagement: React.FC<AccountingManagementProps> = ({ initialTab 
       loadData();
     } catch (error: any) {
       console.error('Error creating journal entry:', error);
-      showError(error.response?.data?.error || 'Failed to create journal entry. Please try again.');
+      showError(error.response?.data?.error || 'Jurnal gagal disimpan. Coba lagi.');
+    } finally {
+      setMenyimpanJurnal(false);
     }
   };
 
@@ -876,9 +884,10 @@ const AccountingManagement: React.FC<AccountingManagementProps> = ({ initialTab 
                 </button>
                 <button 
                   type="submit" 
-                  className="px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700"
+                  disabled={menyimpanJurnal}
+                  className="px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 disabled:opacity-50"
                 >
-                  {editingJournalId ? 'Simpan Perubahan' : 'Simpan Jurnal'}
+                  {menyimpanJurnal ? 'Menyimpan...' : editingJournalId ? 'Simpan Perubahan' : 'Simpan Jurnal'}
                 </button>
               </div>
             </form>

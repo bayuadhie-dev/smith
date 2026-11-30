@@ -1,4 +1,6 @@
-from flask import Blueprint, request, jsonify, abort, send_file
+from flask import Blueprint, request, jsonify, abort, send_file, current_app
+from sqlalchemy.exc import IntegrityError
+from werkzeug.exceptions import HTTPException
 from flask_jwt_extended import jwt_required, get_jwt_identity
 from models import db, Invoice, InvoiceItem, Payment, AccountingEntry, CostCenter, Account
 from models.sales import Customer
@@ -1872,12 +1874,34 @@ def update_manual_journal_entry(id):
             return jsonify({'error': 'entry_date wajib diisi (YYYY-MM-DD)'}), 400
 
         base = entry.entry_number.rsplit('-', 1)[0]
-        old = AccountingEntry.query.filter(AccountingEntry.entry_number.like(f'{base}-%'),
-                                           AccountingEntry.reference_type == 'manual_journal').all()
+        # Baris jurnal ini dikunci dulu. Dua orang yang menyimpan jurnal yang
+        # sama hampir bersamaan - atau satu orang yang menekan Simpan dua kali -
+        # dulu sama-sama menghapus baris lama lalu sama-sama menomori ulang ke
+        # nomor yang sama, dan yang kalah berhenti dengan tumpahan pesan Postgres
+        # "duplicate key ... ix_accounting_entries_entry_number" (dilaporkan
+        # Finance 2026-11-30). Dengan kunci ini yang kedua menunggu, lalu melihat
+        # keadaan terbaru.
+        old = (AccountingEntry.query
+               .filter(AccountingEntry.entry_number.like(f'{base}-%'),
+                       AccountingEntry.reference_type == 'manual_journal')
+               .with_for_update()
+               .all())
+        if not old:
+            return jsonify({'error': 'Jurnal ini sudah berubah atau dihapus di tempat lain. '
+                                     'Muat ulang halamannya dulu.'}), 409
         old_pending_ids = {e.reference_id for e in old if e.reference_id}
         for e in old:
             db.session.delete(e)
         db.session.flush()
+
+        # Pastikan nomornya benar-benar bebas sebelum dipakai ulang; kalau masih
+        # ada yang tersisa, ada perubahan lain yang menyelip.
+        tersisa = AccountingEntry.query.filter(AccountingEntry.entry_number.like(f'{base}-%')).count()
+        if tersisa:
+            db.session.rollback()
+            return jsonify({'error': 'Jurnal ini sedang diubah dari tempat lain. '
+                                     'Muat ulang halamannya, lalu ulangi perubahannya.'}), 409
+
         new_base, created = create_manual_journal_core(new_date, data.get('description'), data.get('reference_number'),
                                                        data.get('lines', []), get_jwt_identity())
         for e in created:
@@ -1891,8 +1915,25 @@ def update_manual_journal_entry(id):
     except ValueError as ve:
         db.session.rollback()
         return jsonify({'error': str(ve)}), 400
+    except HTTPException:
+        # get_or_404 dan kawan-kawannya memang melempar HTTPException. Tanpa baris
+        # ini, "jurnalnya tidak ada" ikut tertangkap penangkap umum di bawah dan
+        # berubah jadi 500 berisi pesan mentah - persis jenis layar yang bikin
+        # orang Finance mengira sistemnya rusak.
+        db.session.rollback()
+        raise
+    except IntegrityError:
+        # Nomor jurnal bentrok - hampir selalu karena jurnal yang sama disimpan
+        # dua kali hampir bersamaan. Yang dilihat orang sekarang kalimat, bukan
+        # tumpahan SQL.
+        db.session.rollback()
+        current_app.logger.exception('Bentrok nomor jurnal saat menyimpan perubahan')
+        return jsonify({'error': 'Jurnal ini baru saja diubah dari tempat lain, jadi perubahan Anda '
+                                 'tidak jadi disimpan. Muat ulang halamannya, periksa isinya, lalu '
+                                 'ulangi kalau masih perlu.'}), 409
     except Exception as e:
         db.session.rollback()
+        current_app.logger.exception('Gagal menyimpan perubahan jurnal manual')
         return jsonify({'error': str(e)}), 500
 
 
