@@ -458,6 +458,13 @@ def create_user():
             email=data['email'],
             password_hash='',  # Will be set below
             full_name=data['full_name'],
+            # Telepon, departemen, dan jabatan diisi di form Pengguna Baru tapi
+            # sebelumnya tidak pernah dibaca di sini - ketiganya hilang diam-diam
+            # setiap kali akun dibuat, dan baru muncul kalau akunnya diubah lagi
+            # (ketahuan 2026-11-26 waktu membuat akun Manager Accounting).
+            phone=data.get('phone') or None,
+            department=data.get('department') or None,
+            position=data.get('position') or None,
             is_active=data.get('is_active', True),
             is_admin=data.get('is_admin', False),
             # BUG FIX 2026-08-17: is_super_admin was never read from the
@@ -470,6 +477,18 @@ def create_user():
         new_user.set_password(data['password'])
         
         db.session.add(new_user)
+        db.session.flush()
+
+        # Peran yang dicentang di form ikut dipasang di sini. Dulu layarnya
+        # hanya memasang peran saat MENGUBAH pengguna, jadi akun baru selalu
+        # lahir tanpa peran sama sekali - pemiliknya bisa masuk tapi tidak bisa
+        # membuka apa pun, dan tidak ada pesan apa pun yang memberitahu.
+        role_ids = data.get('role_ids') or []
+        if role_ids:
+            from models.user import Role, UserRole
+            sah = {r.id for r in Role.query.filter(Role.id.in_(role_ids), Role.is_active.is_(True)).all()}
+            for rid in sah:
+                db.session.add(UserRole(user_id=new_user.id, role_id=rid))
         db.session.commit()
         
         return jsonify({
@@ -481,7 +500,8 @@ def create_user():
                 'full_name': new_user.full_name,
                 'is_active': new_user.is_active,
                 'is_admin': new_user.is_admin,
-                'is_super_admin': new_user.is_super_admin
+                'is_super_admin': new_user.is_super_admin,
+                'roles': sorted(sah) if role_ids else [],
             }
         }), 201
         

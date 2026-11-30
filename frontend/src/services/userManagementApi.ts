@@ -38,8 +38,13 @@ export interface CreateUserRequest {
   email: string
   password: string
   full_name: string
+  phone?: string
+  department?: string
+  position?: string
   is_active?: boolean
   is_admin?: boolean
+  /** Peran ikut dikirim saat pembuatan; tanpa ini akun baru lahir tanpa akses. */
+  role_ids?: number[]
 }
 
 export interface UpdateUserRequest {

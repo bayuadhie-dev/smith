@@ -126,16 +126,15 @@ const UserModal: React.FC<UserModalProps> = ({ isOpen, onClose, user, roles }) =
       if (user) {
         // Spread userData directly with id for the API
         await updateUser({ id: user.id, ...userData }).unwrap();
+        if (formData.selectedRoles.length > 0) {
+          await assignUserRoles({ userId: user.id, data: { role_ids: formData.selectedRoles } }).unwrap();
+        }
       } else {
-        await createUser(userData).unwrap();
-      }
-
-      // Assign roles if user exists or after creation
-      if (user && formData.selectedRoles.length > 0) {
-        await assignUserRoles({
-          userId: user.id,
-          data: { role_ids: formData.selectedRoles }
-        }).unwrap();
+        // Peran ikut dikirim saat pembuatan. Sebelumnya pemasangan peran hanya
+        // berjalan untuk pengguna yang SUDAH ada, jadi peran yang dicentang di
+        // form pengguna baru tidak pernah terpasang: akunnya lahir tanpa akses
+        // apa pun, tanpa pesan apa pun (ketahuan 2026-11-26).
+        await createUser({ ...userData, role_ids: formData.selectedRoles }).unwrap();
       }
 
       onClose();
