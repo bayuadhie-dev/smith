@@ -1301,8 +1301,17 @@ def create_movement():
             txn_to_location_id = adj_location_id if txn_direction == 'in' else None
             txn_from_location_id = adj_location_id if txn_direction == 'out' else None
 
+        # Tanggal kejadian boleh diisi (kartu stok manual yang dimasukkan belakangan).
+        tanggal = data.get('transaction_date')
+        if tanggal:
+            try:
+                tanggal = datetime.fromisoformat(str(tanggal).replace('Z', '+00:00'))
+            except ValueError:
+                return error_response('transaction_date harus format tanggal (YYYY-MM-DD)'), 400
+
         # Create movement record
         movement = record_inventory_transaction(
+            transaction_date=tanggal or None,
             transaction_type='transfer' if movement_type == 'transfer' else ('adjustment' if movement_type == 'adjust' else movement_type),
             direction=txn_direction,
             quantity=quantity,

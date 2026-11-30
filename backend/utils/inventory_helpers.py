@@ -56,6 +56,7 @@ def record_inventory_transaction(
     balance_before=None, balance_after=None,
     status='completed', notes=None, created_by=None,
     accounting_entry_number=None, accounting_entry_status=None,
+    transaction_date=None,
 ):
     """Single entry point for writing to InventoryTransaction - the unified
     stock ledger (2026-09-21 migration, replaces the old per-module
@@ -87,7 +88,11 @@ def record_inventory_transaction(
     txn = InventoryTransaction(
         transaction_number=generate_number('TXN', InventoryTransaction, 'transaction_number'),
         transaction_type=transaction_type,
-        transaction_date=get_local_now(),
+        # Tanggal boleh diisi pemanggil untuk pencatatan yang menyusul kejadiannya
+        # (mis. kartu stok manual gudang yang baru dimasukkan ke sistem). Tanpa ini
+        # semua mutasi lama tercatat bertanggal hari pemasukan datanya, dan kartu
+        # stok sistem tidak akan pernah cocok dengan buku gudang.
+        transaction_date=transaction_date or get_local_now(),
         product_id=product_id,
         material_id=material_id,
         quantity=quantity,
