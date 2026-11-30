@@ -3388,12 +3388,31 @@ def get_cash_flow_report():
         from datetime import date as date_cls
         from utils.finance_helpers import get_real_cash_flow, get_cash_balance_as_of
 
-        year = request.args.get('year', get_local_now().year, type=int)
-        start_date = date_cls(year, 1, 1)
-        end_date = date_cls(year, 12, 31)
+        # Periode bebas (2026-11-26, permintaan Finance: "pilihan periodenya
+        # hanya tahun ya? minta tambahin bulannya"). `year` tetap diterima untuk
+        # pemanggil lama; kalau date_from/date_to diisi, itu yang dipakai.
+        from datetime import timedelta as _td
+        dari_str = request.args.get('date_from')
+        sampai_str = request.args.get('date_to')
+        if dari_str and sampai_str:
+            try:
+                start_date = datetime.strptime(dari_str, '%Y-%m-%d').date()
+                end_date = datetime.strptime(sampai_str, '%Y-%m-%d').date()
+            except ValueError:
+                return jsonify({'error': 'Tanggal periode harus format YYYY-MM-DD'}), 400
+            if end_date < start_date:
+                return jsonify({'error': 'Tanggal akhir tidak boleh sebelum tanggal awal'}), 400
+            year = end_date.year
+        else:
+            year = request.args.get('year', get_local_now().year, type=int)
+            start_date = date_cls(year, 1, 1)
+            end_date = date_cls(year, 12, 31)
 
         real = get_real_cash_flow(start_date, end_date)
-        beginning_cash = get_cash_balance_as_of(date_cls(year - 1, 12, 31))
+        # Kas awal = saldo sehari sebelum periode mulai, bukan selalu akhir tahun
+        # lalu - kalau tidak, laporan bulan Maret akan mengaku kas awalnya saldo
+        # 31 Desember dan selisihnya lari ke mana-mana.
+        beginning_cash = get_cash_balance_as_of(start_date - _td(days=1))
         ending_cash = beginning_cash + real['net_cash_flow']
 
         cash_flow = {
@@ -3415,7 +3434,11 @@ def get_cash_flow_report():
 
         return jsonify({
             'cash_flow': cash_flow,
-            'period': f"Year {year}",
+            'period': (f"Year {year}" if (start_date.month, start_date.day) == (1, 1)
+                       and (end_date.month, end_date.day) == (12, 31)
+                       else f"{start_date.isoformat()} s/d {end_date.isoformat()}"),
+            'date_from': start_date.isoformat(),
+            'date_to': end_date.isoformat(),
             'message': 'Dihitung dari posting GL riil (Kas/Bank) - bukan estimasi. Investing/financing akan terisi begitu ada transaksi aset tetap/pinjaman yang benar-benar posting ke GL.'
         }), 200
     except Exception as e:

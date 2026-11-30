@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import axiosInstance from '../../utils/axiosConfig';
 import { formatRupiah } from '../../utils/currencyUtils';
@@ -153,6 +153,13 @@ const FinancialReports = () => {
   const [loading, setLoading] = useState(true)
   const [activeReport, setActiveReport] = useState<'income' | 'balance' | 'cashflow'>('income')
   const [selectedYear, setSelectedYear] = useState(new Date().getFullYear())
+  // Bulan untuk Neraca dan Arus Kas (2026-11-26, permintaan Finance: "pilihan
+  // periodenya hanya tahun ya? minta tambahin bulannya"). Kosong = sepanjang
+  // tahun, seperti sebelumnya. Bawaannya bulan berjalan untuk tahun berjalan,
+  // karena neraca "per 31 Desember" di tahun yang belum selesai menyesatkan.
+  const sekarang = new Date()
+  const [selectedMonth, setSelectedMonth] = useState<string>(
+    selectedYear === sekarang.getFullYear() ? String(sekarang.getMonth() + 1).padStart(2, '0') : '')
 
   // Income Statement period selection (2026-10-22): independent of the
   // year dropdown Balance Sheet/Cash Flow still use - harian/mingguan/
@@ -168,6 +175,32 @@ const FinancialReports = () => {
   const [incomeMonth, setIncomeMonth] = useState(new Date().toISOString().slice(0, 7))
   const [incomeCustomFrom, setIncomeCustomFrom] = useState(toISODate(new Date(new Date().getFullYear(), 0, 1)))
   const [incomeCustomTo, setIncomeCustomTo] = useState(toISODate(new Date()))
+  /** Neraca dibaca PER SATU TANGGAL: akhir bulan yang dipilih, atau akhir tahun
+   *  kalau bulannya tidak dipilih. Tanggal akhir bulan dihitung lewat hari ke-0
+   *  bulan berikutnya, jadi Februari tidak perlu diurus sendiri. */
+  const akhirPeriode = useMemo(() => {
+    if (!selectedMonth) return `${selectedYear}-12-31`
+    const akhir = new Date(selectedYear, Number(selectedMonth), 0)
+    return toISODate(akhir)
+  }, [selectedYear, selectedMonth])
+
+  /** Arus kas dibaca per RENTANG: satu bulan, atau setahun penuh. */
+  const rentangArusKas = useMemo(() => (
+    selectedMonth
+      ? monthRange(`${selectedYear}-${selectedMonth}`)
+      : { from: `${selectedYear}-01-01`, to: `${selectedYear}-12-31` }
+  ), [selectedYear, selectedMonth])
+
+  const labelPeriode = useMemo(() => {
+    if (!selectedMonth) return `Tahun ${selectedYear}`
+    const nama = new Date(selectedYear, Number(selectedMonth) - 1, 1)
+      .toLocaleDateString('id-ID', { month: 'long', year: 'numeric' })
+    return nama.charAt(0).toUpperCase() + nama.slice(1)
+  }, [selectedYear, selectedMonth])
+
+  const labelTanggal = (iso: string) =>
+    new Date(`${iso}T00:00:00`).toLocaleDateString('id-ID', { day: '2-digit', month: 'long', year: 'numeric' })
+
   const glLink = (code: string, useRange: boolean) =>
     `/app/accounting/general-ledger?account_code=${encodeURIComponent(code)}${useRange ? `&start_date=${incomeRange.from}&end_date=${incomeRange.to}` : ''}`
   const [incomeRange, setIncomeRange] = useState<{ from: string; to: string }>(
@@ -202,7 +235,7 @@ const FinancialReports = () => {
 
   useEffect(() => {
     loadOtherReports()
-  }, [selectedYear])
+  }, [selectedYear, selectedMonth])
 
   const loadIncomeStatement = async () => {
     try {
@@ -219,8 +252,10 @@ const FinancialReports = () => {
     try {
       setLoading(true)
       const [balanceRes, cashFlowRes] = await Promise.all([
-        axiosInstance.get(`/api/finance/reports/balance-sheet`),
-        axiosInstance.get(`/api/finance/reports/cash-flow?year=${selectedYear}`)
+        // Sebelumnya neraca dipanggil TANPA tanggal sama sekali: isinya selalu
+        // posisi hari ini, padahal judulnya menulis "As of Dec 31".
+        axiosInstance.get(`/api/finance/reports/balance-sheet?date=${akhirPeriode}`),
+        axiosInstance.get(`/api/finance/reports/cash-flow?date_from=${rentangArusKas.from}&date_to=${rentangArusKas.to}`)
       ])
       setBalanceSheet(balanceRes.data.balance_sheet)
       setCashFlow(cashFlowRes.data.cash_flow)
@@ -468,7 +503,7 @@ const FinancialReports = () => {
           </div>
         )}
         <div className="card p-6">
-          <h3 className="text-xl font-semibold mb-4">🏢 Balance Sheet - As of Dec 31, {selectedYear}</h3>
+          <h3 className="text-xl font-semibold mb-4">🏢 Neraca - posisi per {labelTanggal(akhirPeriode)}</h3>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
             {/* Assets */}
@@ -637,7 +672,7 @@ const FinancialReports = () => {
     return (
       <div className="space-y-6">
         <div className="card p-6">
-          <h3 className="text-xl font-semibold mb-4">💰 Cash Flow Statement - {selectedYear}</h3>
+          <h3 className="text-xl font-semibold mb-4">💰 Laporan Arus Kas - {labelPeriode}</h3>
           
           <div className="space-y-6">
             {/* Operating Activities */}
@@ -728,10 +763,24 @@ const FinancialReports = () => {
             className="input"
             value={selectedYear}
             onChange={(e) => setSelectedYear(Number(e.target.value))}
+            title="Tahun laporan"
           >
             {Array.from({length: 5}, (_, i) => new Date().getFullYear() - i).map(year => (
               <option key={year} value={year}>{year}</option>
             ))}
+          </select>
+          <select
+            className="input"
+            value={selectedMonth}
+            onChange={(e) => setSelectedMonth(e.target.value)}
+            title="Bulan untuk Neraca dan Arus Kas"
+          >
+            <option value="">Sepanjang tahun</option>
+            {Array.from({ length: 12 }, (_, i) => {
+              const nilai = String(i + 1).padStart(2, '0')
+              const nama = new Date(2000, i, 1).toLocaleDateString('id-ID', { month: 'long' })
+              return <option key={nilai} value={nilai}>{nama.charAt(0).toUpperCase() + nama.slice(1)}</option>
+            })}
           </select>
           <button 
             onClick={async () => {
@@ -774,8 +823,10 @@ const FinancialReports = () => {
                   ] : []
                 }
                 
-                await generatePDFReport(`${activeReport}-statement-${selectedYear}`, {
-                  title: `${reportName} - ${selectedYear}`,
+                const labelBerkas = activeReport === 'income' ? `${incomeRange.from}_${incomeRange.to}`
+                  : activeReport === 'balance' ? akhirPeriode : labelPeriode
+                await generatePDFReport(`${activeReport}-statement-${labelBerkas}`, {
+                  title: `${reportName} - ${activeReport === 'balance' ? `per ${labelTanggal(akhirPeriode)}` : labelPeriode}`,
                   data: reportData,
                   company: 'ERP System',
                   period: selectedYear
