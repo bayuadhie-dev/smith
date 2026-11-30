@@ -1,0 +1,21 @@
+{
+  "judul": "Pemakaian trial mesin spunlace - POLYESTER 1.5DX38MM (dari Gudang Spunlace)",
+  "kode_barang": "1010200002",
+  "lokasi_asal": "WH-SPUNLACE-01",
+  "referensi": "TRIAL-SPUNLACE",
+  "jenis_referensi": "pemakaian_trial",
+  "saldo_akhir_kartu": 0,
+  "catatan_sumber": "Rekap Kegiatan Trial Mesin Spunlace with Teknisi China (Rasya), lembar per tanggal. Jumlahnya cocok dengan kartu stok gudang: 493 kg. Baris 22/11 di rekap tidak dihitung sebagai pengambilan baru - itu sisa bahan trial 9 tanggal 21/11, dan kartu gudang pun tidak mencatat pengambilan hari itu.",
+  "baris": [
+    {"tanggal": "2026-11-13", "batch": "45263 167 5109 (BATCH. 263167)", "keluar": 8,    "catatan": "Trial 1 - 20% rayon 80% PET 10 kg"},
+    {"tanggal": "2026-11-13", "batch": "45263 167 5109 (BATCH. 263167)", "keluar": 50,   "catatan": "Trial 100% polyester 50 kg - tes DO sampai Carding A"},
+    {"tanggal": "2026-11-15", "batch": "45263 167 5109 (BATCH. 263167)", "keluar": 50,   "catatan": "Trial 2 - 100% polyester 50 kg, tes DO sampai Carding B"},
+    {"tanggal": "2026-11-17", "batch": "45263 167 5109 (BATCH. 263167)", "keluar": 100,  "catatan": "Trial 3 - 100% polyester 100 kg, tes DO sampai waterjet"},
+    {"tanggal": "2026-11-18", "batch": "45263 167 5109 (BATCH. 263167)", "keluar": 25,   "catatan": "Trial 4 - 40-25D, bahan baru 25 kg PET"},
+    {"tanggal": "2026-11-19", "batch": "45263 167 5109 (BATCH. 263167)", "keluar": 80,   "catatan": "Trial 5 - 40-25D, 20% rayon 80% PET 100 kg"},
+    {"tanggal": "2026-11-20", "batch": "45263 167 5109 (BATCH. 263167)", "keluar": 70.9, "catatan": "Trial 6 dan 7 - 50-25D, bal 5109 habis di sini"},
+    {"tanggal": "2026-11-20", "batch": "45263 167 5108 (BATCH. 263167)", "keluar": 29.1, "catatan": "Trial 6 dan 7 - 50-25D, lanjut bal 5108"},
+    {"tanggal": "2026-11-21", "batch": "45263 167 5108 (BATCH. 263167)", "keluar": 40,   "catatan": "Trial 8 - 70-25D, 60% rayon 40% PET 100 kg"},
+    {"tanggal": "2026-11-21", "batch": "45263 167 5108 (BATCH. 263167)", "keluar": 40,   "catatan": "Trial 9 - 70-6H, 60% rayon 40% PET 100 kg"}
+  ]
+}

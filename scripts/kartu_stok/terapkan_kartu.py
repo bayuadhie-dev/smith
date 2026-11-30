@@ -67,14 +67,23 @@ def jalankan(berkas, terapkan, username):
         # Baris pemasukan boleh menciptakan baris stok baru (kartu batu bara:
         # barangnya belum pernah berstok di sistem karena dulu tercatat sebagai
         # barang non-persediaan). Lokasinya disebut di berkas kartu.
-        lokasi_bawaan = kartu.get('lokasi')
-        lokasi_id = None
-        if lokasi_bawaan:
-            from models.warehouse import WarehouseLocation
-            lok = WarehouseLocation.query.filter_by(location_code=lokasi_bawaan).first()
+        from models.warehouse import WarehouseLocation
+
+        def _lokasi(kode):
+            if not kode:
+                return None
+            lok = WarehouseLocation.query.filter_by(location_code=kode).first()
             if not lok:
-                raise SystemExit(f'Lokasi {lokasi_bawaan} tidak ada')
-            lokasi_id = lok.id
+                raise SystemExit(f'Lokasi {kode} tidak ada')
+            return lok.id
+
+        lokasi_id = _lokasi(kartu.get('lokasi'))
+        # Satu batch bisa punya baris stok di lebih dari satu gudang (bahan trial
+        # ada di Gudang Bahan Baku DAN Gudang Spunlace). Tanpa menyebut gudang
+        # asal, skrip bisa memotong baris yang salah - jadi kartu yang mengambil
+        # dari gudang tertentu wajib menyebutnya.
+        asal_id = _lokasi(kartu.get('lokasi_asal'))
+        jenis_referensi = kartu.get('jenis_referensi') or 'kartu_stok_manual'
 
         rencana, kurang = [], []
         # Saldo per batch dihitung BERJALAN sepanjang kartu, bukan dibaca ulang
@@ -88,7 +97,10 @@ def jalankan(berkas, terapkan, username):
             masuk = float(baris.get('masuk') or 0)
             keluar = float(baris.get('keluar') or 0)
             if batch not in saldo:
-                stok = Inventory.query.filter_by(material_id=bahan.id, batch_number=batch or None).first()
+                q_stok = Inventory.query.filter_by(material_id=bahan.id, batch_number=batch or None)
+                if asal_id:
+                    q_stok = q_stok.filter_by(location_id=asal_id)
+                stok = q_stok.first()
                 baris_stok[batch] = stok
                 saldo[batch] = float(stok.quantity_on_hand or 0) if stok else 0.0
                 if not stok and not masuk:
@@ -195,7 +207,7 @@ def jalankan(berkas, terapkan, username):
                 to_location_id=(tujuan.location_id if tujuan is not None else (stok.location_id if masuk else None)),
                 from_location_id=None if masuk else stok.location_id,
                 batch_number=baris['batch'],
-                reference_type='kartu_stok_manual',
+                reference_type=jenis_referensi,
                 reference_number=kartu.get('referensi') or 'KARTU-GUDANG',
                 notes=baris.get('catatan') or kartu['judul'],
                 transaction_date=baris['tanggal_obj'],
