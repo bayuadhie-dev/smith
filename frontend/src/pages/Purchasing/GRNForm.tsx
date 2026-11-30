@@ -358,13 +358,31 @@ export default function GRNForm() {
           grn_number: grnNumber.trim() || undefined, receipt_date: receiptDate, delivery_note_number: deliveryNote, supplier_invoice_number: supInvNo, vehicle_number: vehicle, driver_name: driver, notes,
           rebatch: rows.filter((r) => r.group && r.group0 && JSON.stringify(r.group) !== JSON.stringify(r.group0))
             .map((r) => ({ ids: r.group0!.map((g) => g.id), items: r.group!.map((g) => ({ id: g.id, batch_number: g.batch || null, quantity: g.qty })) })),
-          items: rows.flatMap((r) => (r.group0 && r.group0.length ? r.group0 : [{ id: r.itemId as number, batch: r.batch_number, qty: 0 }]).map((g) => ({
+          items: rows.flatMap((r): Record<string, unknown>[] => {
+            // Baris yang belum punya itemId = barang yang baru ditambahkan di
+            // layar koreksi; dikirim utuh supaya backend bisa membuatnya.
+            if (!r.itemId) {
+              if (num(r.qty) <= 0) return []
+              const fx = factorOf(r)
+              return [{
+                product_id: r.product_id, material_id: r.material_id, item_name: r.name.trim() || null,
+                quantity_received: Math.round(num(r.qty) * fx * 1000) / 1000,
+                quantity_accepted: Math.round(num(r.qty) * fx * 1000) / 1000,
+                uom: r.uom, location_id: r.is_service ? null : r.location_id,
+                batch_number: parseBatches(r.batch_number)[0] || r.batch_number.trim() || null,
+                lot_number: r.lot_number || null, notes: r.notes || null,
+                production_date: r.production_date || null, expiry_date: r.expiry_date || null,
+                ...(fx !== 1 ? { entered_qty: num(r.qty), entered_uom: r.entryUom } : {}),
+              }]
+            }
+            return (r.group0 && r.group0.length ? r.group0 : [{ id: r.itemId as number, batch: r.batch_number, qty: 0 }]).map((g) => ({
             id: g.id, po_item_id: r.po_item_id, item_name: r.name.trim() || null,
             // Gudang ikut dikirim saat diubah: backend memindahkan stoknya.
             ...(r.location_id && r.location_id !== r.location_id0 ? { location_id: r.location_id } : {}),
             ...((r.group0?.length || 1) === 1 && !(r.group && JSON.stringify(r.group) !== JSON.stringify(r.group0)) && num(r.qty) !== num(r.qty0) ? { quantity_received: num(r.qty) } : {}), lot_number: r.lot_number || null, notes: r.notes || null,
             production_date: r.production_date || null, expiry_date: r.expiry_date || null,
-          }))),
+            }))
+          }),
         })
         await uploadAttachments('grn', id, attFiles)
         showSuccess('GRN diperbarui')
@@ -608,12 +626,20 @@ export default function GRNForm() {
                 </tbody>
               </table>
             </div>
-            {!isEdit && (
-              <div className="w-full sm:w-96">
-                <label className="block text-xs font-medium text-gray-500 mb-1 dark:text-gray-400">Tambah barang manual (tanpa PO)</label>
-                <SearchableSelect options={materialOptions} value={null} onChange={(v) => addManualRow(v ? Number(v) : null)} placeholder="Cari kode atau nama barang" className="w-full" />
-              </div>
-            )}
+            {/* Saat koreksi pun barang bisa ditambahkan. Tanpa ini gudang harus
+                membuat penerimaan KEDUA untuk satu barang yang terlewat - itu yang
+                melahirkan BPB-26/11/014 dan 014-1 yang isinya sama (2026-11-26). */}
+            <div className="w-full sm:w-96">
+              <label className="block text-xs font-medium text-gray-500 mb-1 dark:text-gray-400">
+                {isEdit ? 'Tambah barang yang terlewat' : 'Tambah barang manual (tanpa PO)'}
+              </label>
+              <SearchableSelect options={materialOptions} value={null} onChange={(v) => addManualRow(v ? Number(v) : null)} placeholder="Cari kode atau nama barang" className="w-full" />
+              {isEdit && (
+                <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                  Barang yang ditambah di sini langsung menambah stok di gudang yang dipilih, sama seperti penerimaan baru.
+                </p>
+              )}
+            </div>
             {!isEdit && (
               <p className="text-xs text-gray-500 dark:text-gray-400">
                 Jumlah terisi otomatis sesuai sisa PO. Kosongkan (0) untuk baris yang belum datang. Barang yang ternyata cacat ditolak lewat Inspeksi setelah GRN disimpan.

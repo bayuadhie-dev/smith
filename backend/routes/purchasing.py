@@ -2300,6 +2300,147 @@ def _balik_jurnal_penerimaan(grn, user_id):
                                 reference_type='goods_receipt_reversal', reference_id=grn.id)
 
 
+def _tambah_item_saat_koreksi(grn, item_data, user_id):
+    """Menambah satu barang ke penerimaan yang sudah tersimpan.
+
+    Sampai 2026-11-26 layar koreksi penerimaan tidak punya jalan menambah
+    barang: kalau ada satu item yang terlewat, gudang harus membuat penerimaan
+    KEDUA untuk isi yang sama (kejadian BPB-26/11/014 vs 014-1, dan menurut
+    gudang ada 8 nota lain yang mandek karena ini). Jadi jalurnya dibuka di
+    sini, lengkap dengan jejak yang sama seperti penerimaan baru: stok
+    bertambah, mutasi tercatat, dan GR/IR dijurnal.
+
+    Mengembalikan (grn_item, baris_jurnal, nilai) - jurnalnya dikumpulkan
+    pemanggil supaya beberapa item tambahan jadi satu jurnal, bukan satu
+    jurnal per baris.
+    """
+    from models import Inventory
+    from models.finance import GlobalAccountDefault  # noqa: F401  (dipakai pemanggil)
+    from utils.expiry_helper import isi_kedaluwarsa_stok
+    from utils.finance_helpers import is_non_inventory_material, resolve_account
+    from utils.inventory_helpers import record_inventory_transaction, resolve_initial_stock_status
+
+    product_id = item_data.get('product_id')
+    material_id = item_data.get('material_id')
+    if not product_id and not material_id:
+        raise ValueError('Barang tambahan harus menunjuk produk atau bahan dari master barang')
+
+    jumlah = float(item_data.get('quantity_received') or 0)
+    if jumlah <= 0:
+        raise ValueError('Jumlah diterima barang tambahan harus lebih dari nol')
+    diterima_baik = float(item_data.get('quantity_accepted') or jumlah)
+
+    jasa = bool(material_id) and is_non_inventory_material(material_id)
+    location_id = None if jasa else item_data.get('location_id')
+    if not jasa and not location_id:
+        raise ValueError('Lokasi gudang wajib diisi untuk barang tambahan')
+
+    barang = db.session.get(Material, material_id) if material_id else db.session.get(Product, product_id)
+    batch_number = (item_data.get('batch_number') or None)
+    tanpa_persetujuan = grn_tanpa_persetujuan()
+
+    grn_item = GRNItem(
+        grn_id=grn.id,
+        po_item_id=item_data.get('po_item_id'),
+        product_id=product_id,
+        material_id=material_id,
+        quantity_ordered=item_data.get('quantity_ordered') or jumlah,
+        quantity_received=jumlah,
+        quantity_accepted=diterima_baik,
+        uom=item_data.get('uom') or getattr(barang, 'primary_uom', None) or 'PCS',
+        item_name=((item_data.get('item_name') or '').strip()[:255] or None),
+        entered_qty=item_data.get('entered_qty'),
+        entered_uom=((item_data.get('entered_uom') or '').strip()[:20] or None),
+        batch_number=batch_number,
+        lot_number=(item_data.get('lot_number') or None),
+        production_date=datetime.strptime(item_data['production_date'][:10], '%Y-%m-%d').date() if item_data.get('production_date') else None,
+        expiry_date=datetime.strptime(item_data['expiry_date'][:10], '%Y-%m-%d').date() if item_data.get('expiry_date') else None,
+        notes=(item_data.get('notes') or None),
+        location_id=location_id,
+    )
+    db.session.add(grn_item)
+
+    if jasa or not location_id:
+        return grn_item, [], 0.0
+
+    q = Inventory.query.filter_by(location_id=location_id)
+    q = q.filter_by(product_id=product_id) if product_id else q.filter_by(material_id=material_id)
+    q = q.filter_by(batch_number=batch_number) if batch_number else q
+    stok = q.first()
+    if not stok:
+        status_awal = 'available' if tanpa_persetujuan else resolve_initial_stock_status(
+            'available',
+            product=barang if product_id else None,
+            material=barang if material_id else None,
+        )
+        stok = Inventory(product_id=product_id, material_id=material_id, location_id=location_id,
+                         quantity_on_hand=0, quantity_available=0, batch_number=batch_number,
+                         stock_status=status_awal, grn_id=grn.id)
+        db.session.add(stok)
+    stok.quantity_on_hand = float(stok.quantity_on_hand or 0) + diterima_baik
+    stok.quantity_available = float(stok.quantity_available or 0) + diterima_baik
+    stok.updated_at = get_local_now()
+    isi_kedaluwarsa_stok(stok, explicit=grn_item.expiry_date,
+                         base_date=grn_item.production_date or grn.receipt_date,
+                         product=barang if product_id else None,
+                         material=barang if material_id else None)
+    db.session.flush()
+
+    po_item = db.session.get(PurchaseOrderItem, item_data['po_item_id']) if item_data.get('po_item_id') else None
+    harga = None
+    if po_item and po_item.unit_price:
+        harga = float(po_item.unit_price)
+    else:
+        _c = item_data.get('unit_price') or (getattr(barang, 'cost_per_unit', None) if material_id
+                                             else getattr(barang, 'cost', None))
+        harga = float(_c) if _c else None
+
+    record_inventory_transaction(
+        transaction_type='stock_in', direction='in', quantity=diterima_baik,
+        product_id=product_id, material_id=material_id, to_location_id=location_id,
+        reference_number=grn.grn_number, reference_type='purchase_order', reference_id=grn.id,
+        batch_number=batch_number, unit_cost=harga,
+        total_cost=(harga * diterima_baik) if harga else None,
+        notes=f'Barang tambahan pada koreksi GRN {grn.grn_number}', created_by=user_id)
+
+    nilai = diterima_baik * (harga or 0)
+    if nilai <= 0:
+        return grn_item, [], 0.0
+    try:
+        akun = resolve_account('akun_persediaan_id', product_id=product_id, category_id=None)
+    except ValueError:
+        # Akun persediaan belum disetel: stok tetap bertambah, GR/IR dilewati -
+        # pola jatuh-ke-belakang yang sama dengan penerimaan baru.
+        return grn_item, [], 0.0
+    return grn_item, [{
+        'account_id': akun, 'debit': nilai, 'credit': 0,
+        'description': f'Barang tambahan GRN {grn.grn_number} - {batch_number or ""}',
+    }], nilai
+
+
+def _jurnal_item_tambahan(grn, baris, nilai, user_id):
+    """Satu jurnal GR/IR untuk seluruh barang yang ditambahkan dalam koreksi ini."""
+    from models.approval_workflow import PendingJournalEntry
+    from models.finance import GlobalAccountDefault
+    from utils.finance_helpers import post_pending_journal
+
+    if not baris or nilai <= 0:
+        return
+    gr_ir = GlobalAccountDefault.query.filter_by(transaction_key='gr_ir_clearing').first()
+    if not gr_ir:
+        return
+    baris = baris + [{'account_id': gr_ir.account_id, 'debit': 0, 'credit': nilai,
+                      'description': f'GR/IR Clearing - tambahan GRN {grn.grn_number}'}]
+    pending = PendingJournalEntry(
+        workflow_id=None, entry_date=get_local_today(), reference=grn.grn_number,
+        description=f'Barang tambahan pada penerimaan {grn.grn_number}',
+        lines=baris, total_debit=nilai, total_credit=nilai, created_by=user_id)
+    db.session.add(pending)
+    db.session.flush()
+    post_pending_journal(pending.id, posted_by_user_id=user_id,
+                         reference_type='goods_receipt', reference_id=grn.id)
+
+
 @purchasing_bp.route('/grn/<int:grn_id>', methods=['PUT'])
 @jwt_required()
 @require_permission('purchasing.edit')
@@ -2336,13 +2477,21 @@ def update_grn(grn_id):
         for item_data in data.get('items') or []:
             if item_data.get('quantity_received') is None:
                 continue
-            gi = {i.id: i for i in grn.items}.get(item_data.get('id')) or {i.po_item_id: i for i in grn.items}.get(item_data.get('po_item_id'))
+            # Pencocokan lewat po_item_id HANYA kalau nomornya ada. Penerimaan
+            # tanpa PO punya po_item_id kosong di semua barisnya, jadi pencarian
+            # dengan kunci None menyambar baris pertama yang kebetulan kosong -
+            # itu membuat barang tambahan dikira koreksi barang lain.
+            gi = {i.id: i for i in grn.items}.get(item_data.get('id'))
+            if not gi and item_data.get('po_item_id'):
+                gi = {i.po_item_id: i for i in grn.items if i.po_item_id}.get(item_data.get('po_item_id'))
             if gi and float(item_data['quantity_received']) < float(gi.quantity_accepted or 0) - 0.0005:
                 return jsonify({'error': f"Jumlah diterima tidak boleh kurang dari jumlah lolos QC ({float(gi.quantity_accepted or 0):,.3f}). Untuk mengurangi stok buat retur atau penyesuaian."}), 400
         if locked:
             # GRN approved / sudah difaktur: stok & jurnal sudah terposting, hanya data non-keuangan yang boleh diubah
             for item_data in data.get('items') or []:
-                gi = {i.po_item_id: i for i in grn.items}.get(item_data.get('po_item_id'))
+                gi = ({i.id: i for i in grn.items}.get(item_data.get('id'))
+                      or ({i.po_item_id: i for i in grn.items if i.po_item_id}.get(item_data['po_item_id'])
+                          if item_data.get('po_item_id') else None))
                 if not gi:
                     continue
                 for f in stock_fields:
@@ -2373,13 +2522,32 @@ def update_grn(grn_id):
                 return jsonify({'error': str(e)}), 400
 
         items_data = data.get('items')
+        jurnal_tambahan, nilai_tambahan = [], 0.0
         if items_data:
-            items_by_po_item = {item.po_item_id: item for item in grn.items}
+            items_by_po_item = {item.po_item_id: item for item in grn.items if item.po_item_id}
             items_by_id = {item.id: item for item in grn.items}
             for item_data in items_data:
                 po_item_id = item_data.get('po_item_id')
-                grn_item = items_by_id.get(item_data.get('id')) or items_by_po_item.get(po_item_id)
+                grn_item = items_by_id.get(item_data.get('id'))
+                if not grn_item and po_item_id:
+                    grn_item = items_by_po_item.get(po_item_id)
                 if not grn_item:
+                    # Baris tanpa pasangan = barang yang baru ditambahkan di layar
+                    # koreksi. Baris yang tidak menunjuk barang apa pun (sisa
+                    # baris kosong di layar) tetap dilewati.
+                    if item_data.get('product_id') or item_data.get('material_id'):
+                        if locked:
+                            db.session.rollback()
+                            return jsonify({'error': 'Penerimaan ini sudah difaktur, barang baru tidak bisa '
+                                                     'ditambahkan. Buat penerimaan tersendiri.'}), 400
+                        try:
+                            baru_item, baris_jurnal, nilai = _tambah_item_saat_koreksi(grn, item_data, user_id)
+                        except ValueError as e:
+                            db.session.rollback()
+                            return jsonify({'error': str(e)}), 400
+                        items_by_id[baru_item.id] = baru_item
+                        jurnal_tambahan += baris_jurnal
+                        nilai_tambahan += nilai
                     continue
                 # Gudang diurus tersendiri supaya stoknya ikut berpindah.
                 if 'location_id' in item_data and item_data['location_id'] and \
@@ -2406,6 +2574,7 @@ def update_grn(grn_id):
                     grn_item.expiry_date = datetime.strptime(item_data['expiry_date'], '%Y-%m-%d').date()
 
         db.session.flush()
+        _jurnal_item_tambahan(grn, jurnal_tambahan, nilai_tambahan, user_id)
         if grn.po_id:
             _sync_po_received(grn.po_id)
         db.session.commit()
