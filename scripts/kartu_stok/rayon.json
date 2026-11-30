@@ -1,0 +1,15 @@
+{
+  "judul": "Kartu stok manual VISCOSE RAYON - trial machine November 2026",
+  "kode_barang": "1010100001",
+  "referensi": "KARTU-GUDANG/RAYON",
+  "saldo_akhir_kartu": 2368.7,
+  "catatan_sumber": "Buku gudang tulis tangan, difoto 2026-11-26. Barang datang 7/11/2026 (9 bal) sudah tercatat di sistem; yang dimasukkan di sini hanya pengambilannya.",
+  "baris": [
+    {"tanggal": "2026-11-13", "batch": "04 035171", "keluar": 2,   "catatan": "Trial machine"},
+    {"tanggal": "2026-11-18", "batch": "04 035171", "keluar": 18,  "catatan": "Trial machine"},
+    {"tanggal": "2026-11-19", "batch": "04 035171", "keluar": 20,  "catatan": "Trial machine"},
+    {"tanggal": "2026-11-20", "batch": "04 035171", "keluar": 100, "catatan": "Trial machine"},
+    {"tanggal": "2026-11-21", "batch": "04 035171", "keluar": 60,  "catatan": "Trial machine"},
+    {"tanggal": "2026-11-21", "batch": "04 035171", "keluar": 60,  "catatan": "Trial machine"}
+  ]
+}
