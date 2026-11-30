@@ -69,31 +69,36 @@ def jalankan(berkas, terapkan, username):
             lokasi_id = lok.id
 
         rencana, kurang = [], []
-        # Saldo per batch dihitung berjalan supaya beberapa baris dari batch yang
-        # sama tetap ketahuan kalau totalnya melebihi isi batch itu.
-        saldo = {}
+        # Saldo per batch dihitung BERJALAN sepanjang kartu, bukan dibaca ulang
+        # dari basis data tiap baris. Kartu batu bara mulai dari nol: pemakaian
+        # 4 November baru masuk akal setelah pemasukan 30 Oktober di baris
+        # sebelumnya - kalau tiap baris diadu ke basis data, pemakaiannya
+        # ditolak karena batchnya "belum ada".
+        saldo, baris_stok = {}, {}
         for baris in kartu['baris']:
             batch = baris['batch']
-            stok = Inventory.query.filter_by(material_id=bahan.id, batch_number=batch).first()
-            if not stok and not float(baris.get('masuk') or 0):
-                kurang.append(f"{baris['tanggal']}: batch {batch} tidak ada di stok sistem")
-                continue
-            if not stok and not lokasi_id:
-                kurang.append(f"{baris['tanggal']}: batch {batch} belum ada stoknya dan kartu "
-                              f"tidak menyebut lokasi gudang")
-                continue
-            saldo.setdefault(batch, float(stok.quantity_on_hand or 0) if stok else 0.0)
-            jumlah = float(baris.get('keluar') or 0)
             masuk = float(baris.get('masuk') or 0)
-            saldo[batch] += masuk - jumlah
+            keluar = float(baris.get('keluar') or 0)
+            if batch not in saldo:
+                stok = Inventory.query.filter_by(material_id=bahan.id, batch_number=batch or None).first()
+                baris_stok[batch] = stok
+                saldo[batch] = float(stok.quantity_on_hand or 0) if stok else 0.0
+                if not stok and not masuk:
+                    kurang.append(f"{baris['tanggal']}: batch {batch or '(tanpa batch)'} tidak ada di stok sistem")
+                    continue
+                if not stok and not lokasi_id:
+                    kurang.append(f"{baris['tanggal']}: batch {batch or '(tanpa batch)'} belum ada stoknya "
+                                  f"dan kartu tidak menyebut lokasi gudang")
+                    continue
+            saldo[batch] += masuk - keluar
             if saldo[batch] < -1e-6:
-                kurang.append(f"{baris['tanggal']}: batch {batch} kurang "
+                kurang.append(f"{baris['tanggal']}: batch {batch or '(tanpa batch)'} kurang "
                               f"{abs(saldo[batch]):,.2f} {bahan.primary_uom}")
-            rencana.append((baris, stok, masuk, jumlah, saldo[batch]))
+            rencana.append((baris, baris_stok.get(batch), masuk, keluar, saldo[batch]))
 
         for baris, _stok, masuk, keluar, sisa in rencana:
             gerak = f"+{masuk:,.2f}" if masuk else f"-{keluar:,.2f}"
-            print(f"  {baris['tanggal']}  {baris['batch']:<34s} {gerak:>12s}  sisa batch {sisa:>10,.2f}"
+            print(f"  {baris['tanggal']}  {(baris['batch'] or '(tanpa batch)'):<34s} {gerak:>12s}  sisa batch {sisa:>10,.2f}"
                   f"   {baris.get('catatan') or ''}")
 
         if kurang:
@@ -122,15 +127,22 @@ def jalankan(berkas, terapkan, username):
             print('\n(uji coba saja - tambahkan --terapkan untuk menulis)')
             return 0
 
+        dibuat = {}
         for baris, stok, masuk, keluar, _sisa in rencana:
             selisih = masuk - keluar
+            batch = baris['batch']
+            if stok is None:
+                # Satu baris stok per batch, dipakai ulang untuk baris kartu
+                # berikutnya - tanpa ini tiap baris membuat baris stok sendiri.
+                stok = dibuat.get(batch)
             if stok is None:
                 stok = Inventory(material_id=bahan.id, location_id=lokasi_id,
-                                 batch_number=baris['batch'] or None,
+                                 batch_number=batch or None,
                                  quantity_on_hand=0, quantity_available=0,
                                  stock_status='available', is_active=True)
                 db.session.add(stok)
                 db.session.flush()
+                dibuat[batch] = stok
             stok.quantity_on_hand = float(stok.quantity_on_hand or 0) + selisih
             stok.quantity_available = float(stok.quantity_available or 0) + selisih
             record_inventory_transaction(
