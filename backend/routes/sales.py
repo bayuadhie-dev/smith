@@ -4064,7 +4064,12 @@ def import_po_create():
             'customer_id': cid, 'order_date': d.get('po_date') or get_local_today().isoformat(), 'customer_po_number': po_no or None, 'expired_date': d.get('expired_date') or None,
             'required_date': d.get('required_date') or None,
             'delivery_address': (d.get('delivery_address') or '').strip() or None,
-            'payment_terms': f"Net {d['terms_days']}" if d.get('terms_days') else None,
+            # Termin bisa berupa angka (Net 30) atau kalimat ("DP 30%, 70% 14
+            # hari setelah pengiriman"). Kolomnya memang teks bebas dan tidak
+            # dipakai menghitung jatuh tempo, jadi kalimatnya disimpan utuh
+            # daripada dipaksa jadi angka yang salah.
+            'payment_terms': (f"Net {d['terms_days']}" if d.get('terms_days')
+                              else ((d.get('terms_text') or '').strip()[:100] or None)),
             'notes': d.get('notes') or ('\n'.join(x for x in (bawaan, catatan) if x) or None),
             'items': [{'product_id': i['product_id'], 'quantity': float(i['quantity']), 'unit_price': float(i['unit_price']),
                        'discount_percent': float(i.get('discount_percent') or 0), 'uom': i.get('uom') or 'PCS',

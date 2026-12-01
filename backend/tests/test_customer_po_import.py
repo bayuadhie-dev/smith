@@ -343,3 +343,87 @@ def test_server_dengan_poppler_tidak_menakut_nakuti(client, auth_headers, monkey
                     headers=auth_headers, content_type='multipart/form-data').get_json()
 
     assert all('poppler' not in w for w in d['po']['warnings'])
+
+
+# ----------------------------------------------------------- termin pembayaran
+
+def test_termin_berbentuk_kalimat_dibawa_apa_adanya():
+    """PO Octenic: "DP 30% dari PO, 70% 14 hari setelah pengiriman barang".
+    Bukan Net 14 - angkanya tidak boleh ditebak, kalimatnya tidak boleh hilang."""
+    from utils.customer_po_import import parse_customer_po
+
+    po = parse_customer_po(PO_OCTENIC)
+
+    assert po['terms_days'] is None
+    assert po['terms_text'] == 'DP 30% dari PO, 70% 14 hari setelah pengiriman barang'
+
+
+def test_syarat_pembayaran_kosong_tidak_mencuri_baris_berikutnya():
+    """Label kosong pernah mengambil isi baris di bawahnya, sehingga terminnya
+    terbaca "Metode Pengiriman : PICK-UP"."""
+    from utils.customer_po_import import parse_customer_po
+
+    teks = PO_OCTENIC + '\n'.join([
+        '', 'Syarat Pembayaran         :', '', 'Metode Pengiriman         : PICK-UP'])
+    po = parse_customer_po(teks)
+
+    assert 'PICK-UP' not in (po['terms_text'] or '')
+    assert po['terms_text'] == 'DP 30% dari PO, 70% 14 hari setelah pengiriman barang'
+
+
+def test_syarat_pembayaran_berangka_tetap_jadi_net():
+    from utils.customer_po_import import parse_customer_po
+
+    teks = PO_OCTENIC.replace(
+        'Catatan Khusus            : DP 30% dari PO, 70% 14 hari setelah pengiriman barang',
+        'Syarat Pembayaran         : 45 hari')
+    po = parse_customer_po(teks)
+
+    assert po['terms_days'] == 45
+    assert po['terms_text'] == '45 hari'
+
+
+def test_termin_indomaret_tetap_net_dari_top():
+    from utils.customer_po_import import parse_customer_po
+
+    po = parse_customer_po(PO_TEXT)
+
+    assert po['terms_days'] == 30
+    assert po['terms_text'] == 'Net 30'
+
+
+def test_so_menyimpan_termin_kalimat(client, auth_headers, db_session, test_product):
+    from models import Customer, SalesOrder
+
+    c = Customer(code='C-TRM', company_name='PT Termin Uji', is_active=True)
+    db_session.add(c)
+    db_session.commit()
+
+    r = client.post('/api/sales/orders/import-po/create', headers=auth_headers, json={
+        'customer_id': c.id, 'po_number': 'TRM-1',
+        'terms_text': 'DP 30% dari PO, 70% 14 hari setelah pengiriman barang',
+        'items': [{'plu': 'X', 'product_id': test_product.id, 'quantity': 1,
+                   'unit_price': 1000, 'uom': 'PCS'}],
+    })
+
+    assert r.status_code == 201, r.get_json()
+    so = db_session.get(SalesOrder, r.get_json()['order_id'])
+    assert so.payment_terms == 'DP 30% dari PO, 70% 14 hari setelah pengiriman barang'
+
+
+def test_termin_berangka_tetap_disimpan_sebagai_net(client, auth_headers, db_session, test_product):
+    from models import Customer, SalesOrder
+
+    c = Customer(code='C-TRM2', company_name='PT Termin Dua', is_active=True)
+    db_session.add(c)
+    db_session.commit()
+
+    r = client.post('/api/sales/orders/import-po/create', headers=auth_headers, json={
+        'customer_id': c.id, 'po_number': 'TRM-2', 'terms_days': 30, 'terms_text': 'Net 30',
+        'items': [{'plu': 'X', 'product_id': test_product.id, 'quantity': 1,
+                   'unit_price': 1000, 'uom': 'PCS'}],
+    })
+
+    assert r.status_code == 201
+    so = db_session.get(SalesOrder, r.get_json()['order_id'])
+    assert so.payment_terms == 'Net 30'

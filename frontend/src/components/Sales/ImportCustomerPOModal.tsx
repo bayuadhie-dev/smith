@@ -82,6 +82,7 @@ export default function ImportCustomerPOModal({ onClose }: { onClose: () => void
       const res = await axiosInstance.post('/api/sales/orders/import-po/create', {
         customer_id: customerId, po_number: po.po_number, po_date: po.po_date, expired_date: expired || null, terms_days: po.terms_days,
         required_date: po.required_date || null, delivery_address: po.ship_to || null, catatan: po.catatan || null,
+        terms_text: po.terms_text || null,
         items: lines.map((l) => ({ plu: l.plu, product_id: l.chosen!.id, quantity: l.qty, unit_price: l.price, discount_percent: l.discount_percent, uom: l.uomOut, description: l.name })),
       })
       showSuccess(`Sales Order draf ${res.data.order_number} dibuat`)
@@ -129,10 +130,10 @@ export default function ImportCustomerPOModal({ onClose }: { onClose: () => void
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm md:grid-cols-4">
               <div><div className="text-xs text-gray-500 dark:text-gray-400">No. PO</div><b>{po.po_number || '-'}</b></div>
               <div><div className="text-xs text-gray-500 dark:text-gray-400">Tanggal PO</div>{po.po_date || '-'}</div>
-              <div><div className="text-xs text-gray-500 dark:text-gray-400">Termin</div>{po.terms_days ? `Net ${po.terms_days}` : '-'}</div>
+              <div><div className="text-xs text-gray-500 dark:text-gray-400">Termin</div>{po.terms_days ? `Net ${po.terms_days}` : (po.terms_text || '-')}</div>
               <div><div className="text-xs text-gray-500 dark:text-gray-400">Kirim ke</div>{po.ship_to || '-'}</div>
               {po.required_date && <div><div className="text-xs text-gray-500 dark:text-gray-400">Tgl dibutuhkan</div>{po.required_date}</div>}
-              {po.catatan && <div className="sm:col-span-2 md:col-span-4"><div className="text-xs text-gray-500 dark:text-gray-400">Catatan dari PO</div>{po.catatan}</div>}
+              {po.catatan && po.catatan !== po.terms_text && <div className="sm:col-span-2 md:col-span-4"><div className="text-xs text-gray-500 dark:text-gray-400">Catatan dari PO</div>{po.catatan}</div>}
             </div>
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
               <div>

@@ -79,6 +79,7 @@ def _parse_indomaret(text: str) -> dict:
     out['po_number'] = m.group(1) if m else None
     m = re.search(r'TOP\s*:\s*(\d+)', text)
     out['terms_days'] = int(m.group(1)) if m else None
+    out['terms_text'] = f"Net {out['terms_days']}" if out['terms_days'] else None
     out['po_date'] = _date(text)
     out['expired_date'] = _date(text, r'TIDAK\s+BERLAKU\s+LAGI\s+SETELAH\s+TGL\s*:?\s*(\d{1,2})-([A-Za-z]{3})-(\d{2,4})')
     m = re.search(r'KRM\s*KE\s*:\s*(.+?)(?:\s{2,}|\n)', text)
@@ -196,6 +197,7 @@ def _blok_kanan(lines, penanda, berhenti=('CURRENCY', 'NPWP', 'NPPKP')):
 def _parse_octenic(text: str) -> dict:
     out = {'po_number': None, 'po_date': None, 'expired_date': None, 'terms_days': None,
            'ship_to': None, 'customer_hint': None, 'required_date': None, 'catatan': None,
+           'terms_text': None,
            'items': [], 'warnings': [], 'sumber': 'octenic'}
 
     m = RE_PO_OCTENIC.search(text) or RE_PO_OCTENIC_TERBALIK.search(text)
@@ -209,11 +211,17 @@ def _parse_octenic(text: str) -> dict:
     if not out['customer_hint'] and lines:
         out['customer_hint'] = lines[0].strip() or None
 
-    m = re.search(r'Catatan\s+Khusus\s*:\s*(.+?)\s*$', text, re.M)
+    m = re.search(r'Catatan\s+Khusus[ \t]*:[ \t]*(\S.*?)[ \t]*$', text, re.M)
     out['catatan'] = m.group(1).strip() if m and m.group(1).strip() else None
-    # Termin yang bisa dipastikan angkanya saja. "DP 30%, 70% 14 hari setelah
-    # pengiriman" bukan Net 14 - sengaja tidak ditebak, catatannya yang dibawa.
-    m = re.search(r'Syarat\s+Pembayaran\s*:\s*(?:Net\s*)?(\d{1,3})\s*hari', text, re.I)
+
+    # Termin pembayaran. Angkanya hanya diambil kalau memang berbentuk "Net N"
+    # atau "N hari" - "DP 30%, 70% 14 hari setelah pengiriman" BUKAN Net 14,
+    # dan menebaknya membuat tanggal jatuh tempo salah sejak awal. Kalimatnya
+    # tetap dibawa apa adanya supaya tidak hilang dan tidak perlu diketik ulang.
+    syarat = re.search(r'Syarat\s+Pembayaran[ \t]*:[ \t]*(\S.*?)[ \t]*$', text, re.M)
+    syarat = syarat.group(1).strip() if syarat and syarat.group(1).strip() else None
+    out['terms_text'] = syarat or out['catatan']
+    m = re.search(r'^\s*(?:Net\s*)?(\d{1,3})\s*hari\s*$', syarat or '', re.I)
     out['terms_days'] = int(m.group(1)) if m else None
 
     tanggal_minta = []
