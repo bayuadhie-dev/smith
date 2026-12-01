@@ -18,7 +18,7 @@ from models.wms_advanced import (
 from models.warehouse_adjustment import InventoryAdjustment
 from models.user_table_preference import UserTablePreference
 from utils.inventory_helpers import derive_movement_type_code
-from sqlalchemy import func, or_, and_, desc, asc, case
+from sqlalchemy import func, or_, and_, desc, asc, case, literal_column
 from sqlalchemy.orm import joinedload
 from datetime import datetime, date, timedelta
 from utils.timezone import get_local_now, get_local_today
@@ -113,10 +113,30 @@ def get_running_balances(txn_ids):
     different reconstruction (net effect at each location separately) -
     out of scope here; this gives total-on-hand-for-item trend, which is
     what "running balance" means in the selection screen/ALV grid usage.
+
+    Moving stock between the company's own stores does not change how much
+    of an item is on hand, so internal transfers count as zero here
+    (2026-12-01). They used to count as a real out and a real in, which was
+    only harmless while both legs sat next to each other. Once anything was
+    recorded in between - the fibre moved to the spunlace store in the
+    morning and consumed by a trial the same day - the column printed the
+    balance mid-transfer: the warehouse read 2,308.7 for rayon, which is the
+    figure after both trial issues but before the two incoming legs, a
+    quantity that never existed in any store. Counted as zero the column now
+    steps down only on real issues and receipts, exactly like the hand-written
+    stock card, and still ends on the true figure.
     """
     if not txn_ids:
         return {}
-    signed_qty = case((InventoryTransaction.direction == 'in', InventoryTransaction.quantity), else_=-InventoryTransaction.quantity)
+    # transfer / transfer_out / transfer_in: both legs of an internal move.
+    # Legacy single-row transfers (one leg only) land here too, and zero is
+    # the right answer for them as well - the goods never left the company.
+    pemindahan = InventoryTransaction.transaction_type.in_(('transfer', 'transfer_in', 'transfer_out'))
+    signed_qty = case(
+        (pemindahan, literal_column('0')),
+        (InventoryTransaction.direction == 'in', InventoryTransaction.quantity),
+        else_=-InventoryTransaction.quantity,
+    )
     running_balance_subq = db.session.query(
         InventoryTransaction.id,
         func.sum(signed_qty).over(

@@ -36,12 +36,16 @@ def mutasi_sehari(db_session, test_material, lokasi):
     from models.wms_advanced import InventoryTransaction
 
     tanggal = datetime(2026, 11, 22)
-    urut = [('in', 2628.7), ('out', 100), ('in', 100), ('out', 60), ('in', 60),
-            ('out', 60), ('out', 100)]
+    # Jenisnya sengaja penerimaan dan pemakaian betulan, bukan pemindahan:
+    # pemindahan antar gudang bernilai nol di kolom saldo (lihat
+    # get_running_balances), jadi tidak bisa dipakai menguji urutan.
+    urut = [('in', 2628.7, 'stock_in'), ('out', 100, 'stock_out'), ('in', 100, 'stock_in'),
+            ('out', 60, 'stock_out'), ('in', 60, 'stock_in'), ('out', 60, 'stock_out'),
+            ('out', 100, 'stock_out')]
     dibuat = []
-    for i, (arah, qty) in enumerate(urut, 1):
+    for i, (arah, qty, jenis) in enumerate(urut, 1):
         t = InventoryTransaction(
-            transaction_number=f'TXN-URUT-{i:03d}', transaction_type='transfer_in' if arah == 'in' else 'transfer_out',
+            transaction_number=f'TXN-URUT-{i:03d}', transaction_type=jenis,
             transaction_date=tanggal, material_id=test_material.id, quantity=qty, direction=arah,
             to_location_id=lokasi.id if arah == 'in' else None,
             from_location_id=lokasi.id if arah == 'out' else None,

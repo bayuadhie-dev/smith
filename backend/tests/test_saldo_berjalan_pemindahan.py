@@ -1,12 +1,14 @@
-"""Saldo berjalan di laporan mutasi, khususnya untuk pemindahan antar gudang.
+"""Pemindahan antar gudang ditulis dua baris, dan tidak menggeser saldo.
 
 Gudang melihat rayon "Saldo Berjalan (item ini, semua lokasi) 2.168,7" padahal
 stoknya 2.368,7 (2026-11-30). Sebabnya pemindahan antar gudang tercatat sebagai
 SATU baris bertanda keluar: saldo berjalan menghitungnya sebagai barang hilang,
 padahal barangnya cuma pindah rak.
 
-Yang dijaga: pemindahan menghasilkan dua baris (keluar dan masuk) sehingga
-saldo berjalannya kembali ke angka semula.
+Dua baris itu tetap wajib - stok per gudang hanya benar kalau asal berkurang dan
+tujuan bertambah. Yang berubah 2026-12-01: di kolom saldo berjalan (yang
+menjumlah semua lokasi) pemindahan bernilai nol, supaya baris di antara kedua
+kakinya tidak memunculkan saldo di tengah pemindahan.
 """
 import pytest
 
@@ -55,8 +57,8 @@ def test_pemindahan_menulis_dua_baris_dan_saldo_berjalan_tetap(client, auth_head
     assert [b.direction for b in baris] == ['out', 'in']
 
     saldo = get_running_balances([b.id for b in baris])
-    # Keluar lalu masuk: saldo seluruh lokasi kembali seperti semula.
-    assert saldo[baris[0].id] == -260      # relatif terhadap riwayat tes ini saja
+    # Barangnya tidak ke mana-mana: kedua kaki tidak menggeser saldo sama sekali.
+    assert saldo[baris[0].id] == 0
     assert saldo[baris[1].id] == 0
 
     from models.warehouse import Inventory

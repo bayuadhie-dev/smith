@@ -144,6 +144,7 @@ interface ColumnDef {
   label: string;
   sortKey?: string;
   align?: 'left' | 'right' | 'center';
+  hint?: string;      // keterangan kolom, muncul saat kursor berhenti di judulnya
 }
 
 const COLUMN_CATALOG: ColumnDef[] = [
@@ -154,10 +155,12 @@ const COLUMN_CATALOG: ColumnDef[] = [
   { key: 'quantity', label: 'Qty', sortKey: 'quantity', align: 'right' },
   // Reconstructed read-time (not a stored snapshot - see get_running_balances()
   // in routes/wms_advanced.py), cumulative per item across all history,
-  // ordered chronologically. Not sortable server-side (window-function
+  // ordered chronologically. Pemindahan antar gudang bernilai nol di sini -
+  // barangnya tidak ke mana-mana. Not sortable server-side (window-function
   // result, not a plain column) - sorting the visible page by this column
   // wouldn't reflect the true running order anyway.
-  { key: 'running_balance', label: 'Saldo Berjalan', align: 'right' },
+  { key: 'running_balance', label: 'Saldo Berjalan', align: 'right',
+    hint: 'Jumlah barang ini di seluruh gudang. Pemindahan antar gudang tidak mengubahnya.' },
   { key: 'total_cost', label: 'Nilai (Rp)', sortKey: 'total_cost', align: 'right' },
   { key: 'resolved_account', label: 'Akun COA' },
   { key: 'accounting_entry_number', label: 'No. Jurnal' },
@@ -811,6 +814,7 @@ const TransactionsPage: React.FC = () => {
                       <th
                         key={key}
                         onClick={() => handleSort(col)}
+                        title={col.hint}
                         className={`px-3 py-2.5 ${alignClass} text-[11px] font-semibold text-gray-500 uppercase ${col.sortKey ? 'cursor-pointer hover:text-gray-800 select-none dark:hover:text-white' : ''} dark:text-gray-400`}
                       >
                         <span className="inline-flex items-center gap-1">
@@ -917,7 +921,13 @@ const TransactionsPage: React.FC = () => {
                       <DrawerRow label="Arah" value={drawerData.direction === 'in' ? 'Masuk (IN)' : 'Keluar (OUT)'} />
                       <DrawerRow label="Barang" value={`${drawerData.item_code} - ${drawerData.item_name}`} />
                       <DrawerRow label="Kuantitas" value={`${Number(drawerData.quantity).toLocaleString('id-ID')} ${drawerData.uom || ''}`} />
-                      <DrawerRow label="Saldo Berjalan (item ini, semua lokasi)" value={drawerData.running_balance !== null && drawerData.running_balance !== undefined ? Number(drawerData.running_balance).toLocaleString('id-ID') : '-'} />
+                      <DrawerRow
+                        label="Saldo Berjalan (item ini, semua gudang)"
+                        value={drawerData.running_balance !== null && drawerData.running_balance !== undefined ? Number(drawerData.running_balance).toLocaleString('id-ID') : '-'}
+                        catatan={['transfer', 'transfer_in', 'transfer_out'].includes(drawerData.transaction_type)
+                          ? 'Pemindahan antar gudang tidak mengubah saldo ini - barangnya tidak ke mana-mana.'
+                          : undefined}
+                      />
                       <DrawerRow label="Dari Lokasi" value={drawerData.from_location} />
                       <DrawerRow label="Ke Lokasi" value={drawerData.to_location} />
                       <DrawerRow label="No. Batch" value={drawerData.batch_number} />
@@ -1019,10 +1029,13 @@ const TransactionsPage: React.FC = () => {
   );
 };
 
-const DrawerRow: React.FC<{ label: string; value: any }> = ({ label, value }) => (
-  <div className="flex justify-between py-2 border-b border-gray-100 last:border-0 text-sm dark:border-gray-800">
-    <span className="text-gray-500 dark:text-gray-400">{label}</span>
-    <span className="font-medium text-gray-900 text-right dark:text-white">{value || '-'}</span>
+const DrawerRow: React.FC<{ label: string; value: any; catatan?: string }> = ({ label, value, catatan }) => (
+  <div className="py-2 border-b border-gray-100 last:border-0 text-sm dark:border-gray-800">
+    <div className="flex justify-between">
+      <span className="text-gray-500 dark:text-gray-400">{label}</span>
+      <span className="font-medium text-gray-900 text-right dark:text-white">{value || '-'}</span>
+    </div>
+    {catatan && <p className="mt-1 text-[11px] text-gray-400 dark:text-gray-500">{catatan}</p>}
   </div>
 );
 
