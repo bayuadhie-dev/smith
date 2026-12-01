@@ -88,7 +88,11 @@ def test_saklar_nyala_penerimaan_langsung_disetujui_dan_stok_langsung_tersedia(
     assert g.approved_at is not None and g.approved_by is not None
     assert g.quality_status is None                   # tidak mengaku lulus QC - tidak ada yang memeriksa
     assert _status_stok(siap) == ['available']          # tidak lewat karantina
-    assert 'dinonaktifkan' in (g.notes or '')           # alasannya tercatat di dokumen
+    # Alasannya TIDAK lagi dititipkan ke kolom Catatan (diminta 2026-12-01):
+    # kalimat yang sama terulang di tiap dokumen sampai catatan asli dari gudang
+    # tenggelam. Jejaknya cukup dari approved_at yang sama dengan waktu dokumen
+    # dibuat, plus saklarnya sendiri di Pengaturan.
+    assert not g.notes
 
 
 def test_penerimaan_sebagian_tetap_jalan_saat_saklar_nyala(client, auth_headers, db_session, siap):

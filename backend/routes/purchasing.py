@@ -1074,13 +1074,14 @@ def create_grn():
                 return jsonify({'error': 'Tanggal penerimaan tidak valid'}), 400
 
         # Gerbang QC penerimaan sedang dimatikan? Penerimaan lahir langsung
-        # disetujui, lengkap dengan catatan kenapa - supaya enam bulan lagi tidak
-        # ada yang bingung melihat semua dokumen disetujui oleh orang gudang.
+        # disetujui. Alasannya TIDAK lagi dititipkan ke kolom Catatan (diminta
+        # 2026-12-01): kalimat yang sama terulang di tiap dokumen dan memenuhi
+        # kolom catatan di layar maupun di berkas ekspor, sampai catatan asli
+        # dari gudang tenggelam. Jejaknya tetap ada tanpa itu - status approved
+        # dengan approved_at sama persis dengan waktu dokumen dibuat, dan
+        # saklarnya sendiri tercatat di Pengaturan.
         tanpa_persetujuan = grn_tanpa_persetujuan()
         catatan = (data.get('notes') or '').strip()
-        if tanpa_persetujuan:
-            tanda = 'Disetujui otomatis - persetujuan QC penerimaan sedang dinonaktifkan.'
-            catatan = f'{catatan}\n{tanda}'.strip() if catatan else tanda
 
         grn = GoodsReceivedNote(
             grn_number=grn_number,
