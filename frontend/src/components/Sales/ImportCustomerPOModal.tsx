@@ -1,21 +1,19 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import axiosInstance from '../../utils/axiosConfig'
 import SearchableSelect from '../SearchableSelect'
 import { showError, showSuccess } from '../ui/Toast'
 
 interface Cand { id: number; code: string; name: string; uom: string; via?: string }
-interface Row {
-  plu: string; name: string; uom: string; pack: number; quantity: number; unit_price: number; discount_percent: number; total: number
-  candidates: Cand[]; product_id: number | null; chosen?: Cand | null; factor: string; q?: string; found?: Cand[]
+interface Baris {
+  plu: string; name: string; uom: string; pack: number
+  quantity: number; unit_price: number; discount_percent: number; total: number
 }
 
-/** Satu berkas PO = satu kartu = satu SO.
+/** Satu berkas PO = satu SO.
  *
- *  Pelanggan yang sama kerap mengirim beberapa PO sekaligus (TMF/2611/0001,
- *  0003, ...). Nomor PO pelanggan hanya satu per SO - dan penjaga PO ganda
- *  bekerja atas nomor itu - jadi yang benar memang satu SO per PO, bukan
- *  digabung jadi satu SO besar.
+ *  Nomor PO pelanggan hanya satu per SO, dan penjaga PO ganda bekerja atas
+ *  nomor itu - jadi dua PO tetap jadi dua SO, bukan digabung.
  */
 interface Dok {
   namaBerkas: string
@@ -25,19 +23,20 @@ interface Dok {
   customerId: number | ''
   dup: string | null
   dupUnggahan?: string
-  rows: Row[]
-  expired: string
-  keepUnit: boolean
+  rows: Baris[]
   hasil?: { nomor: string; id: number }
   gagal?: string
 }
 
-const rp = (n: number) => `Rp ${Math.round(n).toLocaleString('id-ID')}`
+/** Pemetaan barang dipegang per KODE BARANG PELANGGAN, bukan per dokumen.
+ *
+ *  Beberapa PO dari pelanggan yang sama biasanya berisi barang yang itu-itu
+ *  juga; yang berbeda cuma nomor PO dan jumlahnya. Memetakannya sekali per
+ *  berkas berarti mengerjakan hal yang sama berulang kali, dan layarnya
+ *  memanjang tanpa guna (keluhan 2026-12-01). */
+interface Petakan { plu: string; name: string; uom: string; pack: number; candidates: Cand[]; chosen: Cand | null; factor: string; q?: string; found?: Cand[] }
 
-/** Batas aman satu kali unggah. Server web menolak kiriman yang lebih besar
- *  dengan 413, dan jawabannya bukan JSON - di layar dulu cuma muncul "Gagal
- *  membaca PDF" tanpa sebab (dilaporkan 2026-12-01). Dicegat di sini supaya
- *  pesannya menyebut ukuran, bukan menyalahkan PDF-nya. */
+const rp = (n: number) => `Rp ${Math.round(n).toLocaleString('id-ID')}`
 const BATAS_UNGGAH_MB = 15
 const mb = (b: number) => (b / 1024 / 1024).toFixed(1)
 
@@ -46,8 +45,10 @@ export default function ImportCustomerPOModal({ onClose }: { onClose: () => void
   const fileRef = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState(false)
   const [dokumen, setDokumen] = useState<Dok[]>([])
-  // Daftar produk bawaan supaya pemilih produk tidak pernah kosong: yang
-  // ditebak sistem belum tentu ada, dan orang perlu bisa menelusuri sendiri.
+  const [petakan, setPetakan] = useState<Petakan[]>([])
+  const [customerId, setCustomerId] = useState<number | ''>('')
+  const [expired, setExpired] = useState('')
+  const [keepUnit, setKeepUnit] = useState(false)
   const [semuaProduk, setSemuaProduk] = useState<Cand[]>([])
 
   useEffect(() => {
@@ -69,7 +70,7 @@ export default function ImportCustomerPOModal({ onClose }: { onClose: () => void
       Array.from(files).forEach((f) => fd.append('file', f))
       const r = await axiosInstance.post('/api/sales/orders/import-po/preview', fd, { headers: { 'Content-Type': 'multipart/form-data' } })
       const masuk: any[] = r.data.dokumen || [r.data]
-      setDokumen(masuk.map((d): Dok => ({
+      const docs: Dok[] = masuk.map((d) => ({
         namaBerkas: d.nama_berkas || 'PO.pdf',
         error: d.error,
         po: d.po || null,
@@ -77,82 +78,92 @@ export default function ImportCustomerPOModal({ onClose }: { onClose: () => void
         customerId: d.customer_id || '',
         dup: d.duplicate_of || null,
         dupUnggahan: d.duplikat_dalam_unggahan,
-        expired: d.po?.expired_date || '',
-        keepUnit: /indomaret|indomarco/i.test(String((d.customers || [])[0]?.name || '')),
-        rows: (d.po?.items || []).map((it: any): Row => {
-          const chosen = (it.candidates || []).find((c: Cand) => c.id === it.product_id) || null
-          const same = chosen && chosen.uom?.toUpperCase() === String(it.uom).toUpperCase()
-          return { ...it, chosen, factor: same ? '1' : String(it.pack || 1) }
-        }),
-      })))
+        rows: (d.po?.items || []) as Baris[],
+      }))
+      setDokumen(docs)
+
+      // Satu baris pemetaan per kode barang pelanggan, bukan per dokumen.
+      const peta: Petakan[] = []
+      masuk.forEach((d) => (d.po?.items || []).forEach((it: any) => {
+        if (peta.some((p) => p.plu === it.plu && p.name === it.name)) return
+        const chosen = (it.candidates || []).find((c: Cand) => c.id === it.product_id) || null
+        const sama = chosen && chosen.uom?.toUpperCase() === String(it.uom).toUpperCase()
+        peta.push({ plu: it.plu, name: it.name, uom: it.uom, pack: it.pack, candidates: it.candidates || [], chosen, factor: sama ? '1' : String(it.pack || 1) })
+      }))
+      setPetakan(peta)
+
+      const pertama = docs.find((d) => d.customerId)
+      setCustomerId(pertama?.customerId || '')
+      setExpired(docs.find((d) => d.po?.expired_date)?.po.expired_date || '')
+      setKeepUnit(/indomaret|indomarco/i.test(String((docs[0]?.customers || [])[0]?.name || '')))
     } catch (e: any) {
-      if (e?.response?.status === 413) {
-        showError(`Berkasnya terlalu besar untuk sekali unggah (${mb(total)} MB). Coba unggah beberapa kali.`)
-      } else {
-        showError(e?.response?.data?.error || 'Gagal membaca PDF')
-      }
+      if (e?.response?.status === 413) showError(`Berkasnya terlalu besar untuk sekali unggah (${mb(total)} MB). Coba unggah beberapa kali.`)
+      else showError(e?.response?.data?.error || 'Gagal membaca PDF')
     } finally { setBusy(false) }
   }
 
-  const ubahDok = (di: number, patch: Partial<Dok>) =>
-    setDokumen((ds) => ds.map((d, k) => (k === di ? { ...d, ...patch } : d)))
-  const ubahBaris = (di: number, i: number, patch: Partial<Row>) =>
-    setDokumen((ds) => ds.map((d, k) => (k === di ? { ...d, rows: d.rows.map((r, j) => (j === i ? { ...r, ...patch } : r)) } : d)))
+  const ubahPeta = (i: number, patch: Partial<Petakan>) =>
+    setPetakan((ps) => ps.map((p, k) => (k === i ? { ...p, ...patch } : p)))
 
-  const cariProduk = async (di: number, i: number, q: string) => {
-    ubahBaris(di, i, { q })
-    if (q.trim().length < 2) return ubahBaris(di, i, { found: [] })
+  const cariProduk = async (i: number, q: string) => {
+    ubahPeta(i, { q })
+    if (q.trim().length < 2) return ubahPeta(i, { found: [] })
     try {
       const r = await axiosInstance.get('/api/sales/orders/import-po/products', { params: { q } })
-      ubahBaris(di, i, { q, found: r.data.products || [] })
+      ubahPeta(i, { q, found: r.data.products || [] })
     } catch { /* abaikan */ }
   }
-  const pilihProduk = (di: number, i: number, c: Cand) => {
-    const r = dokumen[di].rows[i]
-    ubahBaris(di, i, { chosen: c, product_id: c.id, found: [], factor: c.uom?.toUpperCase() === String(r.uom).toUpperCase() ? '1' : String(r.pack || 1) })
-  }
 
-  /** Yang ditebak sistem, yang sudah dipilih, hasil pencarian, lalu daftar
-   *  bawaan - digabung tanpa kembar. */
-  const pilihanProduk = (r: Row): Cand[] =>
-    [...(r.chosen ? [r.chosen] : []), ...r.candidates, ...(r.found || []), ...semuaProduk]
+  const pilihanProduk = (p: Petakan): Cand[] =>
+    [...(p.chosen ? [p.chosen] : []), ...p.candidates, ...(p.found || []), ...semuaProduk]
       .filter((c, k, a) => a.findIndex((x) => x.id === c.id) === k)
 
-  const barisSO = (d: Dok) => d.rows.map((r) => {
-    const f = d.keepUnit ? 1 : (Number(r.factor) || 1)
-    return { ...r, qty: r.quantity * f, price: r.unit_price / f, uomOut: d.keepUnit ? r.uom : r.chosen?.uom }
-  })
+  const petaDari = (b: Baris) => petakan.find((p) => p.plu === b.plu && p.name === b.name)
 
-  const siap = (d: Dok) =>
-    !d.error && !d.hasil && !!d.po && !!d.customerId && !d.dup && !d.dupUnggahan &&
-    d.rows.length > 0 && d.rows.every((r) => r.chosen)
+  /** Baris PO -> baris SO, memakai pemetaan bersama. */
+  const keSO = (b: Baris) => {
+    const p = petaDari(b)
+    const f = keepUnit ? 1 : (Number(p?.factor) || 1)
+    return { qty: b.quantity * f, price: b.unit_price / f, uom: keepUnit ? b.uom : p?.chosen?.uom, produk: p?.chosen || null }
+  }
 
-  const jumlahSiap = dokumen.filter(siap).length
+  const semuaDipetakan = petakan.length > 0 && petakan.every((p) => p.chosen)
+  const bisaDibuat = (d: Dok) => !d.error && !d.hasil && !!d.po && !d.dup && !d.dupUnggahan && d.rows.length > 0
+  const jumlahSiap = dokumen.filter(bisaDibuat).length
+  const siap = !!customerId && semuaDipetakan && jumlahSiap > 0
   const sudahDibuat = dokumen.filter((d) => d.hasil)
+
+  /** Pelanggan di tiap PDF sama atau tidak - kalau berbeda, satu pilihan untuk
+   *  semuanya justru menyesatkan. */
+  const beberapaPelanggan = useMemo(() => {
+    const hint = new Set(dokumen.filter((d) => d.po).map((d) => String(d.po.customer_hint || '').toUpperCase()))
+    return hint.size > 1
+  }, [dokumen])
 
   const buatSemua = async () => {
     setBusy(true)
     const hasil: { nomor: string; id: number }[] = []
     for (let i = 0; i < dokumen.length; i++) {
       const d = dokumen[i]
-      if (!siap(d)) continue
+      if (!bisaDibuat(d)) continue
       try {
         const res = await axiosInstance.post('/api/sales/orders/import-po/create', {
-          customer_id: d.customerId, po_number: d.po.po_number, po_date: d.po.po_date,
-          expired_date: d.expired || null, terms_days: d.po.terms_days, terms_text: d.po.terms_text || null,
+          customer_id: customerId, po_number: d.po.po_number, po_date: d.po.po_date,
+          expired_date: expired || null, terms_days: d.po.terms_days, terms_text: d.po.terms_text || null,
           required_date: d.po.required_date || null, delivery_address: d.po.ship_to || null,
           catatan: d.po.catatan || null,
-          items: barisSO(d).map((l) => ({
-            plu: l.plu, product_id: l.chosen!.id, quantity: l.qty, unit_price: l.price,
-            discount_percent: l.discount_percent, uom: l.uomOut, description: l.name,
-          })),
+          items: d.rows.map((b) => {
+            const l = keSO(b)
+            return { plu: b.plu, product_id: l.produk!.id, quantity: l.qty, unit_price: l.price, discount_percent: b.discount_percent, uom: l.uom, description: b.name }
+          }),
         })
         hasil.push({ nomor: res.data.order_number, id: res.data.order_id })
-        ubahDok(i, { hasil: { nomor: res.data.order_number, id: res.data.order_id }, gagal: undefined })
+        setDokumen((ds) => ds.map((x, k) => (k === i ? { ...x, hasil: { nomor: res.data.order_number, id: res.data.order_id }, gagal: undefined } : x)))
       } catch (e: any) {
-        // Satu PO gagal tidak boleh membatalkan yang lain - yang sudah jadi
-        // tetap jadi, yang gagal disebut alasannya di kartunya sendiri.
-        ubahDok(i, { gagal: e?.response?.data?.error || 'Gagal membuat Sales Order' })
+        // Satu PO gagal tidak membatalkan yang lain: yang sudah jadi tetap
+        // jadi, yang gagal disebut alasannya di barisnya sendiri.
+        const pesan = e?.response?.data?.error || 'Gagal membuat Sales Order'
+        setDokumen((ds) => ds.map((x, k) => (k === i ? { ...x, gagal: pesan } : x)))
       }
     }
     setBusy(false)
@@ -164,13 +175,16 @@ export default function ImportCustomerPOModal({ onClose }: { onClose: () => void
     }
   }
 
+  const daftarPelanggan = dokumen.flatMap((d) => d.customers)
+    .filter((c, k, a) => a.findIndex((x) => x.id === c.id) === k)
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={onClose}>
       <div className="max-h-[90vh] w-full max-w-4xl overflow-y-auto rounded-lg bg-white p-5 shadow-xl dark:bg-gray-800" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-start justify-between">
           <div>
             <h3 className="text-lg font-semibold text-gray-900 dark:text-white">Impor PO Pelanggan (PDF)</h3>
-            <p className="text-xs text-gray-500 dark:text-gray-400">Unggah satu atau beberapa PO sekaligus. Sistem membaca isinya, Anda cek dan petakan barangnya, lalu tiap PO jadi satu Sales Order draf.</p>
+            <p className="text-xs text-gray-500 dark:text-gray-400">Unggah satu atau beberapa PO sekaligus. Barang dipetakan sekali, berlaku untuk semua PO. Tiap PO jadi satu Sales Order draf.</p>
           </div>
           <button type="button" className="text-gray-400 hover:text-gray-700 dark:hover:text-white" onClick={onClose}>✕</button>
         </div>
@@ -181,108 +195,133 @@ export default function ImportCustomerPOModal({ onClose }: { onClose: () => void
                    onChange={(e) => e.target.files?.length && upload(e.target.files)} />
             <button type="button" disabled={busy} className="btn-primary" onClick={() => fileRef.current?.click()}>{busy ? 'Membaca...' : 'Pilih file PDF'}</button>
             <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
-              Bisa pilih beberapa berkas sekaligus (maksimal 20). PDF hasil cetak, maksimal 10 MB per berkas.
+              Bisa pilih beberapa berkas sekaligus (maksimal 20). PDF hasil cetak, total maksimal {BATAS_UNGGAH_MB} MB.
             </p>
           </div>
         )}
 
         {dokumen.length > 0 && (
           <div className="mt-4 space-y-5">
-            {dokumen.length > 1 && (
-              <p className="text-sm text-gray-600 dark:text-gray-300">
-                {dokumen.length} berkas dibaca. Tiap PO akan jadi satu Sales Order draf sendiri.
+            {beberapaPelanggan && (
+              <p className="rounded-md bg-amber-50 p-2 text-sm text-amber-800 dark:bg-amber-900/20 dark:text-amber-300">
+                Berkas yang diunggah berasal dari pelanggan yang berbeda. Impor terpisah saja supaya pelanggannya tidak tertukar.
               </p>
             )}
 
-            {dokumen.map((d, di) => (
-              <div key={d.namaBerkas + di} className="rounded-lg border border-gray-200 p-4 dark:border-gray-700">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="text-sm font-medium text-gray-900 dark:text-white">
-                    {d.po?.po_number ? `PO ${d.po.po_number}` : d.namaBerkas}
-                    <span className="ml-2 text-xs font-normal text-gray-400">{d.namaBerkas}</span>
-                  </div>
-                  {d.hasil && <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-200">SO {d.hasil.nomor} dibuat</span>}
-                </div>
+            {/* ---- yang sama untuk semua PO ---- */}
+            <div className="space-y-4 rounded-lg border border-gray-200 p-4 dark:border-gray-700">
+              <div className="text-sm font-medium text-gray-900 dark:text-white">Berlaku untuk semua PO</div>
 
-                {d.error && <p className="mt-2 rounded-md bg-red-50 p-2 text-sm text-red-700 dark:bg-red-900/20 dark:text-red-300">{d.error}</p>}
-                {d.gagal && <p className="mt-2 rounded-md bg-red-50 p-2 text-sm text-red-700 dark:bg-red-900/20 dark:text-red-300">{d.gagal}</p>}
-                {d.dup && <p className="mt-2 rounded-md bg-red-50 p-2 text-sm text-red-700 dark:bg-red-900/20 dark:text-red-300">PO {d.po?.po_number} sudah pernah dibuat sebagai {d.dup}. Tidak bisa diimpor ulang.</p>}
-                {d.dupUnggahan && <p className="mt-2 rounded-md bg-red-50 p-2 text-sm text-red-700 dark:bg-red-900/20 dark:text-red-300">Nomor PO ini sama dengan berkas {d.dupUnggahan} yang ikut diunggah. Hapus salah satunya.</p>}
-                {(d.po?.warnings || []).map((w: string, i: number) => <p key={i} className="mt-2 rounded-md bg-amber-50 p-2 text-sm text-amber-800 dark:bg-amber-900/20 dark:text-amber-300">{w}</p>)}
-
-                {d.po && !d.hasil && (
-                  <div className="mt-3 space-y-4">
-                    <div className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2 md:grid-cols-4">
-                      <div><div className="text-xs text-gray-500 dark:text-gray-400">No. PO</div><b>{d.po.po_number || '-'}</b></div>
-                      <div><div className="text-xs text-gray-500 dark:text-gray-400">Tanggal PO</div>{d.po.po_date || '-'}</div>
-                      <div><div className="text-xs text-gray-500 dark:text-gray-400">Termin</div>{d.po.terms_days ? `Net ${d.po.terms_days}` : (d.po.terms_text || '-')}</div>
-                      <div><div className="text-xs text-gray-500 dark:text-gray-400">Kirim ke</div>{d.po.ship_to || '-'}</div>
-                      {d.po.required_date && <div><div className="text-xs text-gray-500 dark:text-gray-400">Tgl dibutuhkan</div>{d.po.required_date}</div>}
-                      {d.po.catatan && d.po.catatan !== d.po.terms_text && <div className="sm:col-span-2 md:col-span-4"><div className="text-xs text-gray-500 dark:text-gray-400">Catatan dari PO</div>{d.po.catatan}</div>}
-                    </div>
-
-                    <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                      <div>
-                        <label className="mb-1 block text-sm font-medium">Tgl Expired PO</label>
-                        <input type="date" className="input-field" value={d.expired} onChange={(e) => ubahDok(di, { expired: e.target.value })} />
-                      </div>
-                      <label className="flex items-center gap-2 self-end text-sm">
-                        <input type="checkbox" checked={d.keepUnit} onChange={(e) => ubahDok(di, { keepUnit: e.target.checked })} />
-                        Pakai satuan PO apa adanya (mis. carton)
-                      </label>
-                    </div>
-
-                    <div>
-                      <label className="mb-1 block text-sm font-medium">Pelanggan *</label>
-                      <SearchableSelect
-                        options={d.customers.map((c) => ({ id: c.id, name: c.name }))}
-                        value={d.customerId === '' ? null : d.customerId}
-                        onChange={(v) => ubahDok(di, { customerId: v === null ? '' : Number(v) })}
-                        placeholder="Ketik nama pelanggan"
-                      />
-                      {!d.customerId && (
-                        <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">
-                          {d.customers.length
-                            ? 'Pelanggan tidak terdeteksi otomatis dari PO - pilih sendiri dari daftar.'
-                            : 'Belum ada pelanggan aktif. Daftarkan dulu di menu Pelanggan.'}
-                        </p>
-                      )}
-                    </div>
-
-                    <div className="space-y-3">
-                      {d.rows.map((r, i) => {
-                        const l = barisSO(d)[i]
-                        return (
-                          <div key={i} className="rounded-md border border-gray-200 p-3 dark:border-gray-700">
-                            <div className="text-sm"><b>PLU {r.plu}</b> · {r.name}</div>
-                            <div className="mt-1 text-xs text-gray-500 dark:text-gray-400">PO: {r.quantity.toLocaleString('id-ID')} {r.uom}{r.pack ? ` (isi ${r.pack})` : ''} × {rp(r.unit_price)}, diskon {r.discount_percent}%</div>
-                            <div className="mt-2 grid grid-cols-1 gap-2 md:grid-cols-2">
-                              <div>
-                                <label className="text-xs text-gray-500 dark:text-gray-400">Produk kita *</label>
-                                <SearchableSelect
-                                  options={pilihanProduk(r).map((c) => ({ id: c.id, code: c.code, name: `${c.code} - ${c.name} (${c.uom})${c.via ? ` · ${c.via}` : ''}` }))}
-                                  value={r.chosen?.id ?? null}
-                                  onChange={(v) => { const c = pilihanProduk(r).find((x) => x.id === Number(v)); if (c) pilihProduk(di, i, c) }}
-                                  placeholder="Ketik kode atau nama produk"
-                                />
-                                <input className="input-field mt-1" placeholder="Cari produk lain di server (kode atau nama)" value={r.q || ''} onChange={(e) => cariProduk(di, i, e.target.value)} />
-                              </div>
-                              <div>
-                                <label className="text-xs text-gray-500 dark:text-gray-400">1 {r.uom} = berapa {r.chosen?.uom || 'satuan produk'}</label>
-                                <input className="input-field" type="number" min="0" step="any" value={r.factor} onChange={(e) => ubahBaris(di, i, { factor: e.target.value })} />
-                                {r.chosen && <p className="mt-1 text-xs text-emerald-700 dark:text-emerald-300">SO: {l.qty.toLocaleString('id-ID')} {l.uomOut} × {rp(l.price)}, diskon {r.discount_percent}%</p>}
-                              </div>
-                            </div>
-                          </div>
-                        )
-                      })}
-                    </div>
-
-                    <p className="text-xs text-gray-500 dark:text-gray-400">Total PO (dengan PPN): {rp(d.rows.reduce((a, r) => a + r.total, 0))}</p>
-                  </div>
+              <div>
+                <label className="mb-1 block text-sm font-medium">Pelanggan *</label>
+                <SearchableSelect
+                  options={daftarPelanggan.map((c) => ({ id: c.id, name: c.name }))}
+                  value={customerId === '' ? null : customerId}
+                  onChange={(v) => setCustomerId(v === null ? '' : Number(v))}
+                  placeholder="Ketik nama pelanggan"
+                />
+                {!customerId && (
+                  <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">
+                    {daftarPelanggan.length
+                      ? 'Pelanggan tidak terdeteksi otomatis dari PO - pilih sendiri dari daftar.'
+                      : 'Belum ada pelanggan aktif. Daftarkan dulu di menu Pelanggan.'}
+                  </p>
                 )}
               </div>
-            ))}
+
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                <div>
+                  <label className="mb-1 block text-sm font-medium">Tgl Expired PO</label>
+                  <input type="date" className="input-field" value={expired} onChange={(e) => setExpired(e.target.value)} />
+                </div>
+                <label className="flex items-center gap-2 self-end text-sm">
+                  <input type="checkbox" checked={keepUnit} onChange={(e) => setKeepUnit(e.target.checked)} />
+                  Pakai satuan PO apa adanya (mis. carton)
+                </label>
+              </div>
+
+              <div className="space-y-3">
+                <div className="text-sm font-medium text-gray-900 dark:text-white">
+                  Barang ({petakan.length}) {dokumen.length > 1 && <span className="font-normal text-gray-400">· dipetakan sekali, dipakai semua PO</span>}
+                </div>
+                {petakan.map((p, i) => (
+                  <div key={p.plu + i} className="rounded-md border border-gray-200 p-3 dark:border-gray-700">
+                    <div className="text-sm"><b>PLU {p.plu}</b> · {p.name}</div>
+                    <div className="mt-2 grid grid-cols-1 gap-2 md:grid-cols-2">
+                      <div>
+                        <label className="text-xs text-gray-500 dark:text-gray-400">Produk kita *</label>
+                        <SearchableSelect
+                          options={pilihanProduk(p).map((c) => ({ id: c.id, code: c.code, name: `${c.code} - ${c.name} (${c.uom})${c.via ? ` · ${c.via}` : ''}` }))}
+                          value={p.chosen?.id ?? null}
+                          onChange={(v) => {
+                            const c = pilihanProduk(p).find((x) => x.id === Number(v))
+                            if (c) ubahPeta(i, { chosen: c, found: [], factor: c.uom?.toUpperCase() === String(p.uom).toUpperCase() ? '1' : String(p.pack || 1) })
+                          }}
+                          placeholder="Ketik kode atau nama produk"
+                        />
+                        <input className="input-field mt-1" placeholder="Cari produk lain di server (kode atau nama)" value={p.q || ''} onChange={(e) => cariProduk(i, e.target.value)} />
+                      </div>
+                      <div>
+                        <label className="text-xs text-gray-500 dark:text-gray-400">1 {p.uom} = berapa {p.chosen?.uom || 'satuan produk'}</label>
+                        <input className="input-field" type="number" min="0" step="any" value={p.factor} onChange={(e) => ubahPeta(i, { factor: e.target.value })} />
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* ---- yang berbeda tiap PO ---- */}
+            <div>
+              <div className="mb-2 text-sm font-medium text-gray-900 dark:text-white">PO yang diimpor ({dokumen.length})</div>
+              <div className="overflow-x-auto">
+                <table className="min-w-full text-sm">
+                  <thead className="bg-gray-50 text-xs uppercase text-gray-500 dark:bg-gray-900 dark:text-gray-400">
+                    <tr>
+                      <th className="px-3 py-2 text-left">No. PO</th>
+                      <th className="px-3 py-2 text-left">Dibutuhkan</th>
+                      <th className="px-3 py-2 text-left">Termin</th>
+                      <th className="px-3 py-2 text-right">Jumlah di SO</th>
+                      <th className="px-3 py-2 text-right">Nilai PO</th>
+                      <th className="px-3 py-2 text-left">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
+                    {dokumen.map((d, di) => {
+                      const nilai = d.rows.reduce((a, b) => a + b.total, 0)
+                      const masalah = d.error || d.gagal
+                        || (d.dup ? `Sudah pernah dibuat sebagai ${d.dup}` : '')
+                        || (d.dupUnggahan ? `Nomor PO sama dengan berkas ${d.dupUnggahan}` : '')
+                      return (
+                        <tr key={d.namaBerkas + di} className={masalah ? 'text-gray-400' : ''}>
+                          <td className="px-3 py-2">
+                            <div className="font-medium text-gray-900 dark:text-white">{d.po?.po_number || '-'}</div>
+                            <div className="text-[11px] text-gray-400">{d.namaBerkas}</div>
+                          </td>
+                          <td className="px-3 py-2">{d.po?.required_date || '-'}</td>
+                          <td className="px-3 py-2">{d.po?.terms_days ? `Net ${d.po.terms_days}` : (d.po?.terms_text || '-')}</td>
+                          <td className="px-3 py-2 text-right tabular-nums">
+                            {d.rows.map((b, k) => {
+                              const l = keSO(b)
+                              return <div key={k}>{l.qty.toLocaleString('id-ID')} {l.uom || b.uom} × {rp(l.price)}</div>
+                            })}
+                          </td>
+                          <td className="px-3 py-2 text-right tabular-nums">{rp(nilai)}</td>
+                          <td className="px-3 py-2">
+                            {d.hasil ? <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-medium text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-200">SO {d.hasil.nomor}</span>
+                              : masalah ? <span className="text-xs text-red-600 dark:text-red-400">{masalah}</span>
+                              : <span className="text-xs text-gray-500 dark:text-gray-400">siap</span>}
+                            {(d.po?.warnings || []).map((w: string, k: number) => (
+                              <span key={k} className="mt-1 block text-[11px] text-amber-700 dark:text-amber-300">{w}</span>
+                            ))}
+                          </td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
 
             <p className="text-xs text-gray-500 dark:text-gray-400">PPN di SO mengikuti pengaturan produk. Kode PLU disimpan sebagai kode barang pelanggan supaya PO berikutnya cocok otomatis.</p>
 
@@ -292,8 +331,8 @@ export default function ImportCustomerPOModal({ onClose }: { onClose: () => void
                   Lihat {sudahDibuat.length} SO yang dibuat
                 </button>
               )}
-              <button type="button" className="btn-secondary" onClick={() => setDokumen([])}>Ganti file</button>
-              <button type="button" className="btn-primary disabled:opacity-50" disabled={!jumlahSiap || busy} onClick={buatSemua}>
+              <button type="button" className="btn-secondary" onClick={() => { setDokumen([]); setPetakan([]) }}>Ganti file</button>
+              <button type="button" className="btn-primary disabled:opacity-50" disabled={!siap || busy} onClick={buatSemua}>
                 {busy ? 'Membuat...' : jumlahSiap > 1 ? `Buat ${jumlahSiap} SO draf` : 'Buat SO draf'}
               </button>
             </div>
