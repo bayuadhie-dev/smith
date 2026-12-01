@@ -179,3 +179,90 @@ def test_lembar_info_menyebut_periodenya(client, auth_headers, pembelian):
     assert isi['Periode'] == '2026-11-01 s/d 2026-11-30'
     assert isi['Jumlah baris barang'] == 1
     assert isi['Oleh']
+
+
+# ----------------------------------------------------------- faktur pembelian
+
+@pytest.fixture
+def faktur(db_session, pembelian, test_material):
+    """Dua faktur: satu dari PO (sebagian dibayar), satu dari penerimaan tanpa PO."""
+    from models.finance import Invoice, InvoiceItem
+
+    po, grn, tanpa_po, sup = pembelian
+
+    dari_po = Invoice(invoice_number='FP-EXP-001', invoice_type='purchase',
+                      invoice_date=date(2026, 11, 16), due_date=date(2026, 12, 16),
+                      supplier_id=sup.id, purchase_order_id=po.id, status='partial',
+                      supplier_invoice_number='INV-SUP-77', supplier_invoice_date=date(2026, 11, 15),
+                      currency='IDR', exchange_rate=1, subtotal=4_000_000, tax_amount=440_000,
+                      total_amount=4_440_000, paid_amount=1_000_000, balance_due=3_440_000)
+    db_session.add(dari_po)
+    db_session.commit()
+    db_session.add(InvoiceItem(invoice_id=dari_po.id, line_number=1, material_id=test_material.id,
+                               description='Serat uji', quantity=400, uom='KG', unit_price=10_000,
+                               tax_amount=440_000, total_amount=4_000_000, batch_number='BAL-EXP-1'))
+
+    tanpa = Invoice(invoice_number='FP-EXP-002', invoice_type='purchase',
+                    invoice_date=date(2026, 12, 2), supplier_id=tanpa_po.supplier_id,
+                    grn_id=tanpa_po.id, status='draft', currency='USD', exchange_rate=16_000,
+                    subtotal=100, total_amount=100, balance_due=100, on_hold=True,
+                    hold_reason='Selisih harga di luar toleransi')
+    db_session.add(tanpa)
+    db_session.commit()
+    db_session.add(InvoiceItem(invoice_id=tanpa.id, line_number=1, material_id=test_material.id,
+                               description='Serat impor', quantity=50, uom='KG', unit_price=2,
+                               total_amount=100))
+    db_session.commit()
+    return dari_po, tanpa
+
+
+def test_faktur_memuat_barang_dan_sisa_tagihannya(client, auth_headers, faktur):
+    wb = _buka(client.get('/api/purchasing/export/faktur-pembelian-excel', headers=auth_headers))
+
+    assert wb.sheetnames == ['Rincian Faktur', 'Rekap per Faktur', 'Info']
+    baris = _sebagai_dict(wb['Rincian Faktur'])
+    satu = next(b for b in baris if b['No. Faktur'] == 'FP-EXP-001')
+    assert satu['No. PO'] == 'PO-EXP-001'
+    assert satu['No. Penerimaan'] == 'BPB-EXP-001'
+    assert satu['No. Faktur Pemasok'] == 'INV-SUP-77'
+    assert satu['Status'] == 'Sebagian'
+    assert satu['Qty'] == 400 and satu['Harga Satuan'] == 10_000 and satu['Jumlah'] == 4_000_000
+    assert satu['No. Batch'] == 'BAL-EXP-1'
+
+    rekap = _sebagai_dict(wb['Rekap per Faktur'])
+    r = next(b for b in rekap if b['No. Faktur'] == 'FP-EXP-001')
+    assert r['Total'] == 4_440_000 and r['Dibayar'] == 1_000_000 and r['Sisa Tagihan'] == 3_440_000
+
+
+def test_faktur_tanpa_po_menunjuk_penerimaannya_dan_dihitung_ke_rupiah(client, auth_headers, faktur):
+    wb = _buka(client.get('/api/purchasing/export/faktur-pembelian-excel', headers=auth_headers))
+
+    baris = _sebagai_dict(wb['Rincian Faktur'])
+    satu = next(b for b in baris if b['No. Faktur'] == 'FP-EXP-002')
+    assert satu['No. PO'] in ('', None)
+    assert satu['No. Penerimaan'] == 'BPB-EXP-002'
+    assert satu['Mata Uang'] == 'USD' and satu['Kurs'] == 16_000
+    assert satu['Jumlah'] == 100 and satu['Jumlah (Rp)'] == 1_600_000
+
+    rekap = _sebagai_dict(wb['Rekap per Faktur'])
+    r = next(b for b in rekap if b['No. Faktur'] == 'FP-EXP-002')
+    assert r['Ditahan'] == 'Ya' and r['Alasan Ditahan'] == 'Selisih harga di luar toleransi'
+
+
+def test_penyaring_faktur_mengikuti_layar(client, auth_headers, faktur):
+    wb = _buka(client.get('/api/purchasing/export/faktur-pembelian-excel'
+                          '?date_from=2026-11-01&date_to=2026-11-30', headers=auth_headers))
+    assert [b['No. Faktur'] for b in _sebagai_dict(wb['Rekap per Faktur'])] == ['FP-EXP-001']
+
+    wb = _buka(client.get('/api/purchasing/export/faktur-pembelian-excel?payment_status=unpaid',
+                          headers=auth_headers))
+    assert [b['No. Faktur'] for b in _sebagai_dict(wb['Rekap per Faktur'])] == ['FP-EXP-002']
+
+
+def test_faktur_batal_tidak_ikut(client, auth_headers, faktur, db_session):
+    dari_po, _ = faktur
+    dari_po.status = 'cancelled'
+    db_session.commit()
+
+    wb = _buka(client.get('/api/purchasing/export/faktur-pembelian-excel', headers=auth_headers))
+    assert all(b['No. Faktur'] != 'FP-EXP-001' for b in _sebagai_dict(wb['Rekap per Faktur']))

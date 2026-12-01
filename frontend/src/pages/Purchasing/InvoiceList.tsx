@@ -4,6 +4,7 @@ import axiosInstance from '../../utils/axiosConfig';
 import { ArrowPathIcon, DocumentCurrencyDollarIcon, BanknotesIcon } from '@heroicons/react/24/outline';
 import { useListTools, type ListColumn } from '../../hooks/useListTools';
 import { ListToolbar, SortTh } from '../../components/ui/ListTools';
+import TombolEksporRincian from '../../components/ui/TombolEksporRincian';
 import toast from 'react-hot-toast';
 import NumberInput from '../../components/ui/NumberInput'
 
@@ -85,7 +86,20 @@ export default function InvoiceList() {
         </Link>
       </div>
 
-      <ListToolbar tools={tools} placeholder="Cari nomor faktur, PO, atau pemasok" />
+      <ListToolbar
+        tools={tools}
+        placeholder="Cari nomor faktur, PO, atau pemasok"
+        extra={(
+          /* Penyaring status di layar ikut terbawa, supaya yang diunduh sama
+             dengan yang dilihat. */
+          <TombolEksporRincian
+            url="/api/purchasing/export/faktur-pembelian-excel"
+            namaBerkas="rincian-faktur-pembelian"
+            params={{ status: statusFilter }}
+            judul="Unduh Excel rincian per barang: harga, PPN, sisa tagihan, dan penerimaannya"
+          />
+        )}
+      />
 
       <div className="flex flex-wrap gap-3">
         <select
