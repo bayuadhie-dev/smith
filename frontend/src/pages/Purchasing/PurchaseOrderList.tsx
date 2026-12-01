@@ -23,6 +23,7 @@ import NumberInput from '../../components/ui/NumberInput'
 import axiosInstance from '../../utils/axiosConfig'
 import { useListTools, type ListColumn } from '../../hooks/useListTools'
 import { ListToolbar, SortTh } from '../../components/ui/ListTools'
+import TombolEksporRincian from '../../components/ui/TombolEksporRincian'
 import { useUrlFilter } from '../../hooks/useUrlState'
 
 const STATUS_LABEL: Record<string, string> = { draft: 'Draft', pending_approval: 'Menunggu Persetujuan', approved: 'Disetujui', rejected: 'Ditolak', sent: 'Terkirim', confirmed: 'Dikonfirmasi', partial: 'Diterima Sebagian', received: 'Diterima', closed: 'Ditutup', cancelled: 'Batal' }
@@ -192,6 +193,13 @@ const [status, setStatus] = useUrlFilter<string>('status', '')
             <option value="">Semua prioritas</option>
             {Object.entries(PRIORITY_LABEL).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
           </select>
+          {/* Penyaring status di atas ikut terbawa, supaya yang diunduh sama dengan yang dilihat. */}
+          <TombolEksporRincian
+            url="/api/purchasing/export/pembelian-excel"
+            namaBerkas="rincian-pembelian"
+            params={{ status }}
+            judul="Unduh Excel rincian per barang: harga, sisa belum datang, sisa belum difakturkan"
+          />
         </>
       )} />
 

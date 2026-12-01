@@ -4,6 +4,7 @@ import axiosInstance from '../../utils/axiosConfig';
 import { PlusIcon, ArrowPathIcon, ClipboardDocumentCheckIcon } from '@heroicons/react/24/outline';
 import { useListTools, type ListColumn } from '../../hooks/useListTools';
 import { ListToolbar, SortTh } from '../../components/ui/ListTools';
+import TombolEksporRincian from '../../components/ui/TombolEksporRincian';
 
 import { TableSkeleton } from '../../components/ui/Skeleton';
 const STATUS_CONFIG: Record<string, { label: string; color: string }> = {
@@ -67,7 +68,17 @@ export default function GRNList() {
         </Link>
       </div>
 
-      <ListToolbar tools={tools} placeholder="Cari nomor GRN, PO, atau pemasok" />
+      <ListToolbar
+        tools={tools}
+        placeholder="Cari nomor GRN, PO, atau pemasok"
+        extra={(
+          <TombolEksporRincian
+            url="/api/purchasing/export/penerimaan-excel"
+            namaBerkas="rincian-penerimaan-barang"
+            judul="Unduh Excel rincian per barang: batch, gudang, qty diterima dan ditolak"
+          />
+        )}
+      />
 
       <div className="bg-white dark:bg-gray-800 rounded-xl shadow overflow-hidden">
         {loading ? (

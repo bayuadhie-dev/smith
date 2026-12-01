@@ -18,11 +18,10 @@ from flask_jwt_extended import get_jwt_identity, jwt_required
 from models import db
 from utils.akses_uang import boleh_lihat_uang, izin_pengguna
 from utils.auth_decorators import require_permission
+from utils.excel_rapi import lembar
 
 master_export_bp = Blueprint('master_export', __name__)
 
-HIJAU = '1F4D3A'
-ABU = 'F3F4F6'
 
 
 def _stok_per_barang():
@@ -79,41 +78,6 @@ def _baris(obj, kelompok_barang, stok, dengan_harga, harga):
     return baris
 
 
-def _lembar(wb, judul, kepala, baris, kolom_angka, kolom_uang):
-    from openpyxl.styles import Alignment, Font, PatternFill
-    from openpyxl.utils import get_column_letter
-
-    ws = wb.create_sheet(judul)
-    ws.append(kepala)
-    for sel in ws[1]:
-        sel.font = Font(bold=True, color='FFFFFF', size=10)
-        sel.fill = PatternFill('solid', fgColor=HIJAU)
-        sel.alignment = Alignment(vertical='center', wrap_text=True)
-    ws.row_dimensions[1].height = 28
-
-    for b in baris:
-        ws.append(b)
-
-    for i in kolom_angka:
-        for sel in ws.iter_cols(min_col=i, max_col=i, min_row=2):
-            for s in sel:
-                s.number_format = '#,##0.00'
-    for i in kolom_uang:
-        for sel in ws.iter_cols(min_col=i, max_col=i, min_row=2):
-            for s in sel:
-                s.number_format = '#,##0'
-
-    # Lebar kolom mengikuti isi terpanjang, dibatasi supaya tidak ada kolom
-    # selebar layar gara-gara satu nama barang yang kepanjangan.
-    for i, judul_kolom in enumerate(kepala, start=1):
-        panjang = max([len(str(judul_kolom))] + [len(str(b[i - 1])) for b in baris[:500] if b[i - 1] is not None])
-        ws.column_dimensions[get_column_letter(i)].width = min(max(panjang + 2, 10), 42)
-
-    ws.freeze_panes = 'A2'
-    ws.auto_filter.ref = ws.dimensions
-    return ws
-
-
 @master_export_bp.route('/barang-excel', methods=['GET'])
 @jwt_required()
 @require_permission('products.view', 'materials.view', 'warehouse.view')
@@ -144,9 +108,9 @@ def unduh_master_barang():
 
     wb = Workbook()
     wb.remove(wb.active)
-    _lembar(wb, 'Semua Barang', kepala, produk + bahan, kolom_angka, kolom_uang)
-    _lembar(wb, 'Produk', kepala, produk, kolom_angka, kolom_uang)
-    _lembar(wb, 'Bahan', kepala, bahan, kolom_angka, kolom_uang)
+    lembar(wb, 'Semua Barang', kepala, produk + bahan, kolom_angka, kolom_uang)
+    lembar(wb, 'Produk', kepala, produk, kolom_angka, kolom_uang)
+    lembar(wb, 'Bahan', kepala, bahan, kolom_angka, kolom_uang)
 
     from openpyxl.styles import Font
     info = wb.create_sheet('Info')
