@@ -94,6 +94,7 @@ export default function RollList() {
   const [form, setForm] = useState<Roll | 'new' | null>(null)
   const [pemakaian, setPemakaian] = useState(false)
   const [potong, setPotong] = useState<Roll | null>(null)
+  const [detail, setDetail] = useState<number | null>(null)
   const [ringkas, setRingkas] = useState<any>(null)
 
   const load = useCallback(() => {
@@ -185,7 +186,14 @@ export default function RollList() {
               {tools.rows.map((r) => (
                 <tr key={r.id} className={r.status === 'cancelled' ? 'text-gray-400 line-through dark:text-gray-500' : ''}>
                   <td className="px-3 py-2 font-medium">
-                    {r.display_number}
+                    <button
+                      type="button"
+                      onClick={() => setDetail(r.id)}
+                      className="text-primary-700 hover:underline dark:text-primary-300"
+                      title="Lihat detail roll"
+                    >
+                      {r.display_number}
+                    </button>
                     {r.cycle > 1 && <span className="ml-1 text-[11px] text-gray-400">putaran {r.cycle}</span>}
                   </td>
                   <td className="px-3 py-2">{tanggal(r.produced_at)}</td>
@@ -231,6 +239,16 @@ export default function RollList() {
         </div>
       </div>
 
+      {detail !== null && (
+        <RollDetail
+          id={detail}
+          onClose={() => setDetail(null)}
+          onBuka={(id) => setDetail(id)}
+          onUbah={(r) => { setDetail(null); setForm(r) }}
+          onPotong={(r) => { setDetail(null); setPotong(r) }}
+        />
+      )}
+
       {potong && (
         <SlitForm
           roll={potong}
@@ -258,6 +276,247 @@ const Kartu = ({ label, nilai }: { label: string; nilai: string }) => (
   <div className="card p-4">
     <p className="text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400">{label}</p>
     <p className="mt-1 text-lg font-semibold text-gray-900 dark:text-white">{nilai}</p>
+  </div>
+)
+
+// ---- Detail roll ----------------------------------------------------------
+// Satu roll menyimpan lebih banyak daripada yang muat di baris tabel: setelan
+// mesin, SPK dan shift yang membuatnya, potongan jumbo rollnya, dan ke mana
+// kainnya pergi. Riwayat stok dibaca per nomor batch, jadi Surat Jalan dan
+// permintaan bahan yang memotong stok roll ini tetap terlihat di sini.
+
+const MUTASI_LABEL: Record<string, string> = {
+  production_roll: 'Roll masuk stok',
+  production_roll_cancel: 'Roll dibatalkan',
+  roll_slitting: 'Dipotong jadi jumbo roll',
+  roll_slitting_waste: 'Waste sliting',
+  sales_order: 'Surat Jalan / penjualan',
+  shipping: 'Pengiriman',
+  shipping_order: 'Pengiriman',
+  packing_list: 'Packing List',
+  material_issue: 'Permintaan bahan',
+  work_order: 'Dipakai SPK',
+  transfer_order: 'Pemindahan gudang',
+  stock_opname: 'Stok opname',
+  manual: 'Mutasi manual',
+}
+const mutasiLabel = (m: Mutasi) =>
+  MUTASI_LABEL[m.reference_type || ''] || MUTASI_LABEL[m.transaction_type] ||
+  (m.direction === 'in' ? 'Masuk stok' : 'Keluar stok')
+
+const waktu = (s: string | null) =>
+  s ? new Date(s).toLocaleString('id-ID', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '-'
+
+interface Mutasi {
+  id: number
+  transaction_date: string | null
+  transaction_type: string
+  direction: 'in' | 'out'
+  quantity: number
+  uom: string
+  reference_type: string | null
+  reference_number: string | null
+  location: string | null
+  notes: string | null
+  created_by_name: string | null
+}
+
+interface RollDetailData extends Roll {
+  repeat_number: number | null
+  parent_roll_id: number | null
+  parent_number: string | null
+  created_at?: string | null
+  updated_at?: string | null
+  children: (Roll & { stock_remaining_kg?: number })[]
+  movements: Mutasi[]
+  waste_slitting_kg: number
+}
+
+function RollDetail({ id, onClose, onBuka, onUbah, onPotong }: {
+  id: number
+  onClose: () => void
+  onBuka: (id: number) => void
+  onUbah: (r: Roll) => void
+  onPotong: (r: Roll) => void
+}) {
+  const [d, setD] = useState<RollDetailData | null>(null)
+  const [gagal, setGagal] = useState(false)
+
+  useEffect(() => {
+    let batal = false
+    setD(null)
+    setGagal(false)
+    axiosInstance.get(`${API}/${id}`)
+      .then((r) => { if (!batal) setD(r.data) })
+      .catch(() => { if (!batal) setGagal(true) })
+    return () => { batal = true }
+  }, [id])
+
+  const judul = d ? `Roll ${d.display_number}${d.roll_type === 'jumbo' ? ' (jumbo roll)' : ''}` : 'Detail roll'
+
+  return (
+    <AccessibleModal isOpen onClose={onClose} title={judul} size="full">
+      {gagal && <p className="py-6 text-center text-sm text-red-600 dark:text-red-400">Gagal memuat detail roll.</p>}
+      {!d && !gagal && <div className="py-10"><LoadingSpinner /></div>}
+
+      {d && (
+        <div className="space-y-5 text-sm">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${GRADE_CLASS[d.grade] || ''}`}>Grade {d.grade}</span>
+            <span className="rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-700 dark:bg-gray-800 dark:text-gray-200">
+              {STATUS_LABEL[d.status] || d.status}
+            </span>
+            {d.is_trial && (
+              <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-900/30 dark:text-amber-200">
+                Uji jalan mesin
+              </span>
+            )}
+            {d.cycle > 1 && <span className="text-xs text-gray-500 dark:text-gray-400">putaran deret ke-{d.cycle}</span>}
+          </div>
+
+          <Bagian judul="Identitas">
+            <Baris label="Jenis kain" nilai={[d.product_code, d.product_name].filter(Boolean).join(' - ') || '-'} />
+            <Baris label="Jenis roll" nilai={d.roll_type === 'jumbo' ? 'Jumbo roll (hasil sliting)' : 'Main roll (dari mesin)'} />
+            {d.parent_number && (
+              <Baris label="Dipotong dari" nilai={
+                <button type="button" className="text-primary-700 hover:underline dark:text-primary-300"
+                  onClick={() => d.parent_roll_id && onBuka(d.parent_roll_id)}>
+                  main roll {d.parent_number}
+                </button>
+              } />
+            )}
+            <Baris label="SPK" nilai={d.work_order_number || (d.is_trial ? 'tanpa SPK (uji jalan mesin)' : '-')} />
+            <Baris label="Mesin" nilai={d.machine_name || '-'} />
+            <Baris label="Tanggal produksi" nilai={tanggal(d.produced_at)} />
+            <Baris label="Shift" nilai={d.shift || '-'} />
+          </Bagian>
+
+          <Bagian judul="Timbangan & setelan mesin">
+            <Baris label="Berat kotor" nilai={kg(d.gross_weight_kg)} />
+            <Baris label="Berat bersih" nilai={kg(d.net_weight_kg)} />
+            <Baris label="Berat cone" nilai={kg(Math.max(Number(d.gross_weight_kg || 0) - Number(d.net_weight_kg || 0), 0))} />
+            <Baris label="Panjang" nilai={d.length_m != null ? `${angka(d.length_m)} m` : '-'} />
+            <Baris label="Lebar" nilai={d.width_cm != null ? `${angka(d.width_cm)} cm` : '-'} />
+            <Baris label="Gramasi" nilai={d.gramasi_gsm != null ? `${angka(d.gramasi_gsm)} g/m2` : '-'} />
+            <Baris label="Ketebalan" nilai={d.thickness_micron != null ? `${angka(d.thickness_micron)} mikron` : '-'} />
+            <Baris label="Kecepatan" nilai={d.speed_m_per_min != null ? `${angka(d.speed_m_per_min)} m/menit` : '-'} />
+            <Baris label="Lama satu roll" nilai={d.minutes_per_roll != null ? `${angka(d.minutes_per_roll)} menit` : '-'} />
+          </Bagian>
+
+          <Bagian judul="Stok">
+            <Baris label="No. batch" nilai={d.batch_number || 'belum masuk stok'} />
+            <Baris label="Sisa di stok" nilai={d.batch_number ? kg(d.stock_remaining_kg) : '-'} />
+            {d.waste_slitting_kg > 0 && <Baris label="Waste sliting" nilai={kg(d.waste_slitting_kg)} />}
+            <Baris label="Dicatat oleh" nilai={d.created_by_name || '-'} />
+            <Baris label="Dicatat pada" nilai={waktu(d.created_at || null)} />
+          </Bagian>
+
+          {d.notes && (
+            <div>
+              <div className="fn-label mb-1.5">CATATAN</div>
+              <p className="whitespace-pre-wrap rounded-lg bg-gray-50 p-3 text-gray-700 dark:bg-gray-900 dark:text-gray-300">{d.notes}</p>
+            </div>
+          )}
+
+          {d.children.length > 0 && (
+            <div>
+              <div className="fn-label mb-1.5">POTONGAN JUMBO ROLL ({d.children.length})</div>
+              <div className="overflow-x-auto">
+                <table className="min-w-full text-sm">
+                  <thead className="bg-gray-50 text-xs uppercase text-gray-500 dark:bg-gray-900 dark:text-gray-400">
+                    <tr>
+                      <th className="px-3 py-2 text-left">No. Roll</th>
+                      <th className="px-3 py-2 text-left">Tanggal</th>
+                      <th className="px-3 py-2 text-right">Bersih</th>
+                      <th className="px-3 py-2 text-right">Sisa di Stok</th>
+                      <th className="px-3 py-2 text-left">Grade</th>
+                      <th className="px-3 py-2 text-left">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
+                    {d.children.map((c) => (
+                      <tr key={c.id}>
+                        <td className="px-3 py-2 font-medium">
+                          <button type="button" className="text-primary-700 hover:underline dark:text-primary-300"
+                            onClick={() => onBuka(c.id)}>{c.display_number}</button>
+                        </td>
+                        <td className="px-3 py-2">{tanggal(c.produced_at)}</td>
+                        <td className="px-3 py-2 text-right tabular-nums">{kg(c.net_weight_kg)}</td>
+                        <td className="px-3 py-2 text-right tabular-nums">{c.batch_number ? kg(c.stock_remaining_kg) : '-'}</td>
+                        <td className="px-3 py-2">{c.grade}</td>
+                        <td className="px-3 py-2">{STATUS_LABEL[c.status] || c.status}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          <div>
+            <div className="fn-label mb-1.5">RIWAYAT STOK</div>
+            {d.movements.length === 0 ? (
+              <p className="rounded-lg bg-gray-50 p-3 text-gray-600 dark:bg-gray-900 dark:text-gray-300">
+                Belum ada mutasi stok untuk roll ini.
+              </p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="min-w-full text-sm">
+                  <thead className="bg-gray-50 text-xs uppercase text-gray-500 dark:bg-gray-900 dark:text-gray-400">
+                    <tr>
+                      <th className="px-3 py-2 text-left">Waktu</th>
+                      <th className="px-3 py-2 text-left">Kegiatan</th>
+                      <th className="px-3 py-2 text-left">Dokumen</th>
+                      <th className="px-3 py-2 text-left">Gudang</th>
+                      <th className="px-3 py-2 text-right">Masuk</th>
+                      <th className="px-3 py-2 text-right">Keluar</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
+                    {d.movements.map((m) => (
+                      <tr key={m.id}>
+                        <td className="px-3 py-2 whitespace-nowrap">{waktu(m.transaction_date)}</td>
+                        <td className="px-3 py-2">
+                          {mutasiLabel(m)}
+                          {m.notes && <span className="block text-[11px] text-gray-400">{m.notes}</span>}
+                        </td>
+                        <td className="px-3 py-2">{m.reference_number || '-'}</td>
+                        <td className="px-3 py-2">{m.location || '-'}</td>
+                        <td className="px-3 py-2 text-right tabular-nums">{m.direction === 'in' ? angka(m.quantity) : ''}</td>
+                        <td className="px-3 py-2 text-right tabular-nums">{m.direction === 'out' ? angka(m.quantity) : ''}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+
+          {d.status === 'available' && (
+            <div className="flex flex-wrap justify-end gap-2 border-t border-gray-200 pt-4 dark:border-gray-700">
+              {d.roll_type === 'main' && (
+                <button type="button" className="btn-secondary" onClick={() => onPotong(d)}>Potong</button>
+              )}
+              <button type="button" className="btn-secondary" onClick={() => onUbah(d)}>Ubah</button>
+            </div>
+          )}
+        </div>
+      )}
+    </AccessibleModal>
+  )
+}
+
+const Bagian = ({ judul, children }: { judul: string; children: React.ReactNode }) => (
+  <div>
+    <div className="fn-label mb-1.5">{judul.toUpperCase()}</div>
+    <dl className="grid grid-cols-1 gap-x-6 gap-y-1.5 sm:grid-cols-2 lg:grid-cols-3">{children}</dl>
+  </div>
+)
+
+const Baris = ({ label, nilai }: { label: string; nilai: React.ReactNode }) => (
+  <div className="flex justify-between gap-3 border-b border-gray-100 py-1 dark:border-gray-800">
+    <dt className="text-gray-500 dark:text-gray-400">{label}</dt>
+    <dd className="text-right font-medium text-gray-900 dark:text-white">{nilai}</dd>
   </div>
 )
 

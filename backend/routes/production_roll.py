@@ -323,6 +323,63 @@ def list_rolls():
     return jsonify({'rolls': out, 'total': rows.total, 'page': page, 'pages': rows.pages})
 
 
+def _nama_lokasi(lok):
+    if not lok:
+        return None
+    zona = getattr(lok, 'zone', None)
+    nama = getattr(zona, 'name', None)
+    kode = getattr(lok, 'location_code', None)
+    return ' - '.join([x for x in (nama, kode) if x]) or None
+
+
+def _riwayat_stok(roll):
+    """Mutasi stok roll ini, dari masuk sampai keluar.
+
+    Dibaca lewat (produk, nomor batch) - bukan reference_id - karena stok roll
+    juga dipotong oleh Surat Jalan, permintaan bahan, dan sliting yang tidak
+    tahu-menahu soal tabel roll.
+    """
+    from models.wms_advanced import InventoryTransaction
+    if not roll.batch_number:
+        return []
+    rows = InventoryTransaction.query.filter(
+        InventoryTransaction.product_id == roll.product_id,
+        InventoryTransaction.batch_number == roll.batch_number,
+    ).order_by(InventoryTransaction.transaction_date, InventoryTransaction.id).all()
+    out = []
+    for t in rows:
+        out.append({
+            'id': t.id,
+            'transaction_date': t.transaction_date.isoformat() if t.transaction_date else None,
+            'transaction_type': t.transaction_type,
+            'direction': t.direction,
+            'quantity': float(t.quantity or 0),
+            'uom': t.uom or 'KG',
+            'reference_type': t.reference_type,
+            'reference_number': t.reference_number,
+            'location': _nama_lokasi(t.to_location if t.direction == 'in' else t.from_location),
+            'notes': t.notes,
+            'created_by_name': getattr(getattr(t, 'created_by_user', None), 'full_name', None),
+        })
+    return out
+
+
+def _waste_sliting(roll):
+    """Berapa kg yang jadi waste saat main roll ini dipotong."""
+    from models.wms_advanced import InventoryTransaction
+    total = db.session.query(db.func.sum(InventoryTransaction.quantity)).filter(
+        InventoryTransaction.reference_type == 'roll_slitting_waste',
+        InventoryTransaction.reference_id == roll.id,
+        InventoryTransaction.direction == 'in',
+    ).scalar()
+    if total is None:
+        total = db.session.query(db.func.sum(InventoryTransaction.quantity)).filter(
+            InventoryTransaction.reference_type == 'roll_slitting_waste',
+            InventoryTransaction.reference_id == roll.id,
+        ).scalar()
+    return round(float(total or 0), 2)
+
+
 @production_roll_bp.route('/<int:rid>', methods=['GET'])
 @jwt_required()
 @require_permission('production.view')
@@ -330,10 +387,18 @@ def get_roll(rid):
     r = db.session.get(ProductionRoll, rid)
     if not r:
         raise RollError('Roll tidak ditemukan', 404)
-    sisa = _sinkron_status([r] + list(r.children))
+    anak = sorted(r.children, key=lambda c: (c.repeat_number or 0, c.id))
+    sisa = _sinkron_status([r] + list(anak))
     data = r.to_dict()
-    data['children'] = [c.to_dict() for c in r.children]
+    data['children'] = []
+    for c in anak:
+        d = c.to_dict()
+        d['stock_remaining_kg'] = round(sisa.get((c.product_id, c.batch_number), 0.0), 2)
+        data['children'].append(d)
     data['stock_remaining_kg'] = round(sisa.get((r.product_id, r.batch_number), 0.0), 2)
+    data['movements'] = _riwayat_stok(r)
+    data['waste_slitting_kg'] = _waste_sliting(r)
+    data['updated_at'] = r.updated_at.isoformat() if r.updated_at else None
     return jsonify(data)
 
 
