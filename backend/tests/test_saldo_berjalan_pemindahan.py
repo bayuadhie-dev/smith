@@ -6,9 +6,9 @@ SATU baris bertanda keluar: saldo berjalan menghitungnya sebagai barang hilang,
 padahal barangnya cuma pindah rak.
 
 Dua baris itu tetap wajib - stok per gudang hanya benar kalau asal berkurang dan
-tujuan bertambah. Yang berubah 2026-12-01: di kolom saldo berjalan (yang
-menjumlah semua lokasi) pemindahan bernilai nol, supaya baris di antara kedua
-kakinya tidak memunculkan saldo di tengah pemindahan.
+tujuan bertambah. Sejak 2026-12-01 saldo berjalan dihitung PER GUDANG, jadi
+kedua kaki itu masuk ke kartu yang berbeda: asal berkurang, tujuan bertambah -
+persis seperti kartu tulis tangan gudang.
 """
 import pytest
 
@@ -57,9 +57,9 @@ def test_pemindahan_menulis_dua_baris_dan_saldo_berjalan_tetap(client, auth_head
     assert [b.direction for b in baris] == ['out', 'in']
 
     saldo = get_running_balances([b.id for b in baris])
-    # Barangnya tidak ke mana-mana: kedua kaki tidak menggeser saldo sama sekali.
-    assert saldo[baris[0].id] == 0
-    assert saldo[baris[1].id] == 0
+    # Kartu gudang asal berkurang, kartu gudang tujuan bertambah.
+    assert saldo[baris[0].id] == (-260, la.id)     # relatif terhadap riwayat tes ini saja
+    assert saldo[baris[1].id] == (260, lb.id)
 
     from models.warehouse import Inventory
     asal = Inventory.query.filter_by(material_id=bahan.id, location_id=la.id).first()
@@ -89,4 +89,6 @@ def test_pemakaian_sesudah_pindah_mengurangi_saldo_sekali_saja(client, auth_head
 
     baris = InventoryTransaction.query.filter_by(material_id=bahan.id).order_by(InventoryTransaction.id).all()
     saldo = get_running_balances([b.id for b in baris])
-    assert saldo[baris[-1].id] == -260, 'pemakaian terhitung dua kali'
+    # Kartu gudang tujuan: masuk 260 lalu dipakai 260, jadi habis - bukan minus
+    # 260 seperti kalau pemakaiannya terhitung dua kali.
+    assert saldo[baris[-1].id] == (0, lb.id)

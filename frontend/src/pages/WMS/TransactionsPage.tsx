@@ -112,6 +112,7 @@ interface Transaction {
   accounting_entry_number: string | null;
   accounting_entry_status: string | null;
   running_balance: number | null;
+  running_balance_location: string | null;   // gudang pemilik saldo di atas
 }
 
 interface Account {
@@ -154,13 +155,12 @@ const COLUMN_CATALOG: ColumnDef[] = [
   { key: 'item', label: 'Barang' },
   { key: 'quantity', label: 'Qty', sortKey: 'quantity', align: 'right' },
   // Reconstructed read-time (not a stored snapshot - see get_running_balances()
-  // in routes/wms_advanced.py), cumulative per item across all history,
-  // ordered chronologically. Pemindahan antar gudang bernilai nol di sini -
-  // barangnya tidak ke mana-mana. Not sortable server-side (window-function
-  // result, not a plain column) - sorting the visible page by this column
-  // wouldn't reflect the true running order anyway.
-  { key: 'running_balance', label: 'Saldo Berjalan', align: 'right',
-    hint: 'Jumlah barang ini di seluruh gudang. Pemindahan antar gudang tidak mengubahnya.' },
+  // in routes/wms_advanced.py), cumulative per item PER GUDANG, ordered
+  // chronologically - sama seperti kartu stok tulis tangan. Not sortable
+  // server-side (window-function result, not a plain column) - sorting the
+  // visible page by this column wouldn't reflect the true running order anyway.
+  { key: 'running_balance', label: 'Saldo Gudang', align: 'right',
+    hint: 'Saldo barang ini di gudang yang tertulis di bawah angkanya: gudang asal untuk baris keluar, gudang tujuan untuk baris masuk. Sama seperti kartu stok gudang.' },
   { key: 'total_cost', label: 'Nilai (Rp)', sortKey: 'total_cost', align: 'right' },
   { key: 'resolved_account', label: 'Akun COA' },
   { key: 'accounting_entry_number', label: 'No. Jurnal' },
@@ -175,7 +175,7 @@ const COLUMN_CATALOG: ColumnDef[] = [
 
 const DEFAULT_COLUMNS = [
   'transaction_number', 'movement_type_code', 'direction', 'item', 'quantity', 'running_balance',
-  'total_cost', 'resolved_account', 'accounting_entry_number', 'reference', 'transaction_date',
+  'location', 'total_cost', 'resolved_account', 'accounting_entry_number', 'reference', 'transaction_date',
 ];
 
 const VIEW_KEY = 'wms_transactions';
@@ -508,10 +508,19 @@ const TransactionsPage: React.FC = () => {
       case 'quantity':
         return <>{txn.quantity.toLocaleString('id-ID')} <span className="text-gray-400 text-[11px]">{txn.uom}</span></>;
       case 'running_balance':
+        // Saldo ini milik SATU gudang (asal untuk baris keluar, tujuan untuk
+        // baris masuk). Nama gudangnya ikut dicetak di bawah angkanya: kolom
+        // Lokasi bisa saja sedang disembunyikan, dan tanpa itu angkanya tidak
+        // terbaca milik gudang yang mana.
         return txn.running_balance !== null && txn.running_balance !== undefined ? (
-          <span className={txn.running_balance < 0 ? 'text-red-600 font-medium dark:text-red-400' : 'text-gray-700 dark:text-gray-200'}>
-            {txn.running_balance.toLocaleString('id-ID')}
-          </span>
+          <div>
+            <span className={txn.running_balance < 0 ? 'text-red-600 font-medium dark:text-red-400' : 'text-gray-700 dark:text-gray-200'}>
+              {txn.running_balance.toLocaleString('id-ID')}
+            </span>
+            {txn.running_balance_location && (
+              <span className="block text-[11px] text-gray-400">{txn.running_balance_location}</span>
+            )}
+          </div>
         ) : <span className="text-gray-300">-</span>;
       case 'total_cost':
         return txn.total_cost ? formatRupiah(txn.total_cost) : <span className="text-gray-300">-</span>;
@@ -922,10 +931,10 @@ const TransactionsPage: React.FC = () => {
                       <DrawerRow label="Barang" value={`${drawerData.item_code} - ${drawerData.item_name}`} />
                       <DrawerRow label="Kuantitas" value={`${Number(drawerData.quantity).toLocaleString('id-ID')} ${drawerData.uom || ''}`} />
                       <DrawerRow
-                        label="Saldo Berjalan (item ini, semua gudang)"
+                        label={`Saldo di ${drawerData.running_balance_location || 'gudang baris ini'}`}
                         value={drawerData.running_balance !== null && drawerData.running_balance !== undefined ? Number(drawerData.running_balance).toLocaleString('id-ID') : '-'}
                         catatan={['transfer', 'transfer_in', 'transfer_out'].includes(drawerData.transaction_type)
-                          ? 'Pemindahan antar gudang tidak mengubah saldo ini - barangnya tidak ke mana-mana.'
+                          ? 'Pemindahan antar gudang: gudang asal berkurang, gudang tujuan bertambah - masing-masing di kartunya sendiri.'
                           : undefined}
                       />
                       <DrawerRow label="Dari Lokasi" value={drawerData.from_location} />

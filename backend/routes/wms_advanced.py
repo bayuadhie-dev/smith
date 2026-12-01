@@ -18,7 +18,7 @@ from models.wms_advanced import (
 from models.warehouse_adjustment import InventoryAdjustment
 from models.user_table_preference import UserTablePreference
 from utils.inventory_helpers import derive_movement_type_code
-from sqlalchemy import func, or_, and_, desc, asc, case, literal_column
+from sqlalchemy import func, or_, and_, desc, asc, case
 from sqlalchemy.orm import joinedload
 from datetime import datetime, date, timedelta
 from utils.timezone import get_local_now, get_local_today
@@ -96,59 +96,74 @@ def resolve_account_for_transaction(txn):
 
 
 def get_running_balances(txn_ids):
-    """Reconstruct running stock balance per row (2026-09-27, MB51 gap fix).
+    """Saldo berjalan per baris, dihitung ulang saat dibaca (2026-09-27, MB51).
 
-    InventoryTransaction.balance_before/balance_after are write-time
-    snapshot columns that only ~3 of 17 call sites into
-    record_inventory_transaction() ever actually populate - unreliable
-    to rely on for a report. This instead computes the balance
-    read-time: a cumulative signed-quantity sum (in=+, out=-),
-    partitioned per item (product_id/material_id) and ordered
-    chronologically, via a SQL window function over the ENTIRE table
-    (unfiltered) - it has to run over full history to be correct, even
-    though only the ids actually being displayed are fetched back out.
-    Deliberately per-item only, not per-location: InventoryTransaction
-    rows record a movement's from/to location pair, not a snapshot at
-    one location, so a reliable per-location partition would need a
-    different reconstruction (net effect at each location separately) -
-    out of scope here; this gives total-on-hand-for-item trend, which is
-    what "running balance" means in the selection screen/ALV grid usage.
+    InventoryTransaction.balance_before/balance_after cuma diisi ~3 dari 17
+    pemanggil record_inventory_transaction(), jadi tidak bisa dipercaya untuk
+    laporan. Di sini saldonya disusun ulang: jumlah bertanda berjalan (masuk +,
+    keluar -) lewat window function di atas SELURUH tabel - harus seluruh
+    riwayat supaya angkanya benar, walau yang diambil kembali hanya baris yang
+    sedang ditampilkan.
 
-    Moving stock between the company's own stores does not change how much
-    of an item is on hand, so internal transfers count as zero here
-    (2026-12-01). They used to count as a real out and a real in, which was
-    only harmless while both legs sat next to each other. Once anything was
-    recorded in between - the fibre moved to the spunlace store in the
-    morning and consumed by a trial the same day - the column printed the
-    balance mid-transfer: the warehouse read 2,308.7 for rayon, which is the
-    figure after both trial issues but before the two incoming legs, a
-    quantity that never existed in any store. Counted as zero the column now
-    steps down only on real issues and receipts, exactly like the hand-written
-    stock card, and still ends on the true figure.
+    Saldonya PER GUDANG, bukan gabungan semua gudang (2026-12-01). Kartu stok
+    tulis tangan memang per gudang: gudang bahan baku mencatat 3.066,7 lalu
+    turun 8 kg jadi 3.058,7, turun 50 kg jadi 3.008,7. Dua percobaan sebelumnya
+    salah karena memaksakan satu saldo untuk semua gudang: dihitung penuh,
+    pemindahan terbaca sebagai barang hilang; dinolkan, dua pengambilan
+    berturut-turut jadi bersaldo sama dan terbaca seolah dirapel jadi satu
+    ("yang lihat stoknya bingung", gudang 2026-12-01).
+
+    Gudang yang dipakai: gudang asal untuk baris keluar, gudang tujuan untuk
+    baris masuk - jadi satu pemindahan muncul sebagai pengurangan di kartu
+    gudang asal dan penambahan di kartu gudang tujuan, persis seperti bukunya.
+    Baris tanpa gudang sama sekali (mis. penyesuaian lama) berkumpul di
+    kartunya sendiri; itu memang apa adanya, bukan dicampur ke gudang mana pun.
     """
     if not txn_ids:
         return {}
-    # transfer / transfer_out / transfer_in: both legs of an internal move.
-    # Legacy single-row transfers (one leg only) land here too, and zero is
-    # the right answer for them as well - the goods never left the company.
-    pemindahan = InventoryTransaction.transaction_type.in_(('transfer', 'transfer_in', 'transfer_out'))
-    signed_qty = case(
-        (pemindahan, literal_column('0')),
-        (InventoryTransaction.direction == 'in', InventoryTransaction.quantity),
-        else_=-InventoryTransaction.quantity,
-    )
+    gudang = case((InventoryTransaction.direction == 'in', InventoryTransaction.to_location_id),
+                  else_=InventoryTransaction.from_location_id)
+    signed_qty = case((InventoryTransaction.direction == 'in', InventoryTransaction.quantity),
+                      else_=-InventoryTransaction.quantity)
     running_balance_subq = db.session.query(
         InventoryTransaction.id,
         func.sum(signed_qty).over(
-            partition_by=[InventoryTransaction.product_id, InventoryTransaction.material_id],
+            partition_by=[InventoryTransaction.product_id, InventoryTransaction.material_id, gudang],
             order_by=[InventoryTransaction.transaction_date, InventoryTransaction.id],
-        ).label('running_balance')
+        ).label('running_balance'),
+        gudang.label('location_id'),
     ).subquery()
 
-    rows = db.session.query(running_balance_subq.c.id, running_balance_subq.c.running_balance).filter(
+    rows = db.session.query(running_balance_subq.c.id, running_balance_subq.c.running_balance,
+                            running_balance_subq.c.location_id).filter(
         running_balance_subq.c.id.in_(txn_ids)
     ).all()
-    return {row.id: float(row.running_balance) if row.running_balance is not None else None for row in rows}
+    return {row.id: (float(row.running_balance) if row.running_balance is not None else None,
+                     row.location_id) for row in rows}
+
+
+def _nama_gudang_banyak(location_ids):
+    """Nama gudang untuk kolom saldo, satu query untuk seluruh halaman - tanpa
+    ini saldo per gudang tidak terbaca milik gudang yang mana, apalagi kalau
+    kolom Lokasi sedang disembunyikan."""
+    ids = {i for i in location_ids if i}
+    if not ids:
+        return {}
+    from models.warehouse import WarehouseLocation, WarehouseZone
+    rows = (db.session.query(WarehouseLocation.id, WarehouseZone.name, WarehouseLocation.location_code)
+            .outerjoin(WarehouseZone, WarehouseLocation.zone_id == WarehouseZone.id)
+            .filter(WarehouseLocation.id.in_(ids)).all())
+    return {i: (nama or kode) for i, nama, kode in rows}
+
+
+def tempel_saldo(txns, baris, saldo):
+    """Saldo + nama gudangnya ke tiap baris hasil."""
+    nama = _nama_gudang_banyak([lok for _, lok in saldo.values()])
+    for txn_dict, t in zip(txns, baris):
+        nilai, lokasi = saldo.get(t.id, (None, None))
+        txn_dict['running_balance'] = nilai
+        txn_dict['running_balance_location'] = nama.get(lokasi)
+    return txns
 
 
 def enrich_transaction_dict(txn):
@@ -986,8 +1001,7 @@ def get_transactions():
             pages = max(1, (total + per_page - 1) // per_page)
             balances = get_running_balances([t.id for t in page_items])
             txns = [enrich_transaction_dict(t) for t in page_items]
-            for txn_dict, t in zip(txns, page_items):
-                txn_dict['running_balance'] = balances.get(t.id)
+            tempel_saldo(txns, page_items, balances)
             return jsonify({
                 'transactions': txns,
                 'pagination': {'page': page, 'per_page': per_page, 'total': total, 'pages': pages},
@@ -997,8 +1011,7 @@ def get_transactions():
 
         balances = get_running_balances([t.id for t in pagination.items])
         txns = [enrich_transaction_dict(t) for t in pagination.items]
-        for txn_dict, t in zip(txns, pagination.items):
-            txn_dict['running_balance'] = balances.get(t.id)
+        tempel_saldo(txns, pagination.items, balances)
 
         return jsonify({
             'transactions': txns,
@@ -1022,7 +1035,7 @@ def get_transaction_detail(txn_id):
             return jsonify({'error': 'Transaction not found'}), 404
 
         data = enrich_transaction_dict(txn)
-        data['running_balance'] = get_running_balances([txn.id]).get(txn.id)
+        tempel_saldo([data], [txn], get_running_balances([txn.id]))
 
         # Enrich with extra detail
         if txn.work_order_id:
