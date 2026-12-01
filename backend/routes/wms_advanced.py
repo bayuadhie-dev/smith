@@ -937,7 +937,17 @@ def get_transactions():
             'movement_type': InventoryTransaction.movement_type,
         }
         sort_col = sortable_columns.get(sort_by, InventoryTransaction.transaction_date)
-        query = query.order_by(asc(sort_col) if sort_dir == 'asc' else desc(sort_col))
+        # Urutan kedua lewat id WAJIB ada. Mutasi manual (kartu stok, opname,
+        # pemindahan sehari penuh) semuanya bertanggal tengah malam, jadi
+        # puluhan baris punya transaction_date yang persis sama. Tanpa pemecah
+        # seri, urutan baris yang sama tanggal diserahkan ke database - sedangkan
+        # kolom Saldo Berjalan dihitung get_running_balances() dengan urutan
+        # (transaction_date, id). Dua urutan yang berbeda membuat saldo di layar
+        # terlihat melompat-lompat dan baris teratas bukan baris terakhir -
+        # gudang membaca 2.308,7 sebagai saldo akhir padahal 2.368,7
+        # (dilaporkan 2026-12-01).
+        arah = asc if sort_dir == 'asc' else desc
+        query = query.order_by(arah(sort_col), arah(InventoryTransaction.id))
 
         if account_code:
             # Akun COA filter (MB51 selection screen): resolved_account isn't
@@ -1703,7 +1713,7 @@ def batch_traceability(batch_number):
 
         # Transactions
         txns = InventoryTransaction.query.filter_by(batch_number=batch_number)\
-            .order_by(InventoryTransaction.transaction_date.asc()).all()
+            .order_by(InventoryTransaction.transaction_date.asc(), InventoryTransaction.id.asc()).all()
 
         # Material consumption
         consumptions = MaterialConsumption.query.filter_by(from_batch_number=batch_number).all()
