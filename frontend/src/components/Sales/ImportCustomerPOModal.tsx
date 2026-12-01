@@ -49,6 +49,10 @@ export default function ImportCustomerPOModal({ onClose }: { onClose: () => void
   const [customerId, setCustomerId] = useState<number | ''>('')
   const [expired, setExpired] = useState('')
   const [keepUnit, setKeepUnit] = useState(false)
+  // Pelanggan kadang memecah satu pesanan jadi beberapa PO (batas nilai per
+  // dokumen) sementara pengirimannya tetap sekali - jadi digabung jadi satu SO.
+  // Nomor PO-nya tetap disimpan semua, bukan dibuang.
+  const [gabung, setGabung] = useState(false)
   const [semuaProduk, setSemuaProduk] = useState<Cand[]>([])
 
   useEffect(() => {
@@ -139,6 +143,44 @@ export default function ImportCustomerPOModal({ onClose }: { onClose: () => void
     const hint = new Set(dokumen.filter((d) => d.po).map((d) => String(d.po.customer_hint || '').toUpperCase()))
     return hint.size > 1
   }, [dokumen])
+
+  /** Baris dari semua PO yang digabung. Jumlah dijumlahkan hanya kalau produk,
+   *  harga, DAN diskonnya sama - harga yang berbeda tetap jadi baris sendiri
+   *  supaya tidak ada harga yang diam-diam dirata-rata. */
+  const barisGabungan = () => {
+    const keluar: { plu: string; name: string; product_id: number; quantity: number; unit_price: number; discount_percent: number; uom?: string }[] = []
+    dokumen.filter(bisaDibuat).forEach((d) => d.rows.forEach((b) => {
+      const l = keSO(b)
+      if (!l.produk) return
+      const sama = keluar.find((x) => x.product_id === l.produk!.id && x.unit_price === l.price && x.discount_percent === b.discount_percent && x.uom === l.uom)
+      if (sama) sama.quantity += l.qty
+      else keluar.push({ plu: b.plu, name: b.name, product_id: l.produk.id, quantity: l.qty, unit_price: l.price, discount_percent: b.discount_percent, uom: l.uom })
+    }))
+    return keluar
+  }
+
+  const buatGabungan = async () => {
+    const ikut = dokumen.filter(bisaDibuat)
+    const tanggal = ikut.map((d) => d.po.required_date).filter(Boolean).sort()
+    setBusy(true)
+    try {
+      const res = await axiosInstance.post('/api/sales/orders/import-po/create', {
+        customer_id: customerId,
+        pos: ikut.map((d) => ({ po_number: d.po.po_number, po_date: d.po.po_date, required_date: d.po.required_date })),
+        po_date: ikut[0].po.po_date, expired_date: expired || null,
+        terms_days: ikut[0].po.terms_days, terms_text: ikut[0].po.terms_text || null,
+        required_date: tanggal[0] || null,        // yang paling awal mengikat
+        delivery_address: ikut[0].po.ship_to || null, catatan: ikut[0].po.catatan || null,
+        items: barisGabungan().map((b) => ({ plu: b.plu, product_id: b.product_id, quantity: b.quantity, unit_price: b.unit_price, discount_percent: b.discount_percent, uom: b.uom, description: b.name })),
+      })
+      const hasil = { nomor: res.data.order_number, id: res.data.order_id }
+      setDokumen((ds) => ds.map((x) => (bisaDibuat(x) ? { ...x, hasil, gagal: undefined } : x)))
+      showSuccess(`Sales Order draf ${hasil.nomor} dibuat untuk ${ikut.length} PO`)
+    } catch (e: any) {
+      const pesan = e?.response?.data?.error || 'Gagal membuat Sales Order'
+      setDokumen((ds) => ds.map((x) => (bisaDibuat(x) ? { ...x, gagal: pesan } : x)))
+    } finally { setBusy(false) }
+  }
 
   const buatSemua = async () => {
     setBusy(true)
@@ -240,6 +282,19 @@ export default function ImportCustomerPOModal({ onClose }: { onClose: () => void
                 </label>
               </div>
 
+              {dokumen.filter(bisaDibuat).length > 1 && (
+                <label className="flex items-start gap-2 rounded-md bg-gray-50 p-3 text-sm dark:bg-gray-900">
+                  <input type="checkbox" className="mt-0.5" checked={gabung} onChange={(e) => setGabung(e.target.checked)} />
+                  <span>
+                    Gabung jadi <b>satu SO</b>
+                    <span className="block text-xs text-gray-500 dark:text-gray-400">
+                      Untuk pesanan yang dipecah pelanggan jadi beberapa PO tapi dikirim sekali.
+                      Semua nomor PO tetap tersimpan di SO-nya. Tanpa ini, tiap PO jadi SO sendiri.
+                    </span>
+                  </span>
+                </label>
+              )}
+
               <div className="space-y-3">
                 <div className="text-sm font-medium text-gray-900 dark:text-white">
                   Barang ({petakan.length}) {dokumen.length > 1 && <span className="font-normal text-gray-400">· dipetakan sekali, dipakai semua PO</span>}
@@ -332,8 +387,11 @@ export default function ImportCustomerPOModal({ onClose }: { onClose: () => void
                 </button>
               )}
               <button type="button" className="btn-secondary" onClick={() => { setDokumen([]); setPetakan([]) }}>Ganti file</button>
-              <button type="button" className="btn-primary disabled:opacity-50" disabled={!siap || busy} onClick={buatSemua}>
-                {busy ? 'Membuat...' : jumlahSiap > 1 ? `Buat ${jumlahSiap} SO draf` : 'Buat SO draf'}
+              <button type="button" className="btn-primary disabled:opacity-50" disabled={!siap || busy}
+                      onClick={gabung ? buatGabungan : buatSemua}>
+                {busy ? 'Membuat...'
+                  : gabung ? `Buat 1 SO draf dari ${jumlahSiap} PO`
+                  : jumlahSiap > 1 ? `Buat ${jumlahSiap} SO draf` : 'Buat SO draf'}
               </button>
             </div>
           </div>

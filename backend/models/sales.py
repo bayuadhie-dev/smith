@@ -410,6 +410,42 @@ class SalesOrder(db.Model):
     def __repr__(self):
         return f'<SalesOrder {self.order_number}>'
 
+class SalesOrderCustomerPO(db.Model):
+    """Nomor PO pelanggan yang dilayani satu Sales Order.
+
+    Biasanya satu SO = satu PO, dan nomornya cukup di SalesOrder.customer_po_number.
+    Tapi pelanggan kadang memecah satu pesanan jadi beberapa PO (batas nilai per
+    dokumen, misalnya) sementara pengirimannya tetap sekali - dan Penjualan
+    memang perlu menggabungkannya jadi satu SO (permintaan 2026-12-01).
+
+    Nomor PO tidak boleh hilang saat digabung: itu yang dipakai penjaga PO
+    ganda, dan itu yang disebut pelanggan saat menagih. Jadi semuanya disimpan
+    di sini, satu baris per PO, lengkap dengan tanggal dibutuhkannya
+    masing-masing. `SalesOrder.customer_po_number` tetap diisi nomor pertama
+    supaya semua layar dan cetakan lama tidak perlu diubah.
+    """
+    __tablename__ = 'sales_order_customer_pos'
+
+    id = db.Column(db.Integer, primary_key=True)
+    order_id = db.Column(db.Integer, db.ForeignKey('sales_orders.id', ondelete='CASCADE'),
+                         nullable=False, index=True)
+    po_number = db.Column(db.String(100), nullable=False, index=True)
+    po_date = db.Column(db.Date, nullable=True)
+    required_date = db.Column(db.Date, nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+    order = db.relationship('SalesOrder', backref=db.backref('customer_pos', cascade='all, delete-orphan'))
+
+    __table_args__ = (
+        db.UniqueConstraint('order_id', 'po_number', name='uq_so_customer_po'),
+    )
+
+    def to_dict(self):
+        return {'po_number': self.po_number,
+                'po_date': self.po_date.isoformat() if self.po_date else None,
+                'required_date': self.required_date.isoformat() if self.required_date else None}
+
+
 class SalesOrderItem(db.Model):
     __tablename__ = 'sales_order_items'
     

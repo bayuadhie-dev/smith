@@ -732,6 +732,9 @@ def get_order(id):
             'status': order.status,
             'priority': order.priority,
             'customer_po_number': order.customer_po_number,
+            # Satu SO bisa melayani beberapa PO pelanggan; kolom lama hanya
+            # memuat yang pertama, jadi daftar lengkapnya dikirim terpisah.
+            'customer_po_numbers': [p.po_number for p in sorted(order.customer_pos, key=lambda x: x.po_number)] or ([order.customer_po_number] if order.customer_po_number else []),
             'expired_date': order.expired_date.isoformat() if order.expired_date else None,
             'payment_terms': order.payment_terms,
             'delivery_address': order.delivery_address,
@@ -4081,6 +4084,56 @@ def import_po_preview():
         return jsonify({'error': str(e)}), 500
 
 
+def _tanggal_atau_none(nilai):
+    from datetime import datetime as _dt
+    try:
+        return _dt.fromisoformat(str(nilai)[:10]).date() if nilai else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _daftar_po_masuk(d):
+    """Nomor PO dari badan permintaan, bentuk lama maupun baru.
+
+    Lama: `po_number` tunggal (+ po_date/required_date di tingkat atas).
+    Baru: `pos` berisi daftar {po_number, po_date, required_date}.
+    """
+    pos = d.get('pos')
+    if isinstance(pos, list) and pos:
+        hasil, terlihat = [], set()
+        for po in pos:
+            nomor = (po.get('po_number') or '').strip()
+            if not nomor or nomor in terlihat:
+                continue
+            terlihat.add(nomor)
+            hasil.append({'po_number': nomor, 'po_date': po.get('po_date'),
+                          'required_date': po.get('required_date')})
+        return hasil
+    nomor = (d.get('po_number') or '').strip()
+    return [{'po_number': nomor, 'po_date': d.get('po_date'),
+             'required_date': d.get('required_date')}] if nomor else []
+
+
+def _so_dengan_po(nomor, customer_id):
+    """SO yang sudah memakai nomor PO ini.
+
+    Dicari di DUA tempat: kolom lama di sales_orders dan tabel nomor PO -
+    kalau cuma satu yang dibaca, PO kedua dari sebuah SO gabungan bisa
+    diimpor lagi tanpa ketahuan.
+    """
+    from models.sales import SalesOrderCustomerPO
+
+    satu = SalesOrder.query.filter(SalesOrder.customer_po_number == nomor,
+                                   SalesOrder.customer_id == customer_id,
+                                   SalesOrder.status != 'cancelled').first()
+    if satu:
+        return satu
+    return (SalesOrder.query.join(SalesOrderCustomerPO, SalesOrderCustomerPO.order_id == SalesOrder.id)
+            .filter(SalesOrderCustomerPO.po_number == nomor,
+                    SalesOrder.customer_id == customer_id,
+                    SalesOrder.status != 'cancelled').first())
+
+
 @sales_bp.route('/orders/import-po/create', methods=['POST'])
 @jwt_required()
 @require_permission('sales_orders.create')
@@ -4095,15 +4148,21 @@ def import_po_create():
         items = d.get('items') or []
         if not items or any(not i.get('product_id') for i in items):
             return jsonify({'error': 'Setiap baris harus dipetakan ke produk'}), 400
-        po_no = (d.get('po_number') or '').strip()
-        if po_no:
-            dup = SalesOrder.query.filter(SalesOrder.customer_po_number == po_no, SalesOrder.customer_id == cid, SalesOrder.status != 'cancelled').first()
+        # Satu SO boleh melayani beberapa PO pelanggan (pesanan yang dipecah
+        # pelanggan karena batas nilai per dokumen, pengirimannya tetap sekali).
+        # Bentuk lama (`po_number` tunggal) tetap diterima.
+        daftar_po = _daftar_po_masuk(d)
+        po_no = daftar_po[0]['po_number'] if daftar_po else ''
+        for po in daftar_po:
+            dup = _so_dengan_po(po['po_number'], cid)
             if dup:
-                return jsonify({'error': f'PO {po_no} sudah dibuat sebagai {dup.order_number}'}), 400
+                return jsonify({'error': f"PO {po['po_number']} sudah dibuat sebagai {dup.order_number}"}), 400
+
         # Tanggal dibutuhkan dan alamat kirim ikut terbawa dari PO-nya - dua hal
         # yang dulu hilang dan diketik ulang padahal sudah tertulis di dokumen.
         catatan = (d.get('catatan') or '').strip()
-        bawaan = f"Diimpor dari PO pelanggan {po_no}" if po_no else None
+        nomor_semua = ', '.join(po['po_number'] for po in daftar_po)
+        bawaan = f"Diimpor dari PO pelanggan {nomor_semua}" if nomor_semua else None
         data = {
             'customer_id': cid, 'order_date': d.get('po_date') or get_local_today().isoformat(), 'customer_po_number': po_no or None, 'expired_date': d.get('expired_date') or None,
             'required_date': d.get('required_date') or None,
@@ -4120,13 +4179,21 @@ def import_po_create():
                        'description': i.get('description')} for i in items],
         }
         order = create_sales_order_core(data, user_id)
+        from models.sales import SalesOrderCustomerPO
+        for po in daftar_po:
+            db.session.add(SalesOrderCustomerPO(
+                order_id=order.id, po_number=po['po_number'],
+                po_date=_tanggal_atau_none(po.get('po_date')),
+                required_date=_tanggal_atau_none(po.get('required_date'))))
         for i in items:   # simpan kode barang pelanggan supaya PO berikutnya cocok otomatis
             plu = (i.get('plu') or '').strip()
             if plu and not CustomerMaterialInfo.query.filter_by(customer_id=cid, product_id=i['product_id']).first():
                 db.session.add(CustomerMaterialInfo(customer_id=cid, product_id=i['product_id'], customer_material_code=plu, created_by=user_id,
                                                     notes='Dari impor PO pelanggan'))
         db.session.commit()
-        return jsonify({'message': 'Sales Order draf dibuat', 'order_id': order.id, 'order_number': order.order_number}), 201
+        return jsonify({'message': 'Sales Order draf dibuat', 'order_id': order.id,
+                        'order_number': order.order_number,
+                        'po_numbers': [po['po_number'] for po in daftar_po]}), 201
     except Exception as e:
         db.session.rollback()
         return jsonify({'error': str(e)}), 500

@@ -525,3 +525,104 @@ def test_dua_po_jadi_dua_so_terpisah(client, auth_headers, db_session, test_prod
     nomor_po = {so.customer_po_number for so in SalesOrder.query.filter(
         SalesOrder.order_number.in_(dibuat)).all()}
     assert nomor_po == {'TMF/2611/0001', 'TMF/2611/0003'}
+
+
+# ------------------------------------------- beberapa PO digabung jadi satu SO
+
+@pytest.fixture
+def pelanggan_mbf(db_session):
+    from models import Customer
+
+    c = Customer.query.filter_by(code='C-GAB').first()
+    if not c:
+        c = Customer(code='C-GAB', company_name='PT MAHAKAM BETA FARMA', is_active=True)
+        db_session.add(c)
+        db_session.commit()
+    return c
+
+
+def _gabung(client, headers, pelanggan, test_product, nomor, qty=(50000, 50000)):
+    return client.post('/api/sales/orders/import-po/create', headers=headers, json={
+        'customer_id': pelanggan.id,
+        'pos': [{'po_number': n, 'required_date': '2026-12-17'} for n in nomor],
+        'required_date': '2026-12-17',
+        'items': [{'plu': '011200239-AH', 'product_id': test_product.id,
+                   'quantity': sum(qty), 'unit_price': 5300, 'uom': 'PACKAG'}],
+    })
+
+
+def test_beberapa_po_jadi_satu_so_tanpa_kehilangan_nomornya(client, auth_headers, db_session,
+                                                            pelanggan_mbf, test_product):
+    """Pesanan yang dipecah pelanggan jadi beberapa PO tapi dikirim sekali.
+    Nomor PO tidak boleh hilang - itu yang disebut pelanggan saat menagih."""
+    from models.sales import SalesOrder, SalesOrderCustomerPO
+
+    r = _gabung(client, auth_headers, pelanggan_mbf, test_product,
+                ['TMF/2611/0001', 'TMF/2611/0003'])
+
+    assert r.status_code == 201, r.get_json()
+    assert sorted(r.get_json()['po_numbers']) == ['TMF/2611/0001', 'TMF/2611/0003']
+    so = db_session.get(SalesOrder, r.get_json()['order_id'])
+    assert len(so.items) == 1 and float(so.items[0].quantity) == 100000
+    # Kolom lama tetap terisi supaya layar dan cetakan lama jalan terus.
+    assert so.customer_po_number == 'TMF/2611/0001'
+    tersimpan = {p.po_number for p in SalesOrderCustomerPO.query.filter_by(order_id=so.id).all()}
+    assert tersimpan == {'TMF/2611/0001', 'TMF/2611/0003'}
+    assert 'TMF/2611/0003' in (so.notes or '')
+
+
+def test_po_kedua_dari_so_gabungan_tidak_bisa_diimpor_lagi(client, auth_headers, db_session,
+                                                           pelanggan_mbf, test_product):
+    """Penjaga PO ganda harus membaca tabel nomor PO juga - kalau hanya kolom
+    lama yang dibaca, PO kedua bisa masuk dua kali tanpa ketahuan."""
+    _gabung(client, auth_headers, pelanggan_mbf, test_product, ['TMF/2611/0010', 'TMF/2611/0011'])
+
+    r = client.post('/api/sales/orders/import-po/create', headers=auth_headers, json={
+        'customer_id': pelanggan_mbf.id, 'po_number': 'TMF/2611/0011',
+        'items': [{'plu': 'X', 'product_id': test_product.id, 'quantity': 1,
+                   'unit_price': 1000, 'uom': 'PCS'}],
+    })
+
+    assert r.status_code == 400
+    assert 'TMF/2611/0011' in r.get_json()['error'] and 'sudah dibuat' in r.get_json()['error']
+
+
+def test_nomor_po_kembar_dalam_satu_permintaan_disatukan(client, auth_headers, db_session,
+                                                         pelanggan_mbf, test_product):
+    from models.sales import SalesOrderCustomerPO
+
+    r = _gabung(client, auth_headers, pelanggan_mbf, test_product,
+                ['TMF/2611/0020', 'TMF/2611/0020'])
+
+    assert r.status_code == 201, r.get_json()
+    assert SalesOrderCustomerPO.query.filter_by(order_id=r.get_json()['order_id']).count() == 1
+
+
+def test_bentuk_lama_satu_po_tetap_jalan(client, auth_headers, db_session, pelanggan_mbf,
+                                         test_product):
+    """Permintaan lama (po_number tunggal) tidak boleh rusak - dan nomornya
+    tetap ikut tercatat di tabel baru supaya penjaga gandanya menemukannya."""
+    from models.sales import SalesOrderCustomerPO
+
+    r = client.post('/api/sales/orders/import-po/create', headers=auth_headers, json={
+        'customer_id': pelanggan_mbf.id, 'po_number': 'TMF/2611/0030', 'po_date': '2026-12-01',
+        'items': [{'plu': 'X', 'product_id': test_product.id, 'quantity': 5,
+                   'unit_price': 1000, 'uom': 'PCS'}],
+    })
+
+    assert r.status_code == 201, r.get_json()
+    assert r.get_json()['po_numbers'] == ['TMF/2611/0030']
+    assert SalesOrderCustomerPO.query.filter_by(order_id=r.get_json()['order_id'],
+                                                po_number='TMF/2611/0030').count() == 1
+
+
+def test_detail_so_menyebut_semua_nomor_po(client, auth_headers, db_session, pelanggan_mbf,
+                                           test_product):
+    r = _gabung(client, auth_headers, pelanggan_mbf, test_product,
+                ['TMF/2611/0040', 'TMF/2611/0041'])
+    oid = r.get_json()['order_id']
+
+    d = client.get(f'/api/sales/orders/{oid}', headers=auth_headers).get_json()
+
+    isi = d.get('order', d)
+    assert sorted(isi['customer_po_numbers']) == ['TMF/2611/0040', 'TMF/2611/0041']

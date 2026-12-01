@@ -243,8 +243,17 @@ const SalesOrderDetails: React.FC = () => {
               <p className="text-gray-900 dark:text-white">{order.customer?.company_name || order.customer_name}</p>
             </div>
             <div>
-              <label className="text-sm font-medium text-gray-500 dark:text-gray-400">Customer PO Number</label>
-              <p className="text-gray-900 dark:text-white">{order.customer_po_number || '-'}</p>
+              <label className="text-sm font-medium text-gray-500 dark:text-gray-400">
+                {(order.customer_po_numbers?.length ?? 0) > 1 ? 'No. PO Pelanggan' : 'Customer PO Number'}
+              </label>
+              {/* Satu SO bisa melayani beberapa PO pelanggan. Menampilkan yang
+                  pertama saja menyesatkan: nomor yang lain justru yang disebut
+                  pelanggan saat menagih. */}
+              <p className="text-gray-900 dark:text-white">
+                {(order.customer_po_numbers?.length ?? 0) > 0
+                  ? order.customer_po_numbers.join(', ')
+                  : (order.customer_po_number || '-')}
+              </p>
             </div>
             <div>
               <label className="text-sm font-medium text-gray-500 dark:text-gray-400">Required Date</label>

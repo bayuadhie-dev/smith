@@ -8,7 +8,7 @@ from .user import User, Role, UserRole, Permission, RolePermission
 from .product import Material, Product, ProductSpecification, ProductPackaging, ProductCategory
 from .product_excel_schema import ProductNew, ProductVersion
 from .warehouse import WarehouseZone, WarehouseLocation, Inventory, InventoryMovement
-from .sales import Customer, SalesOrder, SalesOrderItem, ForecastHeader, ForecastLine, ForecastLineConversion, ForecastLineMonth
+from .sales import Customer, SalesOrder, SalesOrderCustomerPO, SalesOrderItem, ForecastHeader, ForecastLine, ForecastLineConversion, ForecastLineMonth
 from .purchasing import Supplier, PurchaseOrder, PurchaseOrderItem, PurchaseOrderItemSchedule, GoodsReceivedNote, GRNItem, PurchaseReturn, PurchaseReturnItem, PurchaseRequisition, PRItem
 from .ews import EWSPrediction
 from .production import (
@@ -120,7 +120,7 @@ __all__ = [
     # Warehouse models
     'WarehouseZone', 'WarehouseLocation', 'Inventory', 'InventoryMovement',
     # Sales models
-    'Customer', 'SalesOrder', 'SalesOrderItem', 'ForecastHeader', 'ForecastLine', 'ForecastLineConversion', 'ForecastLineMonth',
+    'Customer', 'SalesOrder', 'SalesOrderCustomerPO', 'SalesOrderItem', 'ForecastHeader', 'ForecastLine', 'ForecastLineConversion', 'ForecastLineMonth',
     # Purchasing models
     'Supplier', 'PurchaseOrder', 'PurchaseOrderItem', 'PurchaseOrderItemSchedule', 'GoodsReceivedNote', 'GRNItem',
     # Production models
