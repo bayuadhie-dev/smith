@@ -34,6 +34,13 @@ interface Dok {
 
 const rp = (n: number) => `Rp ${Math.round(n).toLocaleString('id-ID')}`
 
+/** Batas aman satu kali unggah. Server web menolak kiriman yang lebih besar
+ *  dengan 413, dan jawabannya bukan JSON - di layar dulu cuma muncul "Gagal
+ *  membaca PDF" tanpa sebab (dilaporkan 2026-12-01). Dicegat di sini supaya
+ *  pesannya menyebut ukuran, bukan menyalahkan PDF-nya. */
+const BATAS_UNGGAH_MB = 15
+const mb = (b: number) => (b / 1024 / 1024).toFixed(1)
+
 export default function ImportCustomerPOModal({ onClose }: { onClose: () => void }) {
   const navigate = useNavigate()
   const fileRef = useRef<HTMLInputElement>(null)
@@ -51,6 +58,11 @@ export default function ImportCustomerPOModal({ onClose }: { onClose: () => void
   }, [dokumen.length])
 
   const upload = async (files: FileList) => {
+    const total = Array.from(files).reduce((a, f) => a + f.size, 0)
+    if (total > BATAS_UNGGAH_MB * 1024 * 1024) {
+      showError(`Total berkas ${mb(total)} MB, melebihi batas ${BATAS_UNGGAH_MB} MB sekali unggah. Unggah beberapa kali saja.`)
+      return
+    }
     setBusy(true)
     try {
       const fd = new FormData()
@@ -74,7 +86,11 @@ export default function ImportCustomerPOModal({ onClose }: { onClose: () => void
         }),
       })))
     } catch (e: any) {
-      showError(e?.response?.data?.error || 'Gagal membaca PDF')
+      if (e?.response?.status === 413) {
+        showError(`Berkasnya terlalu besar untuk sekali unggah (${mb(total)} MB). Coba unggah beberapa kali.`)
+      } else {
+        showError(e?.response?.data?.error || 'Gagal membaca PDF')
+      }
     } finally { setBusy(false) }
   }
 
