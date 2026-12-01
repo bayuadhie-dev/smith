@@ -1,5 +1,14 @@
-"""Baca PO pelanggan (PDF) menjadi data terstruktur untuk dibuat menjadi Sales Order draf.
-Format yang dikenali: PO Indomaret / Indomarco (teks, bukan scan). Format lain tetap bisa dikoreksi manual di pratinjau."""
+"""Baca PO pelanggan (PDF) menjadi data terstruktur untuk dibuat Sales Order draf.
+
+Dua tata letak yang betul-betul masuk ke pabrik ini, masing-masing punya
+pembacanya sendiri:
+  - Indomaret / Indomarco  -> _parse_indomaret()
+  - Octenic (PT Mahakam Beta Farma) -> _parse_octenic()
+
+Pembacaan dengan pola, bukan tebakan: hasilnya sama setiap kali dijalankan dan
+bisa diuji dengan dokumen aslinya. Tata letak di luar keduanya tetap bisa
+dikoreksi manual di pratinjau.
+"""
 import re
 import subprocess
 from datetime import datetime
@@ -43,7 +52,8 @@ def _date(txt, pat=r'TGL\s*:\s*(\d{1,2})-([A-Za-z]{3})-(\d{2,4})'):
         return None
 
 
-def parse_customer_po(text: str) -> dict:
+def _parse_indomaret(text: str) -> dict:
+    """PO Indomaret/Indomarco: satu barang = dua baris berpasangan."""
     out = {'po_number': None, 'po_date': None, 'expired_date': None, 'terms_days': None, 'ship_to': None, 'customer_hint': None, 'items': [], 'warnings': []}
     m = re.search(r'NO\.?\s*PO\s*:\s*([A-Z0-9\-/]+)', text)
     out['po_number'] = m.group(1) if m else None
@@ -73,10 +83,6 @@ def parse_customer_po(text: str) -> dict:
                 i += 2
                 continue
         i += 1
-    if not out['items']:
-        out['warnings'].append('Baris barang tidak terbaca otomatis. Isi barang secara manual di pratinjau.')
-    if not out['po_number']:
-        out['warnings'].append('Nomor PO tidak terbaca.')
     return out
 
 
@@ -286,3 +292,165 @@ def baca_po_dengan_ai(pdf_bytes: bytes, api_key=None) -> dict:
     pemanggil yang memutuskan mau mundur ke pesan lama atau tidak.
     """
     return _dari_jawaban_ai(_panggil_gemini(pdf_bytes, api_key))
+
+
+# ---------------------------------------------------------------------------
+# PO Octenic (PT Mahakam Beta Farma)
+#
+# Satu barang = satu baris:
+#   1   011200239-AH FIG QRT OCTENIC BWG 1S GMST   50.000 PACKAG   17/12/26   5.300   265.000.000.00
+#
+# Angkanya memakai titik sebagai pemisah ribuan, dan kolom Jumlah menambahkan
+# ".00" di belakangnya (265.000.000.00 = dua ratus enam puluh lima juta). Dibaca
+# dengan pembaca angka khusus, bukan float() biasa yang akan gagal diam-diam.
+
+RE_PO_OCTENIC = re.compile(r'P/O\s*No\s*:\s*([A-Z0-9/\-]+)', re.I)
+RE_BARIS_OCTENIC = re.compile(
+    r'^\s*(\d{1,3})\s+'                 # nomor urut
+    r'([A-Z0-9][A-Z0-9\-./]*)\s+'       # kode barang menurut pelanggan
+    r'(.+?)\s+'                         # nama barang
+    r'([\d.,]+)\s+'                     # qty
+    r'([A-Z]{2,12})\s+'                 # satuan
+    r'(\d{1,2}/\d{1,2}/\d{2,4})\s+'     # tanggal dibutuhkan
+    r'([\d.,]+)\s+'                     # harga satuan
+    r'([\d.,]+)\s*$'                    # jumlah
+)
+
+
+def _angka_octenic(teks):
+    """Angka bergaya dokumen ini.
+
+    265.000.000.00 -> 265000000.0   (titik ribuan + ".00" di ekor)
+    29.150.000,00  -> 29150000.0    (gaya Indonesia biasa)
+    50.000         -> 50000.0
+    5.300          -> 5300.0
+    """
+    teks = (teks or '').strip()
+    if not teks or teks == '-':
+        return 0.0
+    if re.fullmatch(r'\d{1,3}(?:\.\d{3})+\.\d{2}', teks):
+        return int(teks.replace('.', '')) / 100
+    if re.fullmatch(r'\d{1,3}(?:\.\d{3})*,\d{1,2}', teks):
+        return float(teks.replace('.', '').replace(',', '.'))
+    if re.fullmatch(r'\d{1,3}(?:\.\d{3})+', teks):
+        return float(teks.replace('.', ''))
+    try:
+        return float(teks.replace(',', '.'))
+    except ValueError:
+        return 0.0
+
+
+def _tanggal_octenic(teks):
+    """17/12/26 -> 2026-12-17."""
+    try:
+        hari, bulan, tahun = (int(x) for x in teks.split('/'))
+    except (ValueError, AttributeError):
+        return None
+    tahun = tahun + 2000 if tahun < 100 else tahun
+    try:
+        return datetime(tahun, bulan, hari).date().isoformat()
+    except ValueError:
+        return None
+
+
+def _blok_kanan(lines, penanda, berhenti=('CURRENCY', 'NPWP', 'NPPKP')):
+    """Ambil kolom kanan di bawah satu penanda.
+
+    pdftotext -layout menaruh kolom kiri dan kanan di baris fisik yang sama,
+    jadi "ALAMAT PENGIRIMAN" tidak bisa diambil baris demi baris - yang ikut
+    terbawa nanti nama dan alamat PABRIK SENDIRI dari kolom kiri. Di sini
+    posisi kolomnya dicatat, lalu tiap baris dipotong dari kolom itu.
+    """
+    for i, baris in enumerate(lines):
+        kolom = baris.find(penanda)
+        if kolom < 0:
+            continue
+        hasil = []
+        for lanjutan in lines[i + 1:]:
+            potong = lanjutan[kolom:].strip() if len(lanjutan) > kolom else ''
+            if any(potong.upper().startswith(b) for b in berhenti):
+                break
+            if potong:
+                hasil.append(potong)
+            elif hasil:
+                break        # satu baris kosong sesudah isinya = blok selesai
+        return hasil
+    return []
+
+
+def _parse_octenic(text: str) -> dict:
+    out = {'po_number': None, 'po_date': None, 'expired_date': None, 'terms_days': None,
+           'ship_to': None, 'customer_hint': None, 'required_date': None, 'catatan': None,
+           'items': [], 'warnings': [], 'sumber': 'octenic'}
+
+    m = RE_PO_OCTENIC.search(text)
+    out['po_number'] = m.group(1) if m else None
+
+    lines = text.splitlines()
+    kirim = _blok_kanan(lines, 'ALAMAT PENGIRIMAN')
+    if kirim:
+        out['customer_hint'] = kirim[0]
+        out['ship_to'] = ', '.join(kirim[1:]) or None
+    if not out['customer_hint'] and lines:
+        out['customer_hint'] = lines[0].strip() or None
+
+    m = re.search(r'Catatan\s+Khusus\s*:\s*(.+?)\s*$', text, re.M)
+    out['catatan'] = m.group(1).strip() if m and m.group(1).strip() else None
+    # Termin yang bisa dipastikan angkanya saja. "DP 30%, 70% 14 hari setelah
+    # pengiriman" bukan Net 14 - sengaja tidak ditebak, catatannya yang dibawa.
+    m = re.search(r'Syarat\s+Pembayaran\s*:\s*(?:Net\s*)?(\d{1,3})\s*hari', text, re.I)
+    out['terms_days'] = int(m.group(1)) if m else None
+
+    tanggal_minta = []
+    for baris in lines:
+        b = RE_BARIS_OCTENIC.match(baris)
+        if not b:
+            continue
+        qty = _angka_octenic(b.group(4))
+        harga = _angka_octenic(b.group(7))
+        jumlah = _angka_octenic(b.group(8))
+        if qty <= 0:
+            continue
+        butuh = _tanggal_octenic(b.group(6))
+        if butuh:
+            tanggal_minta.append(butuh)
+        # Penjaga salah baca angka: kalau qty x harga tidak sama dengan kolom
+        # Jumlah, yang salah adalah pembacaan kita - bukan dokumennya.
+        if jumlah and abs(qty * harga - jumlah) > max(1.0, jumlah * 0.001):
+            out['warnings'].append(
+                f'Baris "{b.group(3).strip()}": {qty:,.0f} x {harga:,.0f} tidak sama dengan '
+                f'jumlah di PO ({jumlah:,.0f}). Periksa angkanya.')
+        out['items'].append({
+            'plu': b.group(2).strip(), 'name': b.group(3).strip(),
+            'uom': b.group(5).strip().upper(), 'pack': None,
+            'quantity': qty, 'free_qty': 0, 'unit_price': harga,
+            'discount_amount': 0, 'discount_percent': 0,
+            'ppn_amount': 0, 'total': jumlah or round(qty * harga, 2),
+            'required_date': butuh,
+        })
+    out['required_date'] = min(tanggal_minta) if tanggal_minta else None
+    return out
+
+
+def parse_customer_po(text: str) -> dict:
+    """Coba tiap tata letak yang dikenali, pakai yang menghasilkan baris barang.
+
+    Urutannya tidak penting selama polanya spesifik: pola Indomaret menuntut
+    sepasang baris berangka, pola Octenic menuntut satu baris lengkap dengan
+    tanggal - keduanya tidak akan cocok pada dokumen yang bukan miliknya.
+    """
+    hasil = None
+    for pembaca, nama in ((_parse_indomaret, 'indomaret'), (_parse_octenic, 'octenic')):
+        coba = pembaca(text)
+        coba.setdefault('sumber', nama)
+        if coba['items']:
+            if not coba['po_number']:
+                coba['warnings'].append('Nomor PO tidak terbaca.')
+            return coba
+        hasil = hasil or coba
+
+    hasil['warnings'].append(
+        'Baris barang tidak terbaca otomatis. Isi barang secara manual di pratinjau.')
+    if not hasil['po_number']:
+        hasil['warnings'].append('Nomor PO tidak terbaca.')
+    return hasil

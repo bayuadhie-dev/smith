@@ -1,5 +1,7 @@
 import io
 
+import pytest
+
 PO_TEXT = """MERCHANDISING INDOMARCO GROUP                                FALMACO NONWOVEN INDUSTRI PT.
 NO.PO : 6HBQ92208 DIV : 8 TOP : 30                         (34445)(PKP)(0226866808)
 TGL : 06-NOV-26
@@ -129,7 +131,7 @@ def test_pembaca_pola_tetap_didahulukan(client, auth_headers, monkeypatch, db_se
 
     assert r.status_code == 200, r.get_json()
     d = r.get_json()
-    assert d['po']['sumber'] == 'pola'
+    assert d['po']['sumber'] == 'indomaret'
     assert d['po']['items'], 'pembaca pola harus menghasilkan baris'
     assert dipanggil == [], 'AI dipanggil padahal tata letaknya sudah dikenali'
 
@@ -172,3 +174,173 @@ def test_pindaian_tanpa_ai_tetap_memberi_pesan_yang_jelas(client, auth_headers, 
 
     assert r.status_code == 422
     assert 'manual' in r.get_json()['error'].lower()
+
+
+# ------------------------------------------------- PO Octenic (Mahakam Beta Farma)
+
+# Disalin apa adanya dari `pdftotext -layout` atas PO asli
+# "REVISI TOP TMF-2611-0001 FIG QRT OCTENIC BWG 1S GMST" (2026-12-01).
+# Spasinya JANGAN dirapikan: kolom kanan (alamat pengiriman) dibaca dari posisi
+# kolomnya, bukan dari urutan kata.
+PO_OCTENIC = '\n'.join([
+    '                              PT MAHAKAM BETA FARMA                                                      PURCHASE ORDER',
+    '                              Jl. Pulo Kambing II No. 20, KIP, Rawa Terate                               P/O No        : TMF/2611/0001',
+    '',
+    '    NAMA SUPPLIER & ALAMAT :                                                                      ALAMAT PENGIRIMAN :',
+    '',
+    '    FALMACO NONWOVEN INDUSTRI,                                                                    PT. MAHAKAM BETA FARMA',
+    '    PT                                                                                            Jl. Pulo Kambing II No. 20 , KIP',
+    '    IBU PIPIT                                                                                     Blok I 39B Jatinegara, Cakung',
+    '    089656577731                                                                                  Jakarta Timur 13930, Indonesia',
+    '                                                                                                  NPWP : 0013098892007000',
+    '                                                                                                  NPPKP : 0013098892007000',
+    '',
+    '                                                                                                  CURRENCY : IDR',
+    '                                                                                                    Tanggal',
+    'No           Kode                    Nama Barang                            Qty             UOM               Harga Satuan             Jumlah',
+    '                                                                                                   Dibutuhkan',
+    '    1   011200239-AH FIG QRT OCTENIC BWG 1S GMST                              50.000 PACKAG            17/12/26              5.300   265.000.000.00',
+    '                        PT. GRATIA MAKMUR SENTOSA',
+    '                                                                                                    Total Harga Jual                 265.000.000.00',
+    '                                                                                                    PPN                               29.150.000,00',
+    '                                                                                                    Grand Total                      294.150.000,00',
+    'Catatan Khusus            : DP 30% dari PO, 70% 14 hari setelah pengiriman barang',
+])
+
+
+def test_parse_po_octenic():
+    from utils.customer_po_import import parse_customer_po
+
+    po = parse_customer_po(PO_OCTENIC)
+
+    assert po['sumber'] == 'octenic'
+    assert po['po_number'] == 'TMF/2611/0001'
+    assert po['customer_hint'] == 'PT. MAHAKAM BETA FARMA'
+    assert po['required_date'] == '2026-12-17'
+    assert po['catatan'] == 'DP 30% dari PO, 70% 14 hari setelah pengiriman barang'
+    assert po['warnings'] == []
+
+    assert len(po['items']) == 1
+    b = po['items'][0]
+    assert b['plu'] == '011200239-AH'
+    assert b['name'] == 'FIG QRT OCTENIC BWG 1S GMST'
+    assert b['uom'] == 'PACKAG'
+    assert b['quantity'] == 50000          # 50.000 = lima puluh ribu, bukan 50
+    assert b['unit_price'] == 5300         # 5.300 = lima ribu tiga ratus
+    assert b['total'] == 265_000_000       # 265.000.000.00
+    assert b['required_date'] == '2026-12-17'
+    assert b['quantity'] * b['unit_price'] == b['total']
+
+
+def test_alamat_kirim_bukan_alamat_pabrik_sendiri():
+    """Kolom kiri berisi nama dan alamat PABRIK SENDIRI pada baris fisik yang
+    sama. Kalau dibaca per baris, yang masuk ke SO adalah alamat sendiri."""
+    from utils.customer_po_import import parse_customer_po
+
+    po = parse_customer_po(PO_OCTENIC)
+
+    assert 'FALMACO' not in (po['ship_to'] or '')
+    assert 'IBU PIPIT' not in (po['ship_to'] or '')
+    assert po['ship_to'].startswith('Jl. Pulo Kambing II No. 20 , KIP')
+    assert 'Jakarta Timur 13930, Indonesia' in po['ship_to']
+    # NPWP/NPPKP bukan bagian alamat.
+    assert 'NPWP' not in po['ship_to']
+
+
+def test_angka_gaya_dokumen_octenic():
+    from utils.customer_po_import import _angka_octenic
+
+    assert _angka_octenic('265.000.000.00') == 265_000_000     # titik ribuan + ".00" di ekor
+    assert _angka_octenic('29.150.000,00') == 29_150_000       # gaya Indonesia biasa
+    assert _angka_octenic('50.000') == 50_000
+    assert _angka_octenic('5.300') == 5_300
+    assert _angka_octenic('-') == 0 and _angka_octenic('') == 0
+
+
+def test_salah_baca_angka_diberi_peringatan():
+    """Penjaga: kalau qty x harga tidak sama dengan kolom Jumlah, yang salah
+    pembacaan kita - dan itu harus kelihatan, bukan diam-diam masuk SO."""
+    from utils.customer_po_import import parse_customer_po
+
+    rusak = PO_OCTENIC.replace('              5.300   265.000.000.00',
+                               '              5.300   111.000.000.00')
+    po = parse_customer_po(rusak)
+
+    assert len(po['items']) == 1
+    assert any('tidak sama dengan' in w for w in po['warnings'])
+
+
+def test_termin_tidak_ditebak_dari_catatan():
+    """"DP 30%, 70% 14 hari setelah pengiriman" BUKAN Net 14. Menebaknya berarti
+    tanggal jatuh tempo di SO salah sejak awal."""
+    from utils.customer_po_import import parse_customer_po
+
+    po = parse_customer_po(PO_OCTENIC)
+
+    assert po['terms_days'] is None
+    assert '14 hari' in po['catatan']
+
+
+def test_po_indomaret_tidak_tertukar_dengan_octenic():
+    """Dua pembaca berjalan atas dokumen yang sama - polanya harus cukup khas
+    sehingga tidak saling menyerobot."""
+    from utils.customer_po_import import parse_customer_po
+
+    assert parse_customer_po(PO_TEXT)['sumber'] == 'indomaret'
+    assert parse_customer_po(PO_OCTENIC)['sumber'] == 'octenic'
+
+
+def test_pdf_octenic_asli_terbaca_lewat_endpoint(client, auth_headers):
+    """Dokumen aslinya, bukan teks yang sudah disalin ke tes.
+
+    Dilewati kalau berkasnya tidak ada di mesin ini - tes tidak boleh
+    bergantung pada isi folder Downloads seseorang.
+    """
+    import os
+
+    berkas = ('/home/superadmin/Downloads/WhatSie/REVISI TOP TMF-2611-0001 '
+              'FIG QRT OCTENIC BWG 1S GMST-FALMACO NONWOVEN INDUSTRI,PT.pdf')
+    if not os.path.exists(berkas):
+        pytest.skip('PDF contoh tidak ada di mesin ini')
+
+    with open(berkas, 'rb') as f:
+        isi = f.read()
+    r = client.post('/api/sales/orders/import-po/preview',
+                    data={'file': (io.BytesIO(isi), 'po.pdf')},
+                    headers=auth_headers, content_type='multipart/form-data')
+
+    assert r.status_code == 200, r.get_json()
+    po = r.get_json()['po']
+    assert po['sumber'] == 'octenic'
+    assert po['po_number'] == 'TMF/2611/0001'
+    assert len(po['items']) == 1
+    assert po['items'][0]['quantity'] == 50000 and po['items'][0]['unit_price'] == 5300
+    assert po['warnings'] == []
+
+
+def test_so_octenic_membawa_tanggal_dibutuhkan_alamat_dan_catatan(client, auth_headers, db_session,
+                                                                  test_product):
+    """Tiga hal yang tertulis di PO tapi dulu hilang waktu diimpor, lalu
+    diketik ulang: kapan barangnya dibutuhkan, dikirim ke mana, dan termin
+    pembayaran yang tidak berbentuk Net N."""
+    from models import Customer, SalesOrder
+
+    c = Customer(code='C-MBF', company_name='PT MAHAKAM BETA FARMA', is_active=True)
+    db_session.add(c)
+    db_session.commit()
+
+    r = client.post('/api/sales/orders/import-po/create', headers=auth_headers, json={
+        'customer_id': c.id, 'po_number': 'TMF/2611/0001',
+        'required_date': '2026-12-17',
+        'delivery_address': 'Jl. Pulo Kambing II No. 20 , KIP, Jakarta Timur 13930',
+        'catatan': 'DP 30% dari PO, 70% 14 hari setelah pengiriman barang',
+        'items': [{'plu': '011200239-AH', 'product_id': test_product.id, 'quantity': 50000,
+                   'unit_price': 5300, 'uom': 'PACKAG'}],
+    })
+
+    assert r.status_code == 201, r.get_json()
+    so = db_session.get(SalesOrder, r.get_json()['order_id'])
+    assert so.required_date.strftime('%Y-%m-%d') == '2026-12-17'
+    assert 'Pulo Kambing' in so.delivery_address
+    assert 'DP 30%' in so.notes and 'TMF/2611/0001' in so.notes
+    assert float(so.items[0].quantity) == 50000

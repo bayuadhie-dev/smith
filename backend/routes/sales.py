@@ -3987,7 +3987,7 @@ def import_po_preview():
                 current_app.logger.info('Pembacaan PO dengan AI dilewati: %s', e)
                 if po is None:
                     return jsonify({'error': 'Teks PDF tidak terbaca (mungkin hasil scan/foto) dan pembacaan otomatis tidak tersedia. Isi SO secara manual.'}), 422
-        po.setdefault('sumber', 'pola')
+        po.setdefault('sumber', 'tidak dikenali')
         customers = _match_customers(po.get('customer_hint'), po.get('ship_to'))
         cid = customers[0]['id'] if customers and customers[0]['score'] > 0 else None
         for it in po['items']:
@@ -4021,10 +4021,16 @@ def import_po_create():
             dup = SalesOrder.query.filter(SalesOrder.customer_po_number == po_no, SalesOrder.customer_id == cid, SalesOrder.status != 'cancelled').first()
             if dup:
                 return jsonify({'error': f'PO {po_no} sudah dibuat sebagai {dup.order_number}'}), 400
+        # Tanggal dibutuhkan dan alamat kirim ikut terbawa dari PO-nya - dua hal
+        # yang dulu hilang dan diketik ulang padahal sudah tertulis di dokumen.
+        catatan = (d.get('catatan') or '').strip()
+        bawaan = f"Diimpor dari PO pelanggan {po_no}" if po_no else None
         data = {
             'customer_id': cid, 'order_date': d.get('po_date') or get_local_today().isoformat(), 'customer_po_number': po_no or None, 'expired_date': d.get('expired_date') or None,
+            'required_date': d.get('required_date') or None,
+            'delivery_address': (d.get('delivery_address') or '').strip() or None,
             'payment_terms': f"Net {d['terms_days']}" if d.get('terms_days') else None,
-            'notes': d.get('notes') or (f"Diimpor dari PO pelanggan {po_no}" if po_no else None),
+            'notes': d.get('notes') or ('\n'.join(x for x in (bawaan, catatan) if x) or None),
             'items': [{'product_id': i['product_id'], 'quantity': float(i['quantity']), 'unit_price': float(i['unit_price']),
                        'discount_percent': float(i.get('discount_percent') or 0), 'uom': i.get('uom') or 'PCS',
                        'description': i.get('description')} for i in items],
