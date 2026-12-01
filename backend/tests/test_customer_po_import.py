@@ -427,3 +427,101 @@ def test_termin_berangka_tetap_disimpan_sebagai_net(client, auth_headers, db_ses
     assert r.status_code == 201
     so = db_session.get(SalesOrder, r.get_json()['order_id'])
     assert so.payment_terms == 'Net 30'
+
+
+# ------------------------------------------- beberapa PO sekali unggah
+
+def _unggah(client, headers, berkas):
+    """berkas: daftar (nama, isi bytes)."""
+    data = {'file': [(io.BytesIO(isi), nama) for nama, isi in berkas]}
+    return client.post('/api/sales/orders/import-po/preview', data=data,
+                       headers=headers, content_type='multipart/form-data')
+
+
+@pytest.fixture
+def pdf_octenic():
+    """Dua PO Octenic asli dari pelanggan yang sama, nomor berbeda."""
+    import os
+
+    folder = '/home/superadmin/Downloads/WhatSie'
+    nama = ['REVISI TOP TMF-2611-0001 FIG QRT OCTENIC BWG 1S GMST-FALMACO NONWOVEN INDUSTRI,PT.pdf',
+            'REVISI TOP TMF-2611-0003 FIG QRT OCTENIC BWG 1S GMST-FALMACO NONWOVEN INDUSTRI,PT.pdf']
+    jalur = [os.path.join(folder, n) for n in nama]
+    if not all(os.path.exists(j) for j in jalur):
+        pytest.skip('PDF contoh tidak ada di mesin ini')
+    return [(os.path.basename(j), open(j, 'rb').read()) for j in jalur]
+
+
+def test_dua_po_sekali_unggah_dibaca_sendiri_sendiri(client, auth_headers, pdf_octenic):
+    r = _unggah(client, auth_headers, pdf_octenic)
+
+    assert r.status_code == 200, r.get_json()
+    dok = r.get_json()['dokumen']
+    assert len(dok) == 2
+    nomor = sorted(d['po']['po_number'] for d in dok)
+    assert nomor == ['TMF/2611/0001', 'TMF/2611/0003']
+    # Tiap dokumen membawa nama berkasnya sendiri supaya bisa dibedakan di layar.
+    assert all(d['nama_berkas'].endswith('.pdf') for d in dok)
+    assert all(d['po']['items'] and not d['po']['warnings'] for d in dok)
+
+
+def test_satu_berkas_tetap_bentuk_lama(client, auth_headers, pdf_octenic):
+    """Halaman lama yang masih tersimpan di peramban tidak boleh ikut rusak."""
+    r = _unggah(client, auth_headers, pdf_octenic[:1])
+
+    d = r.get_json()
+    assert d['po']['po_number'] == 'TMF/2611/0001'      # bentuk lama
+    assert len(d['dokumen']) == 1                        # bentuk baru
+
+
+def test_berkas_rusak_tidak_menjatuhkan_yang_lain(client, auth_headers, pdf_octenic):
+    """Satu PDF gagal dibaca tidak boleh membatalkan PO lain yang ikut diunggah."""
+    r = _unggah(client, auth_headers, [pdf_octenic[0], ('rusak.pdf', b'bukan pdf sama sekali')])
+
+    assert r.status_code == 200, r.get_json()
+    dok = r.get_json()['dokumen']
+    assert len(dok) == 2
+    baik = next(d for d in dok if d.get('po'))
+    rusak = next(d for d in dok if d.get('error'))
+    assert baik['po']['po_number'] == 'TMF/2611/0001'
+    assert 'tidak terbaca' in rusak['error'].lower()
+
+
+def test_po_yang_sama_diunggah_dua_kali_ditandai(client, auth_headers, pdf_octenic):
+    """Kalau tidak ditandai di sini, yang kedua baru ketahuan setelah yang
+    pertama tersimpan - dan pesannya jadi membingungkan."""
+    satu = pdf_octenic[0]
+    r = _unggah(client, auth_headers, [satu, ('salinan.pdf', satu[1])])
+
+    dok = r.get_json()['dokumen']
+    ditandai = [d for d in dok if d.get('duplikat_dalam_unggahan')]
+    assert len(ditandai) == 1
+    assert ditandai[0]['duplikat_dalam_unggahan'] == satu[0]
+
+
+def test_dua_po_jadi_dua_so_terpisah(client, auth_headers, db_session, test_product, pdf_octenic):
+    """Nomor PO pelanggan hanya satu per SO, jadi dua PO = dua SO - bukan
+    digabung jadi satu."""
+    from models import Customer, SalesOrder
+
+    c = Customer(code='C-MBF4', company_name='PT MAHAKAM BETA FARMA', is_active=True)
+    db_session.add(c)
+    db_session.commit()
+
+    dok = _unggah(client, auth_headers, pdf_octenic).get_json()['dokumen']
+    dibuat = []
+    for d in dok:
+        r = client.post('/api/sales/orders/import-po/create', headers=auth_headers, json={
+            'customer_id': c.id, 'po_number': d['po']['po_number'],
+            'required_date': d['po']['required_date'], 'terms_text': d['po']['terms_text'],
+            'items': [{'plu': b['plu'], 'product_id': test_product.id,
+                       'quantity': b['quantity'], 'unit_price': b['unit_price'], 'uom': b['uom']}
+                      for b in d['po']['items']],
+        })
+        assert r.status_code == 201, r.get_json()
+        dibuat.append(r.get_json()['order_number'])
+
+    assert len(set(dibuat)) == 2
+    nomor_po = {so.customer_po_number for so in SalesOrder.query.filter(
+        SalesOrder.order_number.in_(dibuat)).all()}
+    assert nomor_po == {'TMF/2611/0001', 'TMF/2611/0003'}

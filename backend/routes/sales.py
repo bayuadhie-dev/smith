@@ -3999,40 +3999,84 @@ def _match_products(customer_id, plu, name):
     return found[:10]
 
 
+def _baca_satu_po(nama_berkas, data):
+    """Satu berkas PDF -> satu kartu pratinjau. Kegagalan satu berkas tidak
+    boleh menjatuhkan berkas lain yang diunggah bersamaan."""
+    from utils.customer_po_import import parse_customer_po, pdf_to_text, tata_letak_terjaga
+
+    if len(data) > 10 * 1024 * 1024:
+        return {'nama_berkas': nama_berkas, 'error': 'Ukuran file maksimal 10 MB'}
+    text = pdf_to_text(data)
+    if not text.strip():
+        return {'nama_berkas': nama_berkas,
+                'error': 'Teks PDF tidak terbaca (mungkin hasil scan/foto). Isi SO secara manual.'}
+
+    po = parse_customer_po(text)
+    # Tanpa poppler-utils, teks PDF keluar dengan urutan kacau: sebagian isian
+    # terbaca, sebagian tidak, dan di layar cuma tampak "tidak terbaca" tanpa
+    # sebab. Sebutkan sebabnya, jangan biarkan ditebak.
+    if not tata_letak_terjaga() and not (po.get('po_number') and po.get('items')):
+        po.setdefault('warnings', []).append(
+            'Server ini belum punya pdftotext (paket poppler-utils), jadi tata letak PDF tidak '
+            'terbaca utuh dan sebagian isian tidak ketemu. Pasang poppler-utils di server, '
+            'lalu unggah ulang PO ini.')
+
+    customers = _match_customers(po.get('customer_hint'), po.get('ship_to'))
+    cid = customers[0]['id'] if customers and customers[0]['score'] > 0 else None
+    for it in po['items']:
+        it['candidates'] = _match_products(cid, it['plu'], it['name'])
+        it['product_id'] = it['candidates'][0]['id'] if it['candidates'] and it['candidates'][0]['via'] != 'nama mirip' else None
+
+    dup = None
+    if po.get('po_number'):
+        d = SalesOrder.query.filter(SalesOrder.customer_po_number == po['po_number'],
+                                    SalesOrder.status != 'cancelled').first()
+        dup = d.order_number if d else None
+    return {'nama_berkas': nama_berkas, 'po': po, 'customers': customers,
+            'customer_id': cid, 'duplicate_of': dup}
+
+
 @sales_bp.route('/orders/import-po/preview', methods=['POST'])
 @jwt_required()
 @require_permission('sales_orders.create')
 def import_po_preview():
+    """Pratinjau satu atau beberapa PO sekaligus.
+
+    Pelanggan yang sama sering mengirim beberapa PO dalam satu kesempatan
+    (TMF/2611/0001, 0003, ...). Diunggah bersama, dipratinjau bersama, lalu
+    masing-masing jadi SO-nya sendiri - nomor PO pelanggan satu-satu per SO,
+    supaya penelusurannya tetap jelas dan penjaga PO ganda tetap bekerja.
+    """
     try:
-        f = request.files.get('file')
-        if not f:
+        berkas = request.files.getlist('file') or []
+        if not berkas:
             return jsonify({'error': 'File PDF wajib diunggah'}), 400
-        data = f.read()
-        if len(data) > 10 * 1024 * 1024:
-            return jsonify({'error': 'Ukuran file maksimal 10 MB'}), 400
-        from utils.customer_po_import import parse_customer_po, pdf_to_text, tata_letak_terjaga
-        text = pdf_to_text(data)
-        if not text.strip():
-            return jsonify({'error': 'Teks PDF tidak terbaca (mungkin hasil scan/foto). Isi SO secara manual.'}), 422
-        po = parse_customer_po(text)
-        # Tanpa poppler-utils, teks PDF keluar dengan urutan kacau: sebagian
-        # isian terbaca, sebagian tidak, dan di layar cuma tampak "tidak
-        # terbaca" tanpa sebab. Sebutkan sebabnya, jangan biarkan ditebak.
-        if not tata_letak_terjaga() and not (po.get('po_number') and po.get('items')):
-            po.setdefault('warnings', []).append(
-                'Server ini belum punya pdftotext (paket poppler-utils), jadi tata letak PDF tidak '
-                'terbaca utuh dan sebagian isian tidak ketemu. Pasang poppler-utils di server, '
-                'lalu unggah ulang PO ini.')
-        customers = _match_customers(po.get('customer_hint'), po.get('ship_to'))
-        cid = customers[0]['id'] if customers and customers[0]['score'] > 0 else None
-        for it in po['items']:
-            it['candidates'] = _match_products(cid, it['plu'], it['name'])
-            it['product_id'] = it['candidates'][0]['id'] if it['candidates'] and it['candidates'][0]['via'] != 'nama mirip' else None
-        dup = None
-        if po.get('po_number'):
-            d = SalesOrder.query.filter(SalesOrder.customer_po_number == po['po_number'], SalesOrder.status != 'cancelled').first()
-            dup = d.order_number if d else None
-        return jsonify({'po': po, 'customers': customers, 'customer_id': cid, 'duplicate_of': dup}), 200
+        if len(berkas) > 20:
+            return jsonify({'error': 'Maksimal 20 file sekali unggah'}), 400
+
+        dokumen = [_baca_satu_po(f.filename or 'PO.pdf', f.read()) for f in berkas]
+
+        # PO yang sama diunggah dua kali dalam satu kesempatan: kalau tidak
+        # ditandai di sini, yang kedua baru ketahuan setelah yang pertama
+        # tersimpan - dan pesannya jadi membingungkan.
+        terlihat = {}
+        for d in dokumen:
+            nomor = (d.get('po') or {}).get('po_number')
+            if not nomor:
+                continue
+            if nomor in terlihat:
+                d['duplikat_dalam_unggahan'] = terlihat[nomor]
+            else:
+                terlihat[nomor] = d['nama_berkas']
+
+        hasil = {'dokumen': dokumen}
+        # Satu berkas: bentuk lama ikut dikirim supaya halaman yang masih
+        # tersimpan di peramban (chunk lama) tidak ikut rusak saat deploy.
+        if len(dokumen) == 1 and 'error' not in dokumen[0]:
+            hasil.update({k: v for k, v in dokumen[0].items() if k != 'nama_berkas'})
+        elif len(dokumen) == 1:
+            return jsonify({'error': dokumen[0]['error']}), 422
+        return jsonify(hasil), 200
     except Exception as e:
         return jsonify({'error': str(e)}), 500
 
