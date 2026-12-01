@@ -59,3 +59,116 @@ def test_branch_match_prefers_exact_dc_name(client, auth_headers, db_session, mo
     from routes.sales import _match_customers
     assert _match_customers('PT. INDOMARCO PRISMATAMA', 'DC JAKARTA 2')[0]['name'].endswith('JAKARTA 2')
     assert _match_customers('PT. INDOMARCO PRISMATAMA', 'DC JAKARTA')[0]['name'].endswith('- JAKARTA')
+
+
+# --------------------------------------------- pembaca cadangan (PO lain/scan)
+
+def test_angka_format_indonesia_maupun_inggris_terbaca():
+    """Jawaban AI datang sebagai teks berformat; salah baca di sini berarti
+    harga satuan masuk ke SO dengan nilai yang salah."""
+    from utils.customer_po_import import _angka_longgar
+
+    assert _angka_longgar('1.234.567,89') == 1234567.89     # Indonesia
+    assert _angka_longgar('1,234,567.89') == 1234567.89     # Inggris
+    assert _angka_longgar('12.500') == 12500                # ribuan Indonesia
+    assert _angka_longgar('12,5') == 12.5
+    assert _angka_longgar('0.515') == 0.515                 # berawalan nol = desimal, bukan ribuan
+    assert _angka_longgar('1.25') == 1.25
+    assert _angka_longgar('Rp 8.000') == 8000
+    assert _angka_longgar(None) == 0 and _angka_longgar('') == 0
+    assert _angka_longgar('bukan angka') == 0
+
+
+def test_hasil_ai_dipetakan_ke_bentuk_yang_sama():
+    """Bentuknya harus sama persis dengan pembaca pola - layar pratinjau dan
+    endpoint pembuatan SO tidak boleh tahu bedanya."""
+    import json
+
+    import utils.customer_po_import as modul
+
+    jawaban = {
+        'po_number': 'PO-AI-001', 'po_date': '2026-12-01', 'expired_date': None,
+        'terms_days': '30', 'ship_to': 'Gudang Cikarang', 'customer_hint': 'PT Pelanggan Uji',
+        'items': [
+            {'plu': '998877', 'name': 'Tisu Basah 50s', 'uom': 'ctn', 'quantity': '100',
+             'unit_price': '12.500', 'discount_amount': '50.000', 'ppn_amount': '137.500',
+             'total': '1.200.000'},
+            {'name': 'Baris tanpa jumlah', 'quantity': 0, 'unit_price': '1.000'},
+        ],
+    }
+    hasil = modul._dari_jawaban_ai(json.dumps(jawaban))
+
+    assert hasil['sumber'] == 'ai'
+    assert hasil['po_number'] == 'PO-AI-001' and hasil['terms_days'] == 30
+    assert hasil['customer_hint'] == 'PT Pelanggan Uji'
+    # Baris tanpa jumlah dibuang, bukan masuk sebagai nol.
+    assert len(hasil['items']) == 1
+    b = hasil['items'][0]
+    assert b['plu'] == '998877' and b['uom'] == 'CTN'
+    assert b['quantity'] == 100 and b['unit_price'] == 12500
+    assert b['discount_amount'] == 50000
+    assert b['discount_percent'] == round(50000 / (100 * 12500) * 100, 4)
+    assert b['total'] == 1200000
+    # Selalu ada peringatan supaya tidak ditelan mentah.
+    assert any('AI' in w for w in hasil['warnings'])
+
+
+def test_pembaca_pola_tetap_didahulukan(client, auth_headers, monkeypatch, db_session):
+    """Untuk tata letak yang sudah dikenali, AI tidak boleh dipanggil sama
+    sekali - hasilnya harus sama setiap kali dan tanpa layanan luar."""
+    import utils.customer_po_import as modul
+
+    dipanggil = []
+    monkeypatch.setattr(modul, 'baca_po_dengan_ai',
+                        lambda *a, **k: dipanggil.append(1) or {'items': [], 'warnings': []})
+    monkeypatch.setattr(modul, 'pdf_to_text', lambda data: PO_TEXT)
+
+    r = client.post('/api/sales/orders/import-po/preview',
+                    data={'file': (io.BytesIO(b'%PDF-1.4 palsu'), 'po.pdf')},
+                    headers=auth_headers, content_type='multipart/form-data')
+
+    assert r.status_code == 200, r.get_json()
+    d = r.get_json()
+    assert d['po']['sumber'] == 'pola'
+    assert d['po']['items'], 'pembaca pola harus menghasilkan baris'
+    assert dipanggil == [], 'AI dipanggil padahal tata letaknya sudah dikenali'
+
+
+def test_pdf_hasil_pindaian_dicoba_dibaca_ai(client, auth_headers, monkeypatch):
+    """PDF tanpa teks: dulu langsung 422 dan diketik ulang manual."""
+    import utils.customer_po_import as modul
+
+    monkeypatch.setattr(modul, 'pdf_to_text', lambda data: '')
+    monkeypatch.setattr(modul, 'baca_po_dengan_ai', lambda *a, **k: {
+        'po_number': 'PO-SCAN-1', 'po_date': None, 'expired_date': None, 'terms_days': None,
+        'ship_to': None, 'customer_hint': None, 'sumber': 'ai', 'warnings': ['Dibaca AI'],
+        'items': [{'plu': '', 'name': 'Tisu', 'uom': 'CTN', 'pack': None, 'quantity': 10,
+                   'free_qty': 0, 'unit_price': 1000, 'discount_amount': 0,
+                   'discount_percent': 0, 'ppn_amount': 0, 'total': 10000}],
+    })
+
+    r = client.post('/api/sales/orders/import-po/preview',
+                    data={'file': (io.BytesIO(b'%PDF-1.4 hasil scan'), 'po.pdf')},
+                    headers=auth_headers, content_type='multipart/form-data')
+
+    assert r.status_code == 200, r.get_json()
+    assert r.get_json()['po']['sumber'] == 'ai'
+    assert r.get_json()['po']['items'][0]['quantity'] == 10
+
+
+def test_pindaian_tanpa_ai_tetap_memberi_pesan_yang_jelas(client, auth_headers, monkeypatch):
+    """Kalau kunci AI tidak ada, pesannya harus menyebutkan itu - bukan diam."""
+    import utils.customer_po_import as modul
+
+    def gagal(*a, **k):
+        raise RuntimeError('GEMINI_API_KEY tidak ada')
+
+    monkeypatch.setattr(modul, 'pdf_to_text', lambda data: '')
+    monkeypatch.setattr(modul, 'baca_po_dengan_ai', gagal)
+
+    r = client.post('/api/sales/orders/import-po/preview',
+                    data={'file': (io.BytesIO(b'%PDF-1.4 hasil scan'), 'po.pdf')},
+                    headers=auth_headers, content_type='multipart/form-data')
+
+    assert r.status_code == 422
+    assert 'manual' in r.get_json()['error'].lower()

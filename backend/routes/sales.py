@@ -1,4 +1,4 @@
-from flask import Blueprint, request, jsonify, abort
+from flask import Blueprint, current_app, request, jsonify, abort
 from flask_jwt_extended import jwt_required, get_jwt_identity
 from models import db, Customer, SalesOrder, SalesOrderItem, ForecastHeader, ForecastLine, ForecastLineConversion, ForecastLineMonth, Product, Notification
 from utils.i18n import success_response, error_response, get_message
@@ -3973,11 +3973,21 @@ def import_po_preview():
         data = f.read()
         if len(data) > 10 * 1024 * 1024:
             return jsonify({'error': 'Ukuran file maksimal 10 MB'}), 400
-        from utils.customer_po_import import pdf_to_text, parse_customer_po
+        from utils.customer_po_import import baca_po_dengan_ai, pdf_to_text, parse_customer_po
         text = pdf_to_text(data)
-        if not text.strip():
-            return jsonify({'error': 'Teks PDF tidak terbaca (mungkin hasil scan/foto). Isi SO secara manual.'}), 422
-        po = parse_customer_po(text)
+        po = parse_customer_po(text) if text.strip() else None
+        # PDF hasil pindaian tidak punya teks sama sekali, dan PO pelanggan
+        # selain Indomaret/Indomarco terbaca nol baris. Dua-duanya dulu berakhir
+        # diketik ulang manual; sekarang dicoba dibaca AI dulu (hasilnya selalu
+        # ditandai supaya diperiksa, lihat utils/customer_po_import.py).
+        if po is None or not po['items']:
+            try:
+                po = baca_po_dengan_ai(data)
+            except Exception as e:
+                current_app.logger.info('Pembacaan PO dengan AI dilewati: %s', e)
+                if po is None:
+                    return jsonify({'error': 'Teks PDF tidak terbaca (mungkin hasil scan/foto) dan pembacaan otomatis tidak tersedia. Isi SO secara manual.'}), 422
+        po.setdefault('sumber', 'pola')
         customers = _match_customers(po.get('customer_hint'), po.get('ship_to'))
         cid = customers[0]['id'] if customers and customers[0]['score'] > 0 else None
         for it in po['items']:

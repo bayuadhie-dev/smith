@@ -89,13 +89,24 @@ export default function ImportCustomerPOModal({ onClose }: { onClose: () => void
           <div className="mt-4 rounded-md border border-dashed border-gray-300 p-8 text-center dark:border-gray-600">
             <input ref={fileRef} type="file" accept="application/pdf" className="hidden" onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
             <button type="button" disabled={busy} className="btn-primary" onClick={() => fileRef.current?.click()}>{busy ? 'Membaca...' : 'Pilih file PDF'}</button>
-            <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">PDF hasil cetak (bukan foto/scan). Maksimal 10 MB.</p>
+            <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
+              PDF hasil cetak maupun hasil pindaian. Tata letak yang belum dikenali dibaca otomatis,
+              dan hasilnya ditandai supaya diperiksa dulu. Maksimal 10 MB.
+            </p>
           </div>
         )}
 
         {po && (
           <div className="mt-4 space-y-4">
             {dup && <p className="rounded-md bg-red-50 p-2 text-sm text-red-700 dark:bg-red-900/20 dark:text-red-300">PO {po.po_number} sudah pernah dibuat sebagai {dup}. Tidak bisa diimpor ulang.</p>}
+            {/* Dari mana angkanya datang menentukan seberapa perlu diperiksa -
+                pembacaan pola selalu sama hasilnya, pembacaan AI tidak dijamin. */}
+            {po.sumber === 'ai' && (
+              <p className="rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-900/20 dark:text-amber-100">
+                <b>Dibaca otomatis.</b> Tata letak PO ini belum dikenali, jadi isinya dibaca AI.
+                Cocokkan nomor PO, jumlah, dan harga dengan dokumen aslinya sebelum disimpan.
+              </p>
+            )}
             {(po.warnings || []).map((w: string, i: number) => <p key={i} className="rounded-md bg-amber-50 p-2 text-sm text-amber-800 dark:bg-amber-900/20 dark:text-amber-300">{w}</p>)}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm md:grid-cols-4">
               <div><div className="text-xs text-gray-500 dark:text-gray-400">No. PO</div><b>{po.po_number || '-'}</b></div>
