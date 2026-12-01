@@ -1,4 +1,4 @@
-from flask import Blueprint, current_app, request, jsonify, abort
+from flask import Blueprint, request, jsonify, abort
 from flask_jwt_extended import jwt_required, get_jwt_identity
 from models import db, Customer, SalesOrder, SalesOrderItem, ForecastHeader, ForecastLine, ForecastLineConversion, ForecastLineMonth, Product, Notification
 from utils.i18n import success_response, error_response, get_message
@@ -3918,14 +3918,32 @@ def delete_customer_material_info(id):
 # IMPOR PO PELANGGAN (PDF) -> SALES ORDER DRAF
 # ===============================
 
-def _match_customers(hint, ship_to):
+def _semua_pelanggan(batas=500):
     q = Customer.query.filter(Customer.is_active.is_(True)) if hasattr(Customer, 'is_active') else Customer.query
+    return q.order_by(Customer.company_name).limit(batas).all()
+
+
+def _match_customers(hint, ship_to):
+    """Calon pelanggan untuk PO ini.
+
+    Tidak pernah pulang dengan tangan kosong: kalau nama di PO tidak cocok
+    dengan satu pun pelanggan - pelanggan baru, atau namanya ditulis lain -
+    daftar lengkapnya yang dikembalikan, ditandai skor 0. Sebelumnya hasil
+    kosong membuat dropdown di layar ikut kosong dan impor buntu di situ
+    (dilaporkan 2026-12-01).
+    """
     words = [w for w in re.split(r'[^A-Za-z0-9]+', (hint or '').upper()) if len(w) >= 4 and w not in ('PT', 'CV')]
-    if not words:
-        return []
-    for w in words[:1]:
-        q = q.filter(Customer.company_name.ilike(f'%{w}%'))
-    rows = q.order_by(Customer.company_name).limit(200).all()
+    rows = []
+    if words:
+        q = Customer.query.filter(Customer.is_active.is_(True)) if hasattr(Customer, 'is_active') else Customer.query
+        rows = q.filter(Customer.company_name.ilike(f'%{words[0]}%')).order_by(Customer.company_name).limit(200).all()
+        if not rows and len(words) > 1:
+            # Kata pertama tidak ketemu: coba kata-kata berikutnya satu per satu.
+            q = Customer.query.filter(Customer.is_active.is_(True)) if hasattr(Customer, 'is_active') else Customer.query
+            rows = q.filter(or_(*[Customer.company_name.ilike(f'%{w}%') for w in words[1:4]])
+                            ).order_by(Customer.company_name).limit(200).all()
+    if not rows:
+        return [{'id': c.id, 'name': c.company_name, 'score': 0} for c in _semua_pelanggan()]
     ship = [w for w in re.split(r'[^A-Za-z0-9]+', (ship_to or '').upper()) if len(w) >= 3 and w not in ('DC',)]
     ship_full = re.sub(r'^\s*DC\s+', '', (ship_to or '').upper()).strip()
     def score(c):
@@ -3950,15 +3968,34 @@ def _match_products(customer_id, plu, name):
     for p in Product.query.filter(Product.barcode == plu).limit(3).all():
         if p.id not in [x['id'] for x in found]:
             found.append({'id': p.id, 'code': p.code, 'name': p.name, 'uom': p.primary_uom, 'via': 'barcode'})
-    # 3) kemiripan nama
-    toks = [t for t in re.split(r'[^A-Za-z0-9]+', (name or '').upper()) if len(t) >= 4 and not t.isdigit()][:4]
+    # 3) kemiripan nama - bertingkat, dari yang paling ketat ke paling longgar.
+    #    Sebelumnya selalu DUA kata digabung dengan AND dan kata pendek dibuang,
+    #    jadi "FIG QRT OCTENIC BWG 1S GMST" hanya dicari sebagai
+    #    %OCTENIC% AND %GMST% - nol hasil, dan dropdown produknya kosong
+    #    (dilaporkan 2026-12-01).
+    toks = [t for t in re.split(r'[^A-Za-z0-9]+', (name or '').upper()) if len(t) >= 3 and not t.isdigit()]
+    toks.sort(key=len, reverse=True)      # kata terpanjang paling khas
     if toks and len(found) < 8:
-        q = Product.query
-        for t in toks[:2]:
-            q = q.filter(Product.name.ilike(f'%{t}%'))
-        for p in q.order_by(Product.name).limit(12).all():
-            if p.id not in [x['id'] for x in found]:
-                found.append({'id': p.id, 'code': p.code, 'name': p.name, 'uom': p.primary_uom, 'via': 'nama mirip'})
+        percobaan = []
+        if len(toks) >= 2:
+            percobaan.append([toks[0], toks[1]])      # dua kata terkhas, digabung
+        percobaan.append([toks[0]])                   # satu kata terkhas saja
+        if len(toks) >= 2:
+            percobaan.append(toks[:4])                # salah satu kata saja (OR)
+        for i, kata in enumerate(percobaan):
+            q = Product.query
+            if i == len(percobaan) - 1 and len(kata) > 1:
+                q = q.filter(or_(*[Product.name.ilike(f'%{t}%') for t in kata]))
+            else:
+                for t in kata:
+                    q = q.filter(Product.name.ilike(f'%{t}%'))
+            baris = q.order_by(Product.name).limit(12).all()
+            for p in baris:
+                if p.id not in [x['id'] for x in found]:
+                    found.append({'id': p.id, 'code': p.code, 'name': p.name,
+                                  'uom': p.primary_uom, 'via': 'nama mirip'})
+            if found:
+                break
     return found[:10]
 
 
@@ -3973,21 +4010,11 @@ def import_po_preview():
         data = f.read()
         if len(data) > 10 * 1024 * 1024:
             return jsonify({'error': 'Ukuran file maksimal 10 MB'}), 400
-        from utils.customer_po_import import baca_po_dengan_ai, pdf_to_text, parse_customer_po
+        from utils.customer_po_import import pdf_to_text, parse_customer_po
         text = pdf_to_text(data)
-        po = parse_customer_po(text) if text.strip() else None
-        # PDF hasil pindaian tidak punya teks sama sekali, dan PO pelanggan
-        # selain Indomaret/Indomarco terbaca nol baris. Dua-duanya dulu berakhir
-        # diketik ulang manual; sekarang dicoba dibaca AI dulu (hasilnya selalu
-        # ditandai supaya diperiksa, lihat utils/customer_po_import.py).
-        if po is None or not po['items']:
-            try:
-                po = baca_po_dengan_ai(data)
-            except Exception as e:
-                current_app.logger.info('Pembacaan PO dengan AI dilewati: %s', e)
-                if po is None:
-                    return jsonify({'error': 'Teks PDF tidak terbaca (mungkin hasil scan/foto) dan pembacaan otomatis tidak tersedia. Isi SO secara manual.'}), 422
-        po.setdefault('sumber', 'tidak dikenali')
+        if not text.strip():
+            return jsonify({'error': 'Teks PDF tidak terbaca (mungkin hasil scan/foto). Isi SO secara manual.'}), 422
+        po = parse_customer_po(text)
         customers = _match_customers(po.get('customer_hint'), po.get('ship_to'))
         cid = customers[0]['id'] if customers and customers[0]['score'] > 0 else None
         for it in po['items']:
@@ -4053,7 +4080,10 @@ def import_po_create():
 @require_permission('sales_orders.create')
 def import_po_search_products():
     q = (request.args.get('q') or '').strip()
-    if len(q) < 2:
-        return jsonify({'products': []}), 200
-    rows = Product.query.filter(or_(Product.name.ilike(f'%{q}%'), Product.code.ilike(f'%{q}%'))).order_by(Product.name).limit(20).all()
+    # Tanpa kata kunci pun tetap mengembalikan isi: dropdown yang kosong membuat
+    # orang mengira produknya memang tidak ada.
+    rows = Product.query
+    if q:
+        rows = rows.filter(or_(Product.name.ilike(f'%{q}%'), Product.code.ilike(f'%{q}%')))
+    rows = rows.order_by(Product.name).limit(50 if not q else 20).all()
     return jsonify({'products': [{'id': p.id, 'code': p.code, 'name': p.name, 'uom': p.primary_uom} for p in rows]}), 200

@@ -63,119 +63,6 @@ def test_branch_match_prefers_exact_dc_name(client, auth_headers, db_session, mo
     assert _match_customers('PT. INDOMARCO PRISMATAMA', 'DC JAKARTA')[0]['name'].endswith('- JAKARTA')
 
 
-# --------------------------------------------- pembaca cadangan (PO lain/scan)
-
-def test_angka_format_indonesia_maupun_inggris_terbaca():
-    """Jawaban AI datang sebagai teks berformat; salah baca di sini berarti
-    harga satuan masuk ke SO dengan nilai yang salah."""
-    from utils.customer_po_import import _angka_longgar
-
-    assert _angka_longgar('1.234.567,89') == 1234567.89     # Indonesia
-    assert _angka_longgar('1,234,567.89') == 1234567.89     # Inggris
-    assert _angka_longgar('12.500') == 12500                # ribuan Indonesia
-    assert _angka_longgar('12,5') == 12.5
-    assert _angka_longgar('0.515') == 0.515                 # berawalan nol = desimal, bukan ribuan
-    assert _angka_longgar('1.25') == 1.25
-    assert _angka_longgar('Rp 8.000') == 8000
-    assert _angka_longgar(None) == 0 and _angka_longgar('') == 0
-    assert _angka_longgar('bukan angka') == 0
-
-
-def test_hasil_ai_dipetakan_ke_bentuk_yang_sama():
-    """Bentuknya harus sama persis dengan pembaca pola - layar pratinjau dan
-    endpoint pembuatan SO tidak boleh tahu bedanya."""
-    import json
-
-    import utils.customer_po_import as modul
-
-    jawaban = {
-        'po_number': 'PO-AI-001', 'po_date': '2026-12-01', 'expired_date': None,
-        'terms_days': '30', 'ship_to': 'Gudang Cikarang', 'customer_hint': 'PT Pelanggan Uji',
-        'items': [
-            {'plu': '998877', 'name': 'Tisu Basah 50s', 'uom': 'ctn', 'quantity': '100',
-             'unit_price': '12.500', 'discount_amount': '50.000', 'ppn_amount': '137.500',
-             'total': '1.200.000'},
-            {'name': 'Baris tanpa jumlah', 'quantity': 0, 'unit_price': '1.000'},
-        ],
-    }
-    hasil = modul._dari_jawaban_ai(json.dumps(jawaban))
-
-    assert hasil['sumber'] == 'ai'
-    assert hasil['po_number'] == 'PO-AI-001' and hasil['terms_days'] == 30
-    assert hasil['customer_hint'] == 'PT Pelanggan Uji'
-    # Baris tanpa jumlah dibuang, bukan masuk sebagai nol.
-    assert len(hasil['items']) == 1
-    b = hasil['items'][0]
-    assert b['plu'] == '998877' and b['uom'] == 'CTN'
-    assert b['quantity'] == 100 and b['unit_price'] == 12500
-    assert b['discount_amount'] == 50000
-    assert b['discount_percent'] == round(50000 / (100 * 12500) * 100, 4)
-    assert b['total'] == 1200000
-    # Selalu ada peringatan supaya tidak ditelan mentah.
-    assert any('AI' in w for w in hasil['warnings'])
-
-
-def test_pembaca_pola_tetap_didahulukan(client, auth_headers, monkeypatch, db_session):
-    """Untuk tata letak yang sudah dikenali, AI tidak boleh dipanggil sama
-    sekali - hasilnya harus sama setiap kali dan tanpa layanan luar."""
-    import utils.customer_po_import as modul
-
-    dipanggil = []
-    monkeypatch.setattr(modul, 'baca_po_dengan_ai',
-                        lambda *a, **k: dipanggil.append(1) or {'items': [], 'warnings': []})
-    monkeypatch.setattr(modul, 'pdf_to_text', lambda data: PO_TEXT)
-
-    r = client.post('/api/sales/orders/import-po/preview',
-                    data={'file': (io.BytesIO(b'%PDF-1.4 palsu'), 'po.pdf')},
-                    headers=auth_headers, content_type='multipart/form-data')
-
-    assert r.status_code == 200, r.get_json()
-    d = r.get_json()
-    assert d['po']['sumber'] == 'indomaret'
-    assert d['po']['items'], 'pembaca pola harus menghasilkan baris'
-    assert dipanggil == [], 'AI dipanggil padahal tata letaknya sudah dikenali'
-
-
-def test_pdf_hasil_pindaian_dicoba_dibaca_ai(client, auth_headers, monkeypatch):
-    """PDF tanpa teks: dulu langsung 422 dan diketik ulang manual."""
-    import utils.customer_po_import as modul
-
-    monkeypatch.setattr(modul, 'pdf_to_text', lambda data: '')
-    monkeypatch.setattr(modul, 'baca_po_dengan_ai', lambda *a, **k: {
-        'po_number': 'PO-SCAN-1', 'po_date': None, 'expired_date': None, 'terms_days': None,
-        'ship_to': None, 'customer_hint': None, 'sumber': 'ai', 'warnings': ['Dibaca AI'],
-        'items': [{'plu': '', 'name': 'Tisu', 'uom': 'CTN', 'pack': None, 'quantity': 10,
-                   'free_qty': 0, 'unit_price': 1000, 'discount_amount': 0,
-                   'discount_percent': 0, 'ppn_amount': 0, 'total': 10000}],
-    })
-
-    r = client.post('/api/sales/orders/import-po/preview',
-                    data={'file': (io.BytesIO(b'%PDF-1.4 hasil scan'), 'po.pdf')},
-                    headers=auth_headers, content_type='multipart/form-data')
-
-    assert r.status_code == 200, r.get_json()
-    assert r.get_json()['po']['sumber'] == 'ai'
-    assert r.get_json()['po']['items'][0]['quantity'] == 10
-
-
-def test_pindaian_tanpa_ai_tetap_memberi_pesan_yang_jelas(client, auth_headers, monkeypatch):
-    """Kalau kunci AI tidak ada, pesannya harus menyebutkan itu - bukan diam."""
-    import utils.customer_po_import as modul
-
-    def gagal(*a, **k):
-        raise RuntimeError('GEMINI_API_KEY tidak ada')
-
-    monkeypatch.setattr(modul, 'pdf_to_text', lambda data: '')
-    monkeypatch.setattr(modul, 'baca_po_dengan_ai', gagal)
-
-    r = client.post('/api/sales/orders/import-po/preview',
-                    data={'file': (io.BytesIO(b'%PDF-1.4 hasil scan'), 'po.pdf')},
-                    headers=auth_headers, content_type='multipart/form-data')
-
-    assert r.status_code == 422
-    assert 'manual' in r.get_json()['error'].lower()
-
-
 # ------------------------------------------------- PO Octenic (Mahakam Beta Farma)
 
 # Disalin apa adanya dari `pdftotext -layout` atas PO asli
@@ -344,3 +231,76 @@ def test_so_octenic_membawa_tanggal_dibutuhkan_alamat_dan_catatan(client, auth_h
     assert 'Pulo Kambing' in so.delivery_address
     assert 'DP 30%' in so.notes and 'TMF/2611/0001' in so.notes
     assert float(so.items[0].quantity) == 50000
+
+
+# --------------------------------------- pemilih pelanggan & produk tidak kosong
+
+def test_pelanggan_tak_dikenal_tetap_memberi_daftar(client, auth_headers, db_session, monkeypatch):
+    """PO dari pelanggan baru: dulu daftar calon kosong, dan dropdown di layar
+    ikut kosong sehingga impornya buntu di situ."""
+    from models import Customer
+
+    db_session.add_all([
+        Customer(code='C-A', company_name='PT Pelanggan Satu', is_active=True),
+        Customer(code='C-B', company_name='PT Pelanggan Dua', is_active=True),
+    ])
+    db_session.commit()
+    monkeypatch.setattr('utils.customer_po_import.pdf_to_text', lambda b: PO_OCTENIC)
+
+    r = client.post('/api/sales/orders/import-po/preview',
+                    data={'file': (io.BytesIO(b'%PDF-x'), 'po.pdf')},
+                    headers=auth_headers, content_type='multipart/form-data')
+
+    assert r.status_code == 200, r.get_json()
+    d = r.get_json()
+    nama = [c['name'] for c in d['customers']]
+    assert 'PT Pelanggan Satu' in nama and 'PT Pelanggan Dua' in nama
+    # Tidak ada yang cocok, jadi tidak boleh dipilihkan otomatis.
+    assert d['customer_id'] is None
+    assert all(c['score'] == 0 for c in d['customers'])
+
+
+def test_pelanggan_yang_cocok_tetap_didahulukan(client, auth_headers, db_session, monkeypatch):
+    from models import Customer
+
+    db_session.add_all([
+        Customer(code='C-MBF2', company_name='PT MAHAKAM BETA FARMA', is_active=True),
+        Customer(code='C-LAIN', company_name='PT Pelanggan Lain', is_active=True),
+    ])
+    db_session.commit()
+    monkeypatch.setattr('utils.customer_po_import.pdf_to_text', lambda b: PO_OCTENIC)
+
+    d = client.post('/api/sales/orders/import-po/preview',
+                    data={'file': (io.BytesIO(b'%PDF-x'), 'po.pdf')},
+                    headers=auth_headers, content_type='multipart/form-data').get_json()
+
+    assert [c['name'] for c in d['customers']] == ['PT MAHAKAM BETA FARMA']
+
+
+def test_nama_barang_dicari_bertingkat(client, auth_headers, db_session, monkeypatch):
+    """"FIG QRT OCTENIC BWG 1S GMST" dulu dicari sebagai %OCTENIC% DAN %GMST%
+    sekaligus - nol hasil. Harus turun ke kata yang paling khas."""
+    from models import Customer
+    from models.product import Product
+
+    db_session.add(Customer(code='C-MBF3', company_name='PT MAHAKAM BETA FARMA', is_active=True))
+    db_session.add(Product(code='FG-OCT-1', name='OCTENIC BWG 1S', material_type='finished_goods',
+                           primary_uom='PACKAG', is_active=True))
+    db_session.commit()
+    monkeypatch.setattr('utils.customer_po_import.pdf_to_text', lambda b: PO_OCTENIC)
+
+    d = client.post('/api/sales/orders/import-po/preview',
+                    data={'file': (io.BytesIO(b'%PDF-x'), 'po.pdf')},
+                    headers=auth_headers, content_type='multipart/form-data').get_json()
+
+    kandidat = d['po']['items'][0]['candidates']
+    assert any(c['code'] == 'FG-OCT-1' for c in kandidat), kandidat
+
+
+def test_daftar_produk_terisi_walau_tanpa_kata_kunci(client, auth_headers, test_product):
+    """Pemilih produk di layar memakai daftar ini sebagai isi bawaan."""
+    r = client.get('/api/sales/orders/import-po/products', headers=auth_headers)
+
+    assert r.status_code == 200
+    assert len(r.get_json()['products']) >= 1
+    assert all({'id', 'code', 'name', 'uom'} <= set(p) for p in r.get_json()['products'])

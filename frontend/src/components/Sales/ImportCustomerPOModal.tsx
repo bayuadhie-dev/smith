@@ -1,6 +1,7 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import axiosInstance from '../../utils/axiosConfig'
+import SearchableSelect from '../SearchableSelect'
 import { showError, showSuccess } from '../ui/Toast'
 
 interface Cand { id: number; code: string; name: string; uom: string; via?: string }
@@ -22,6 +23,16 @@ export default function ImportCustomerPOModal({ onClose }: { onClose: () => void
   const [rows, setRows] = useState<Row[]>([])
   const [expired, setExpired] = useState('')
   const [keepUnit, setKeepUnit] = useState(false)
+  // Daftar produk bawaan supaya pemilih produk tidak pernah kosong: yang
+  // ditebak sistem belum tentu ada, dan orang perlu bisa menelusuri sendiri.
+  const [semuaProduk, setSemuaProduk] = useState<Cand[]>([])
+
+  useEffect(() => {
+    if (!po) return
+    axiosInstance.get('/api/sales/orders/import-po/products')
+      .then((r) => setSemuaProduk(r.data.products || []))
+      .catch(() => { /* pemilihnya tetap jalan lewat pencarian */ })
+  }, [po])
 
   const upload = async (file: File) => {
     setBusy(true)
@@ -52,6 +63,12 @@ export default function ImportCustomerPOModal({ onClose }: { onClose: () => void
     const r = rows[i]
     update(i, { chosen: c, product_id: c.id, found: [], factor: c.uom?.toUpperCase() === String(r.uom).toUpperCase() ? '1' : String(r.pack || 1) })
   }
+
+  /** Yang ditebak sistem, yang sudah dipilih, hasil pencarian, lalu daftar
+   *  bawaan - digabung tanpa kembar. */
+  const pilihanProduk = (r: Row): Cand[] =>
+    [...(r.chosen ? [r.chosen] : []), ...r.candidates, ...(r.found || []), ...semuaProduk]
+      .filter((c, k, a) => a.findIndex((x) => x.id === c.id) === k)
 
   const lines = rows.map((r) => {
     const f = keepUnit ? 1 : (Number(r.factor) || 1)
@@ -129,11 +146,19 @@ export default function ImportCustomerPOModal({ onClose }: { onClose: () => void
             </div>
             <div>
               <label className="mb-1 block text-sm font-medium">Pelanggan *</label>
-              <select className="input-field" value={customerId} onChange={(e) => setCustomerId(e.target.value ? Number(e.target.value) : '')}>
-                <option value="">Pilih pelanggan</option>
-                {customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-              </select>
-              {!customerId && <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">Cabang pelanggan tidak terdeteksi otomatis, pilih dari daftar.</p>}
+              <SearchableSelect
+                options={customers.map((c) => ({ id: c.id, name: c.name }))}
+                value={customerId === '' ? null : customerId}
+                onChange={(v) => setCustomerId(v === null ? '' : Number(v))}
+                placeholder="Ketik nama pelanggan"
+              />
+              {!customerId && (
+                <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">
+                  {customers.length
+                    ? 'Pelanggan tidak terdeteksi otomatis dari PO - pilih sendiri dari daftar.'
+                    : 'Belum ada pelanggan aktif. Daftarkan dulu di menu Pelanggan.'}
+                </p>
+              )}
             </div>
 
             <div className="space-y-3">
@@ -146,11 +171,16 @@ export default function ImportCustomerPOModal({ onClose }: { onClose: () => void
                     <div className="mt-2 grid grid-cols-1 gap-2 md:grid-cols-2">
                       <div>
                         <label className="text-xs text-gray-500 dark:text-gray-400">Produk kita *</label>
-                        <select className="input-field" value={r.chosen?.id || ''} onChange={(e) => { const c = [...r.candidates, ...(r.found || []), ...(r.chosen ? [r.chosen] : [])].find((x) => x.id === Number(e.target.value)); if (c) pick(i, c) }}>
-                          <option value="">Pilih produk</option>
-                          {[...(r.chosen ? [r.chosen] : []), ...r.candidates, ...(r.found || [])].filter((c, k, a) => a.findIndex((x) => x.id === c.id) === k).map((c) => <option key={c.id} value={c.id}>{c.code} - {c.name} ({c.uom}){c.via ? ` · ${c.via}` : ''}</option>)}
-                        </select>
-                        <input className="input-field mt-1" placeholder="Cari produk lain (kode atau nama)" value={r.q || ''} onChange={(e) => search(i, e.target.value)} />
+                        <SearchableSelect
+                          options={pilihanProduk(r).map((c) => ({
+                            id: c.id, code: c.code,
+                            name: `${c.code} - ${c.name} (${c.uom})${c.via ? ` · ${c.via}` : ''}`,
+                          }))}
+                          value={r.chosen?.id ?? null}
+                          onChange={(v) => { const c = pilihanProduk(r).find((x) => x.id === Number(v)); if (c) pick(i, c) }}
+                          placeholder="Ketik kode atau nama produk"
+                        />
+                        <input className="input-field mt-1" placeholder="Cari produk lain di server (kode atau nama)" value={r.q || ''} onChange={(e) => search(i, e.target.value)} />
                       </div>
                       <div>
                         <label className="text-xs text-gray-500 dark:text-gray-400">1 {r.uom} = berapa {r.chosen?.uom || 'satuan produk'}</label>
