@@ -304,3 +304,42 @@ def test_daftar_produk_terisi_walau_tanpa_kata_kunci(client, auth_headers, test_
     assert r.status_code == 200
     assert len(r.get_json()['products']) >= 1
     assert all({'id', 'code', 'name', 'uom'} <= set(p) for p in r.get_json()['products'])
+
+
+def test_nomor_po_tetap_terbaca_saat_urutan_teks_kacau():
+    """Tanpa poppler-utils, PyPDF2 mengeluarkan ": TMF/2611/0001 P/O No" -
+    nilainya mendahului labelnya. Itu yang terjadi di VPS 2026-12-01."""
+    from utils.customer_po_import import _parse_octenic
+
+    assert _parse_octenic(': TMF/2611/0001 P/O No')['po_number'] == 'TMF/2611/0001'
+    assert _parse_octenic('P/O No        : TMF/2611/0001')['po_number'] == 'TMF/2611/0001'
+
+
+def test_server_tanpa_poppler_menyebutkan_sebabnya(client, auth_headers, monkeypatch):
+    """Keluhan aslinya: layar cuma bilang "Nomor PO tidak terbaca" padahal
+    sebabnya paket yang belum terpasang di server."""
+    import utils.customer_po_import as modul
+
+    monkeypatch.setattr(modul, 'tata_letak_terjaga', lambda: False)
+    monkeypatch.setattr(modul, 'pdf_to_text', lambda b: 'teks kacau tanpa nomor PO')
+
+    r = client.post('/api/sales/orders/import-po/preview',
+                    data={'file': (io.BytesIO(b'%PDF-x'), 'po.pdf')},
+                    headers=auth_headers, content_type='multipart/form-data')
+
+    assert r.status_code == 200, r.get_json()
+    peringatan = ' '.join(r.get_json()['po']['warnings'])
+    assert 'poppler-utils' in peringatan and 'server' in peringatan.lower()
+
+
+def test_server_dengan_poppler_tidak_menakut_nakuti(client, auth_headers, monkeypatch):
+    import utils.customer_po_import as modul
+
+    monkeypatch.setattr(modul, 'tata_letak_terjaga', lambda: True)
+    monkeypatch.setattr(modul, 'pdf_to_text', lambda b: PO_OCTENIC)
+
+    d = client.post('/api/sales/orders/import-po/preview',
+                    data={'file': (io.BytesIO(b'%PDF-x'), 'po.pdf')},
+                    headers=auth_headers, content_type='multipart/form-data').get_json()
+
+    assert all('poppler' not in w for w in d['po']['warnings'])

@@ -4010,11 +4010,19 @@ def import_po_preview():
         data = f.read()
         if len(data) > 10 * 1024 * 1024:
             return jsonify({'error': 'Ukuran file maksimal 10 MB'}), 400
-        from utils.customer_po_import import pdf_to_text, parse_customer_po
+        from utils.customer_po_import import parse_customer_po, pdf_to_text, tata_letak_terjaga
         text = pdf_to_text(data)
         if not text.strip():
             return jsonify({'error': 'Teks PDF tidak terbaca (mungkin hasil scan/foto). Isi SO secara manual.'}), 422
         po = parse_customer_po(text)
+        # Tanpa poppler-utils, teks PDF keluar dengan urutan kacau: sebagian
+        # isian terbaca, sebagian tidak, dan di layar cuma tampak "tidak
+        # terbaca" tanpa sebab. Sebutkan sebabnya, jangan biarkan ditebak.
+        if not tata_letak_terjaga() and not (po.get('po_number') and po.get('items')):
+            po.setdefault('warnings', []).append(
+                'Server ini belum punya pdftotext (paket poppler-utils), jadi tata letak PDF tidak '
+                'terbaca utuh dan sebagian isian tidak ketemu. Pasang poppler-utils di server, '
+                'lalu unggah ulang PO ini.')
         customers = _match_customers(po.get('customer_hint'), po.get('ship_to'))
         cid = customers[0]['id'] if customers and customers[0]['score'] > 0 else None
         for it in po['items']:

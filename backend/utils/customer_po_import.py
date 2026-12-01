@@ -10,6 +10,7 @@ bisa diuji dengan dokumen aslinya. Tata letak di luar keduanya tetap bisa
 dikoreksi manual di pratinjau.
 """
 import re
+import shutil
 import subprocess
 from datetime import datetime
 
@@ -21,13 +22,32 @@ def _num(s):
     return float(str(s).replace(',', ''))
 
 
+def tata_letak_terjaga() -> bool:
+    """Apakah mesin ini punya `pdftotext` (poppler-utils).
+
+    Pembaca PO membaca PO seperti orang membacanya: posisi kolom ikut
+    menentukan artinya - alamat pengiriman ada di kolom kanan pada baris fisik
+    yang sama dengan alamat pabrik sendiri. Hanya `pdftotext -layout` yang
+    mempertahankan itu.
+
+    Tanpa poppler, cadangannya (PyPDF2) mengeluarkan teks yang urutannya kacau:
+    di PO Octenic nomornya keluar sebagai ": TMF/2611/0001 P/O No" - nilainya
+    MENDAHULUI labelnya. Dulu ini gagal diam-diam: barangnya terbaca, nomor PO
+    dan alamatnya tidak, dan tidak ada yang tahu kenapa (dilaporkan 2026-12-01,
+    VPS memang belum terpasang poppler-utils).
+    """
+    return shutil.which('pdftotext') is not None
+
+
 def pdf_to_text(data: bytes) -> str:
-    try:
-        p = subprocess.run(['pdftotext', '-layout', '-', '-'], input=data, capture_output=True, timeout=30)
-        if p.returncode == 0 and p.stdout.strip():
-            return p.stdout.decode('utf-8', 'ignore')
-    except (FileNotFoundError, subprocess.TimeoutExpired):
-        pass
+    if tata_letak_terjaga():
+        try:
+            p = subprocess.run(['pdftotext', '-layout', '-', '-'], input=data,
+                               capture_output=True, timeout=30)
+            if p.returncode == 0 and p.stdout.strip():
+                return p.stdout.decode('utf-8', 'ignore')
+        except (OSError, subprocess.TimeoutExpired):
+            pass
     try:
         import io
         try:
@@ -96,7 +116,10 @@ def _parse_indomaret(text: str) -> dict:
 # ".00" di belakangnya (265.000.000.00 = dua ratus enam puluh lima juta). Dibaca
 # dengan pembaca angka khusus, bukan float() biasa yang akan gagal diam-diam.
 
+# Dua bentuk: "P/O No : TMF/2611/0001" (tata letak terjaga) dan
+# ": TMF/2611/0001 P/O No" (urutan kacau dari pembaca cadangan).
 RE_PO_OCTENIC = re.compile(r'P/O\s*No\s*:\s*([A-Z0-9/\-]+)', re.I)
+RE_PO_OCTENIC_TERBALIK = re.compile(r':\s*([A-Z]{2,}[A-Z0-9]*/[0-9/\-]+)\s+P/O\s*No', re.I)
 RE_BARIS_OCTENIC = re.compile(
     r'^\s*(\d{1,3})\s+'                 # nomor urut
     r'([A-Z0-9][A-Z0-9\-./]*)\s+'       # kode barang menurut pelanggan
@@ -175,7 +198,7 @@ def _parse_octenic(text: str) -> dict:
            'ship_to': None, 'customer_hint': None, 'required_date': None, 'catatan': None,
            'items': [], 'warnings': [], 'sumber': 'octenic'}
 
-    m = RE_PO_OCTENIC.search(text)
+    m = RE_PO_OCTENIC.search(text) or RE_PO_OCTENIC_TERBALIK.search(text)
     out['po_number'] = m.group(1) if m else None
 
     lines = text.splitlines()
