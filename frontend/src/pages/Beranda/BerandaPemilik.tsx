@@ -27,6 +27,17 @@ interface Ringkasan {
   uang: { kas_bank: number; piutang: number; utang: number }
 }
 interface Aktif { username: string; nama: string; sedang: string; terakhir: string; dari_ip: string | null; terekam: boolean }
+interface Modul { modul: string; kode: string; gerakan: number; orang: number; terakhir: string | null }
+interface AkunTidur { username: string; nama: string; terakhir_masuk: string | null; keterangan: string }
+interface Kesalahan { alamat: string; pesan: string; modul: string; jumlah: number; terakhir: string; pengguna: string[] }
+
+type Tab = 'beranda' | 'pemakaian' | 'kesalahan' | 'pengumuman'
+const TAB: { kunci: Tab; label: string }[] = [
+  { kunci: 'beranda', label: 'Beranda' },
+  { kunci: 'pemakaian', label: 'Pemakaian' },
+  { kunci: 'kesalahan', label: 'Kesalahan' },
+  { kunci: 'pengumuman', label: 'Pengumuman' },
+]
 
 const rupiah = (n: number) => `Rp ${Number(n || 0).toLocaleString('id-ID', { maximumFractionDigits: 0 })}`
 const tanggal = (s: string | null) =>
@@ -56,6 +67,7 @@ export default function BerandaPemilik() {
   const [jam, setJam] = useState(() => new Date())
   const [memuat, setMemuat] = useState(true)
   const [ditolak, setDitolak] = useState(false)
+  const [tab, setTab] = useState<Tab>('beranda')
 
   const muatRingkasan = useCallback(() => {
     axiosInstance.get(`${API}/ringkasan`)
@@ -131,6 +143,32 @@ export default function BerandaPemilik() {
         </div>
       </div>
 
+      <div className="flex flex-wrap gap-1 border-b border-gray-200 dark:border-gray-700">
+        {TAB.map((t) => (
+          <button
+            key={t.kunci}
+            type="button"
+            onClick={() => setTab(t.kunci)}
+            className={`-mb-px border-b-2 px-3 py-2 text-sm font-medium ${
+              tab === t.kunci
+                ? 'border-primary-600 text-primary-700 dark:border-primary-400 dark:text-primary-300'
+                : 'border-transparent text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-100'
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {tab !== 'beranda' && (
+        <>
+          {tab === 'pemakaian' && <Pemakaian />}
+          {tab === 'kesalahan' && <DaftarKesalahan />}
+          {tab === 'pengumuman' && <Pengumuman />}
+        </>
+      )}
+
+      {tab === 'beranda' && (<>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <Kartu label="Kas & bank" nilai={rupiah(data?.uang.kas_bank || 0)} />
         <Kartu label="Piutang belum tertagih" nilai={rupiah(data?.uang.piutang || 0)} />
@@ -257,6 +295,7 @@ export default function BerandaPemilik() {
           </div>
         )}
       </section>
+      </>)}
     </div>
   )
 }
@@ -267,3 +306,224 @@ const Kartu = ({ label, nilai }: { label: string; nilai: string }) => (
     <p className="mt-1 text-lg font-semibold tabular-nums text-gray-900 dark:text-white">{nilai}</p>
   </div>
 )
+
+// ---------------------------------------------------------------- pemakaian
+
+/** Modul mana yang benar-benar dipakai, dan akun mana yang tidak pernah masuk.
+ *  Selama ini pertanyaan itu dijawab dengan tebakan. */
+function Pemakaian() {
+  const [hari, setHari] = useState(30)
+  const [data, setData] = useState<{ modul: Modul[]; akun_tidur: AkunTidur[] } | null>(null)
+  const [memuat, setMemuat] = useState(true)
+
+  useEffect(() => {
+    setMemuat(true)
+    axiosInstance.get(`${API}/pemakaian`, { params: { hari } })
+      .then((r) => setData(r.data))
+      .catch(() => toast.error('Gagal memuat pemakaian'))
+      .finally(() => setMemuat(false))
+  }, [hari])
+
+  const terbanyak = Math.max(1, ...(data?.modul || []).map((m) => m.gerakan))
+
+  return (
+    <div className="space-y-6">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm text-gray-600 dark:text-gray-300">
+          Dihitung dari gerakan nyata di log, bukan dari jumlah menu.
+        </p>
+        <select value={hari} onChange={(e) => setHari(Number(e.target.value))} aria-label="Rentang"
+                className="rounded-md border border-gray-300 bg-white px-2 py-1 text-xs dark:border-gray-600 dark:bg-gray-800 dark:text-white">
+          <option value={7}>7 hari terakhir</option>
+          <option value={30}>30 hari terakhir</option>
+          <option value={90}>90 hari terakhir</option>
+          <option value={365}>1 tahun terakhir</option>
+        </select>
+      </div>
+
+      {memuat ? <LoadingSpinner /> : (
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+          <section className="fn-card p-4 sm:p-5">
+            <h2 className="mb-3 text-sm font-semibold text-gray-900 dark:text-white">
+              Modul yang dipakai <span className="text-gray-400">({data?.modul.length || 0})</span>
+            </h2>
+            {(data?.modul.length ?? 0) === 0 ? (
+              <p className="py-6 text-center text-sm text-gray-500 dark:text-gray-400">Belum ada gerakan.</p>
+            ) : (
+              <ul className="space-y-2">
+                {data!.modul.map((m) => (
+                  <li key={m.kode}>
+                    <div className="flex items-baseline justify-between gap-3 text-sm">
+                      <span className="truncate text-gray-800 dark:text-gray-100">{m.modul}</span>
+                      <span className="shrink-0 tabular-nums text-gray-500 dark:text-gray-400">
+                        {m.gerakan.toLocaleString('id-ID')} <span className="text-gray-400">· {m.orang} orang</span>
+                      </span>
+                    </div>
+                    <div className="mt-1 h-1.5 rounded-full bg-gray-100 dark:bg-gray-700">
+                      <div className="h-1.5 rounded-full bg-primary-500" style={{ width: `${(m.gerakan / terbanyak) * 100}%` }} />
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+
+          <section className="fn-card p-4 sm:p-5">
+            <h2 className="mb-3 text-sm font-semibold text-gray-900 dark:text-white">
+              Akun tidur <span className="text-gray-400">({data?.akun_tidur.length || 0})</span>
+            </h2>
+            {(data?.akun_tidur.length ?? 0) === 0 ? (
+              <p className="py-6 text-center text-sm text-gray-500 dark:text-gray-400">Semua akun aktif dipakai.</p>
+            ) : (
+              <ul className="divide-y divide-gray-100 dark:divide-gray-800">
+                {data!.akun_tidur.map((a) => (
+                  <li key={a.username} className="flex items-center justify-between gap-3 py-2 text-sm">
+                    <div className="min-w-0">
+                      <p className="truncate font-medium text-gray-900 dark:text-white">{a.nama}</p>
+                      <p className="truncate text-xs text-gray-500 dark:text-gray-400">{a.username}</p>
+                    </div>
+                    <span className="shrink-0 text-xs text-gray-500 dark:text-gray-400">{a.keterangan}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <p className="mt-3 text-[11px] text-gray-400">
+              Akun yang tidak pernah dipakai sebaiknya dinonaktifkan - setiap akun hidup adalah satu pintu.
+            </p>
+          </section>
+        </div>
+      )}
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------- kesalahan
+
+/** Permintaan yang gagal, dikelompokkan. Dulu ini cuma ketahuan kalau ada yang
+ *  mengeluh lewat WhatsApp. */
+function DaftarKesalahan() {
+  const [hari, setHari] = useState(7)
+  const [data, setData] = useState<{ kesalahan: Kesalahan[]; total: number } | null>(null)
+  const [memuat, setMemuat] = useState(true)
+
+  useEffect(() => {
+    setMemuat(true)
+    axiosInstance.get(`${API}/kesalahan`, { params: { hari } })
+      .then((r) => setData(r.data))
+      .catch(() => toast.error('Gagal memuat daftar kesalahan'))
+      .finally(() => setMemuat(false))
+  }, [hari])
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm text-gray-600 dark:text-gray-300">
+          {data ? `${data.total.toLocaleString('id-ID')} permintaan gagal, dikelompokkan jadi ${data.kesalahan.length} masalah.` : ' '}
+        </p>
+        <select value={hari} onChange={(e) => setHari(Number(e.target.value))} aria-label="Rentang"
+                className="rounded-md border border-gray-300 bg-white px-2 py-1 text-xs dark:border-gray-600 dark:bg-gray-800 dark:text-white">
+          <option value={1}>24 jam terakhir</option>
+          <option value={7}>7 hari terakhir</option>
+          <option value={30}>30 hari terakhir</option>
+        </select>
+      </div>
+
+      {memuat ? <LoadingSpinner /> : (
+        <section className="fn-card p-4 sm:p-5">
+          {(data?.kesalahan.length ?? 0) === 0 ? (
+            <p className="py-8 text-center text-sm text-gray-500 dark:text-gray-400">Tidak ada permintaan yang gagal.</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="min-w-full text-sm">
+                <thead className="bg-gray-50 text-xs uppercase text-gray-500 dark:bg-gray-900 dark:text-gray-400">
+                  <tr>
+                    <th className="px-3 py-2 text-left">Alamat</th>
+                    <th className="px-3 py-2 text-left">Modul</th>
+                    <th className="px-3 py-2 text-left">Pesan</th>
+                    <th className="px-3 py-2 text-right">Berapa kali</th>
+                    <th className="px-3 py-2 text-left">Dialami</th>
+                    <th className="px-3 py-2 text-left">Terakhir</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
+                  {data!.kesalahan.map((k) => (
+                    <tr key={`${k.alamat}-${k.pesan}`}>
+                      <td className="px-3 py-2 font-mono text-xs">{k.alamat}</td>
+                      <td className="px-3 py-2">{k.modul}</td>
+                      <td className="px-3 py-2">{k.pesan}</td>
+                      <td className="px-3 py-2 text-right font-medium tabular-nums">{k.jumlah}</td>
+                      <td className="px-3 py-2 text-xs text-gray-500 dark:text-gray-400">{k.pengguna.join(', ') || '-'}</td>
+                      <td className="px-3 py-2 text-xs text-gray-500 dark:text-gray-400">
+                        {new Date(k.terakhir).toLocaleString('id-ID', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+          <p className="mt-3 text-[11px] text-gray-400">
+            Gerakan akun super admin tidak direkam, jadi kesalahan yang hanya dialami akun super admin tidak muncul di sini.
+          </p>
+        </section>
+      )}
+    </div>
+  )
+}
+
+// --------------------------------------------------------------- pengumuman
+
+/** Satu pesan ke semua orang yang memakai sistem - untuk hal yang tidak bisa
+ *  menunggu grup WhatsApp. */
+function Pengumuman() {
+  const [judul, setJudul] = useState('')
+  const [pesan, setPesan] = useState('')
+  const [jenis, setJenis] = useState('info')
+  const [mengirim, setMengirim] = useState(false)
+
+  const kirim = async () => {
+    if (!judul.trim() || !pesan.trim()) { toast.error('Judul dan pesan wajib diisi'); return }
+    setMengirim(true)
+    try {
+      const r = await axiosInstance.post(`${API}/pengumuman`, { judul, pesan, jenis })
+      toast.success(`Terkirim ke ${r.data.terkirim} orang`)
+      setJudul('')
+      setPesan('')
+    } catch (e: any) {
+      toast.error(e?.response?.data?.error || 'Gagal mengirim pengumuman')
+    } finally {
+      setMengirim(false)
+    }
+  }
+
+  return (
+    <section className="fn-card max-w-2xl space-y-4 p-4 sm:p-5">
+      <p className="text-sm text-gray-600 dark:text-gray-300">
+        Masuk sebagai notifikasi di dalam sistem untuk semua pengguna aktif. Tidak terkirim ke WhatsApp atau email.
+      </p>
+      <div>
+        <label htmlFor="judul-pengumuman" className="fn-label">Judul</label>
+        <input id="judul-pengumuman" value={judul} onChange={(e) => setJudul(e.target.value)}
+               className="input" maxLength={120} placeholder="Sistem akan direstart" />
+      </div>
+      <div>
+        <label htmlFor="isi-pengumuman" className="fn-label">Pesan</label>
+        <textarea id="isi-pengumuman" value={pesan} onChange={(e) => setPesan(e.target.value)} rows={4}
+                  className="input" placeholder="Mohon simpan pekerjaan Anda. Sistem akan direstart pukul 17.00." />
+      </div>
+      <div>
+        <label htmlFor="jenis-pengumuman" className="fn-label">Nada</label>
+        <select id="jenis-pengumuman" value={jenis} onChange={(e) => setJenis(e.target.value)} className="input">
+          <option value="info">Pemberitahuan biasa</option>
+          <option value="warning">Peringatan</option>
+          <option value="error">Mendesak</option>
+        </select>
+      </div>
+      <div className="flex justify-end">
+        <button type="button" onClick={kirim} disabled={mengirim} className="btn-primary disabled:opacity-50">
+          {mengirim ? 'Mengirim...' : 'Kirim ke semua pengguna'}
+        </button>
+      </div>
+    </section>
+  )
+}

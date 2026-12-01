@@ -180,3 +180,105 @@ def test_uang_perusahaan_ikut_di_ringkasan(client, pemilik):
                    headers=_token(client, pemilik.username)).get_json()
 
     assert set(d['uang']) == {'kas_bank', 'piutang', 'utang'}
+
+
+# ------------------------------------------------------ perkakas tambahan
+
+def test_perkakas_juga_terkunci_ke_pemilik(client, pemilik, super_admin_lain, auth_headers):
+    """Gerbang yang sama untuk semua perkakas, bukan hanya beranda."""
+    lain = _token(client, 'internalaudit')
+    for jalan in ('/api/beranda-pemilik/kesalahan', '/api/beranda-pemilik/pemakaian'):
+        assert client.get(jalan, headers=lain).status_code == 403
+        assert client.get(jalan, headers=auth_headers).status_code == 403
+        assert client.get(jalan, headers=_token(client, pemilik.username)).status_code == 200
+
+    r = client.post('/api/beranda-pemilik/pengumuman', headers=lain,
+                    json={'judul': 'Uji', 'pesan': 'Uji'})
+    assert r.status_code == 403
+
+
+def test_kesalahan_dikelompokkan_bukan_dibentang_satu_satu(client, db_session, pemilik, test_user):
+    """Lima kegagalan pada lima dokumen berbeda itu SATU masalah, bukan lima -
+    nomor dokumen di alamatnya dibuang supaya daftarnya bisa dibaca."""
+    from models.settings_extended import AuditLog
+
+    for i in range(1, 6):
+        db_session.add(AuditLog(user_id=test_user.id, action='view', resource_type='purchasing',
+                                request_method='GET', request_url=f'http://x/api/purchasing/grn/{i}',
+                                status='failed', error_message='HTTP 500',
+                                timestamp=datetime.utcnow()))
+    db_session.add(AuditLog(user_id=test_user.id, action='view', resource_type='finance',
+                            request_method='GET', request_url='http://x/api/finance/reports',
+                            status='success', timestamp=datetime.utcnow()))
+    db_session.commit()
+
+    d = client.get('/api/beranda-pemilik/kesalahan',
+                   headers=_token(client, pemilik.username)).get_json()
+
+    assert d['total'] == 5
+    baris = [k for k in d['kesalahan'] if k['alamat'].endswith('/api/purchasing/grn/<id>')]
+    assert len(baris) == 1
+    assert baris[0]['jumlah'] == 5
+    assert baris[0]['pesan'] == 'HTTP 500'
+    assert baris[0]['modul'] == 'Pembelian'
+    assert test_user.full_name in baris[0]['pengguna'] or test_user.username in baris[0]['pengguna']
+    # Yang berhasil tidak ikut.
+    assert all('reports' not in k['alamat'] for k in d['kesalahan'])
+
+
+def test_pemakaian_menghitung_gerakan_dan_jumlah_orang(client, db_session, pemilik, test_user):
+    from models.settings_extended import AuditLog
+
+    for _ in range(3):
+        db_session.add(AuditLog(user_id=test_user.id, action='view', resource_type='warehouse',
+                                request_method='GET', request_url='/api/warehouse/x',
+                                status='success', timestamp=datetime.utcnow()))
+    db_session.commit()
+
+    d = client.get('/api/beranda-pemilik/pemakaian?hari=30',
+                   headers=_token(client, pemilik.username)).get_json()
+
+    gudang = next(m for m in d['modul'] if m['kode'] == 'warehouse')
+    assert gudang['modul'] == 'Gudang'
+    assert gudang['gerakan'] == 3 and gudang['orang'] == 1
+
+
+def test_akun_yang_belum_pernah_masuk_ketahuan(client, db_session, pemilik):
+    from models.user import User
+
+    baru = User(username='barumasuk', email='baru@uji.local', full_name='Belum Pernah Masuk',
+                is_active=True)
+    baru.set_password('Rahasia#26')
+    db_session.add(baru)
+    db_session.commit()
+
+    d = client.get('/api/beranda-pemilik/pemakaian',
+                   headers=_token(client, pemilik.username)).get_json()
+
+    baris = next(a for a in d['akun_tidur'] if a['username'] == 'barumasuk')
+    assert baris['terakhir_masuk'] is None
+    assert baris['keterangan'] == 'belum pernah masuk'
+    # Akun pemilik sendiri tidak ikut didaftar sebagai akun tidur.
+    assert all(a['username'] != pemilik.username for a in d['akun_tidur'])
+
+
+def test_pengumuman_terkirim_ke_semua_dan_tercatat(client, db_session, pemilik, test_user):
+    from models import Notification
+    from models.settings_extended import AuditLog
+
+    r = client.post('/api/beranda-pemilik/pengumuman', headers=_token(client, pemilik.username),
+                    json={'judul': 'Sistem direstart', 'pesan': 'Simpan pekerjaan Anda.'})
+
+    assert r.status_code == 200, r.get_json()
+    assert r.get_json()['terkirim'] >= 1
+    assert Notification.query.filter_by(user_id=test_user.id, title='Sistem direstart').count() == 1
+    # Tindakan pemilik ditulis sendiri ke audit log - middleware melewati super admin.
+    assert AuditLog.query.filter_by(action='pengumuman', user_id=pemilik.id).count() == 1
+
+
+def test_pengumuman_kosong_ditolak(client, pemilik):
+    r = client.post('/api/beranda-pemilik/pengumuman', headers=_token(client, pemilik.username),
+                    json={'judul': '', 'pesan': 'ada isinya'})
+
+    assert r.status_code == 400
+    assert 'wajib' in r.get_json()['error'].lower()

@@ -314,3 +314,137 @@ def _uang_perusahaan():
         'piutang': sisa('sales'),
         'utang': sisa('purchase'),
     }
+
+
+def _catat(user_id, action, resource_type, resource_id, keterangan):
+    """Tulis satu baris audit untuk tindakan pemilik.
+
+    Gerakan akun super admin tidak dicatat middleware, jadi tindakan dari
+    halaman ini ditulis sendiri - supaya tetap ada jejaknya.
+    """
+    from models.settings_extended import AuditLog
+    try:
+        db.session.add(AuditLog(
+            user_id=user_id, action=action, resource_type=resource_type,
+            resource_id=str(resource_id), resource_name=keterangan,
+            ip_address=request.remote_addr, request_method=request.method,
+            request_url=request.url, status='success', timestamp=datetime.utcnow()))
+        db.session.commit()
+    except Exception:
+        db.session.rollback()
+
+
+@beranda_pemilik_bp.route('/kesalahan', methods=['GET'])
+@jwt_required()
+def kesalahan():
+    """Permintaan yang gagal, dikelompokkan per alamat.
+
+    Supaya kesalahan ketahuan dari halaman ini, bukan dari staf yang mengeluh
+    lewat WhatsApp. Catatan jujurnya: gerakan akun super admin tidak dicatat
+    audit log, jadi kesalahan yang hanya dialami akun super admin tidak muncul.
+    """
+    _, tolak = _pemilik_atau_tolak()
+    if tolak:
+        return tolak
+    from models.settings_extended import AuditLog
+
+    hari = min(max(request.args.get('hari', 7, type=int), 1), 90)
+    batas = datetime.utcnow() - timedelta(days=hari)
+    rows = (AuditLog.query.filter(AuditLog.timestamp >= batas, AuditLog.status != 'success')
+            .order_by(AuditLog.timestamp.desc()).limit(5000).all())
+
+    kelompok = {}
+    for log in rows:
+        alamat = (log.request_url or '').split('?')[0]
+        # Angka di alamat (id dokumen) dibuang supaya 50 kesalahan pada 50
+        # dokumen tidak tampil sebagai 50 masalah berbeda.
+        pola = '/'.join('<id>' if bagian.isdigit() else bagian for bagian in alamat.split('/'))
+        kunci = (pola, log.error_message or '-')
+        k = kelompok.setdefault(kunci, {
+            'alamat': pola, 'pesan': log.error_message or '-', 'jumlah': 0,
+            'terakhir': log.timestamp,
+            'modul': HALAMAN.get(log.resource_type, log.resource_type), 'pengguna': set()})
+        k['jumlah'] += 1
+        k['terakhir'] = max(k['terakhir'], log.timestamp)
+        if log.user_id:
+            k['pengguna'].add(log.user_id)
+
+    nama = {u.id: (u.full_name or u.username) for u in User.query.all()}
+    hasil = [{'alamat': k['alamat'], 'pesan': k['pesan'], 'modul': k['modul'],
+              'jumlah': k['jumlah'], 'terakhir': k['terakhir'].isoformat(),
+              'pengguna': sorted(nama.get(i, f'#{i}') for i in k['pengguna'])[:5]}
+             for k in kelompok.values()]
+    hasil.sort(key=lambda x: (-x['jumlah'], x['terakhir']))
+    return jsonify({'hari': hari, 'kesalahan': hasil[:100], 'total': len(rows)})
+
+
+@beranda_pemilik_bp.route('/pemakaian', methods=['GET'])
+@jwt_required()
+def pemakaian():
+    """Modul mana yang benar-benar dipakai, dan akun mana yang tidak pernah masuk.
+
+    Menjawab pertanyaan yang selama ini dijawab dengan tebakan: fitur mana yang
+    dibangun tapi tidak pernah disentuh, dan akun mana yang dibuat lalu
+    dilupakan.
+    """
+    _, tolak = _pemilik_atau_tolak()
+    if tolak:
+        return tolak
+    from models.settings_extended import AuditLog
+
+    hari = min(max(request.args.get('hari', 30, type=int), 1), 365)
+    batas = datetime.utcnow() - timedelta(days=hari)
+
+    rows = (db.session.query(AuditLog.resource_type,
+                             db.func.count(AuditLog.id),
+                             db.func.count(db.distinct(AuditLog.user_id)),
+                             db.func.max(AuditLog.timestamp))
+            .filter(AuditLog.timestamp >= batas)
+            .group_by(AuditLog.resource_type).all())
+    modul = sorted(({'modul': HALAMAN.get(r[0], (r[0] or '').replace('-', ' ').title()),
+                     'kode': r[0], 'gerakan': int(r[1] or 0), 'orang': int(r[2] or 0),
+                     'terakhir': r[3].isoformat() if r[3] else None} for r in rows),
+                   key=lambda x: -x['gerakan'])
+
+    tidur = []
+    for u in User.query.filter(User.is_active.is_(True)).order_by(User.username).all():
+        if adalah_pemilik(u):
+            continue
+        if u.last_login is None:
+            tidur.append({'username': u.username, 'nama': u.full_name or u.username,
+                          'terakhir_masuk': None, 'keterangan': 'belum pernah masuk'})
+        elif u.last_login < batas:
+            tidur.append({'username': u.username, 'nama': u.full_name or u.username,
+                          'terakhir_masuk': u.last_login.isoformat(),
+                          'keterangan': f'tidak masuk sejak {u.last_login:%d/%m/%Y}'})
+    return jsonify({'hari': hari, 'modul': modul, 'akun_tidur': tidur})
+
+
+@beranda_pemilik_bp.route('/pengumuman', methods=['POST'])
+@jwt_required()
+def pengumuman():
+    """Kirim satu pesan ke semua orang yang memakai sistem.
+
+    Untuk hal yang tidak bisa menunggu grup WhatsApp: sistem akan direstart,
+    data sedang diperbaiki, jangan input dulu.
+    """
+    pemilik, tolak = _pemilik_atau_tolak()
+    if tolak:
+        return tolak
+    from utils.send_notification import send_notification_bulk
+
+    data = request.get_json() or {}
+    judul = (data.get('judul') or '').strip()
+    pesan = (data.get('pesan') or '').strip()
+    if not judul or not pesan:
+        return jsonify({'error': 'Judul dan pesan wajib diisi'}), 400
+
+    penerima = [u.id for u in User.query.filter(User.is_active.is_(True)).all()
+                if not adalah_pemilik(u)]
+    if not penerima:
+        return jsonify({'error': 'Tidak ada pengguna aktif'}), 400
+
+    send_notification_bulk(penerima, judul, pesan, category='system',
+                           notification_type=data.get('jenis') or 'info')
+    _catat(pemilik.id, 'pengumuman', 'notifikasi', 0, f'{judul} ({len(penerima)} penerima)')
+    return jsonify({'terkirim': len(penerima)})
