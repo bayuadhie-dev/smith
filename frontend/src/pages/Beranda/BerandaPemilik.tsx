@@ -1,0 +1,269 @@
+import { useCallback, useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
+import toast from 'react-hot-toast'
+import { ArrowPathIcon } from '@heroicons/react/24/outline'
+import axiosInstance from '../../utils/axiosConfig'
+import LoadingSpinner from '../../components/Common/LoadingSpinner'
+
+/** Beranda Pemilik - dikunci ke satu akun di sisi server (utils/pemilik.py).
+ *
+ *  Isinya bukan hal baru: semuanya sudah ada di halaman masing-masing. Yang
+ *  baru adalah kumpulannya - yang mandek baru ketahuan kalau kebetulan
+ *  halamannya dibuka, dan itu yang bikin PO menggantung berhari-hari tanpa ada
+ *  yang tahu.
+ */
+
+const API = '/api/beranda-pemilik'
+const SELANG_DETIK = 20
+
+interface Mandek { judul: string; tautan: string; jumlah: number; contoh: { nomor: string; keterangan: string; sejak: string | null }[] }
+interface Lubang { judul: string; jumlah: number; dari: number; tautan: string; kenapa: string; contoh?: string[] }
+interface Ringkasan {
+  waktu_server: string
+  nama: string
+  mandek: Mandek[]
+  lubang_data: Lubang[]
+  tanpa_konfigurasi_persetujuan: string[]
+  uang: { kas_bank: number; piutang: number; utang: number }
+}
+interface Aktif { username: string; nama: string; sedang: string; terakhir: string; dari_ip: string | null; terekam: boolean }
+
+const rupiah = (n: number) => `Rp ${Number(n || 0).toLocaleString('id-ID', { maximumFractionDigits: 0 })}`
+const tanggal = (s: string | null) =>
+  s ? new Date(s).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' }) : '-'
+
+/** "3 menit lalu" lebih cepat dibaca daripada jam-menit saat yang dicari adalah
+ *  siapa yang sedang online sekarang. */
+const berapaLalu = (s: string, sekarang: number) => {
+  const detik = Math.max(0, Math.round((sekarang - new Date(s).getTime()) / 1000))
+  if (detik < 60) return 'barusan'
+  const menit = Math.round(detik / 60)
+  if (menit < 60) return `${menit} menit lalu`
+  const jam = Math.round(menit / 60)
+  return jam < 24 ? `${jam} jam lalu` : `${Math.round(jam / 24)} hari lalu`
+}
+
+const JENIS_DOKUMEN: Record<string, string> = {
+  purchase_order: 'Pesanan Pembelian', sales_order: 'Pesanan Penjualan',
+  stock_transfer: 'Pemindahan Stok', stock_opname: 'Stok Opname',
+  inventory_adjustment: 'Penyesuaian Stok',
+}
+
+export default function BerandaPemilik() {
+  const [data, setData] = useState<Ringkasan | null>(null)
+  const [aktif, setAktif] = useState<Aktif[]>([])
+  const [menit, setMenit] = useState(15)
+  const [jam, setJam] = useState(() => new Date())
+  const [memuat, setMemuat] = useState(true)
+  const [ditolak, setDitolak] = useState(false)
+
+  const muatRingkasan = useCallback(() => {
+    axiosInstance.get(`${API}/ringkasan`)
+      .then((r) => setData(r.data))
+      .catch((e) => {
+        if (e?.response?.status === 403) setDitolak(true)
+        else toast.error('Gagal memuat beranda')
+      })
+      .finally(() => setMemuat(false))
+  }, [])
+
+  const muatAktif = useCallback((jendela: number) => {
+    axiosInstance.get(`${API}/pengguna-aktif`, { params: { menit: jendela } })
+      .then((r) => {
+        setAktif(r.data.pengguna || [])
+        // Jam diambil dari server, bukan dari jam komputer ini - supaya "3
+        // menit lalu" tidak meleset kalau jam laptopnya sendiri yang salah.
+        setJam(new Date(r.data.waktu_server))
+      })
+      .catch(() => {})
+  }, [])
+
+  useEffect(() => { muatRingkasan() }, [muatRingkasan])
+  useEffect(() => {
+    muatAktif(menit)
+    const t = setInterval(() => muatAktif(menit), SELANG_DETIK * 1000)
+    return () => clearInterval(t)
+  }, [muatAktif, menit])
+  // Detiknya jalan sendiri di antara dua panggilan, supaya jamnya hidup.
+  useEffect(() => {
+    const t = setInterval(() => setJam((j) => new Date(j.getTime() + 1000)), 1000)
+    return () => clearInterval(t)
+  }, [])
+
+  if (ditolak) {
+    return (
+      <div className="p-6">
+        <div className="fn-card p-8 text-center">
+          <h1 className="text-xl font-semibold text-gray-900 dark:text-white">Halaman ini bukan untuk akun ini</h1>
+          <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">Beranda Pemilik hanya terbuka untuk satu akun.</p>
+        </div>
+      </div>
+    )
+  }
+  if (memuat) return <LoadingSpinner />
+
+  const totalMandek = (data?.mandek || []).reduce((a, b) => a + b.jumlah, 0)
+
+  return (
+    <div className="space-y-6 p-4 sm:p-6">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <div className="fn-label mb-1.5">BERANDA PEMILIK</div>
+          <h1 className="text-xl font-semibold tracking-tight leading-tight text-gray-900 dark:text-white sm:text-[28px]">
+            Selamat datang, {data?.nama}
+          </h1>
+          <p className="mt-1 text-sm text-gray-600 dark:text-gray-300">
+            {totalMandek > 0
+              ? `${totalMandek} hal menunggu disentuh hari ini.`
+              : 'Tidak ada yang mandek. Semua dokumen jalan.'}
+          </p>
+        </div>
+        <div className="text-right">
+          <div className="font-mono text-2xl font-semibold tabular-nums text-gray-900 dark:text-white">
+            {jam.toLocaleTimeString('id-ID', { hour12: false })}
+          </div>
+          <div className="text-xs text-gray-500 dark:text-gray-400">
+            {jam.toLocaleDateString('id-ID', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' })}
+          </div>
+          <button type="button" onClick={muatRingkasan} className="btn-secondary mt-2">
+            <ArrowPathIcon className="mr-1.5 h-4 w-4" aria-hidden="true" /> Perbarui
+          </button>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <Kartu label="Kas & bank" nilai={rupiah(data?.uang.kas_bank || 0)} />
+        <Kartu label="Piutang belum tertagih" nilai={rupiah(data?.uang.piutang || 0)} />
+        <Kartu label="Utang belum dibayar" nilai={rupiah(data?.uang.utang || 0)} />
+      </div>
+
+      {(data?.tanpa_konfigurasi_persetujuan?.length ?? 0) > 0 && (
+        <div className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-900/20 dark:text-amber-100">
+          <p className="font-medium">Ada dokumen yang tidak bisa disetujui siapa pun kecuali akun ini.</p>
+          <p className="mt-1">
+            Jenis dokumen berikut belum punya konfigurasi persetujuan (siapa yang meninjau, siapa yang menyetujui):{' '}
+            <span className="font-medium">
+              {data!.tanpa_konfigurasi_persetujuan.map((t) => JENIS_DOKUMEN[t] || t).join(', ')}
+            </span>.
+          </p>
+        </div>
+      )}
+
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <section className="fn-card p-4 sm:p-5">
+          <h2 className="mb-3 text-sm font-semibold text-gray-900 dark:text-white">Yang sedang mandek</h2>
+          {(data?.mandek.length ?? 0) === 0 ? (
+            <p className="py-6 text-center text-sm text-gray-500 dark:text-gray-400">Tidak ada.</p>
+          ) : (
+            <ul className="space-y-3">
+              {data!.mandek.map((m) => (
+                <li key={m.judul} className="rounded-lg border border-gray-200 p-3 dark:border-gray-700">
+                  <div className="flex items-center justify-between gap-3">
+                    <Link to={m.tautan} className="text-sm font-medium text-primary-700 hover:underline dark:text-primary-300">
+                      {m.judul}
+                    </Link>
+                    <span className="rounded-full bg-gray-100 px-2 py-0.5 text-xs font-medium text-gray-700 dark:bg-gray-700 dark:text-gray-200">
+                      {m.jumlah}
+                    </span>
+                  </div>
+                  <ul className="mt-2 space-y-1 text-xs text-gray-500 dark:text-gray-400">
+                    {m.contoh.map((c) => (
+                      <li key={c.nomor} className="flex flex-wrap justify-between gap-2">
+                        <span className="font-medium text-gray-700 dark:text-gray-200">{c.nomor}</span>
+                        <span className="truncate">{c.keterangan}</span>
+                        <span>{tanggal(c.sejak)}</span>
+                      </li>
+                    ))}
+                    {m.jumlah > m.contoh.length && <li>dan {m.jumlah - m.contoh.length} lagi</li>}
+                  </ul>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        <section className="fn-card p-4 sm:p-5">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold text-gray-900 dark:text-white">
+              Sedang memakai sistem <span className="text-gray-400">({aktif.length})</span>
+            </h2>
+            <select value={menit} onChange={(e) => setMenit(Number(e.target.value))} aria-label="Jendela waktu"
+                    className="rounded-md border border-gray-300 bg-white px-2 py-1 text-xs dark:border-gray-600 dark:bg-gray-800 dark:text-white">
+              <option value={5}>5 menit terakhir</option>
+              <option value={15}>15 menit terakhir</option>
+              <option value={60}>1 jam terakhir</option>
+              <option value={480}>8 jam terakhir</option>
+            </select>
+          </div>
+          {aktif.length === 0 ? (
+            <p className="py-6 text-center text-sm text-gray-500 dark:text-gray-400">Tidak ada yang aktif.</p>
+          ) : (
+            <ul className="divide-y divide-gray-100 dark:divide-gray-800">
+              {aktif.map((p) => (
+                <li key={p.username} className="flex items-center justify-between gap-3 py-2">
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium text-gray-900 dark:text-white">{p.nama}</p>
+                    <p className="truncate text-xs text-gray-500 dark:text-gray-400">
+                      {p.sedang}
+                      {p.dari_ip && <span className="text-gray-400"> · {p.dari_ip}</span>}
+                    </p>
+                  </div>
+                  <span className="shrink-0 text-xs text-gray-500 dark:text-gray-400">
+                    {berapaLalu(p.terakhir, jam.getTime())}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className="mt-3 text-[11px] text-gray-400">
+            Diperbarui tiap {SELANG_DETIK} detik. Gerakan akun super admin memang tidak direkam,
+            jadi mereka hanya terlihat dari waktu masuk terakhirnya.
+          </p>
+        </section>
+      </div>
+
+      <section className="fn-card p-4 sm:p-5">
+        <h2 className="mb-3 text-sm font-semibold text-gray-900 dark:text-white">Lubang data</h2>
+        {(data?.lubang_data.length ?? 0) === 0 ? (
+          <p className="py-6 text-center text-sm text-gray-500 dark:text-gray-400">Tidak ada yang kosong.</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="min-w-full text-sm">
+              <thead className="bg-gray-50 text-xs uppercase text-gray-500 dark:bg-gray-900 dark:text-gray-400">
+                <tr>
+                  <th className="px-3 py-2 text-left">Yang kosong</th>
+                  <th className="px-3 py-2 text-right">Jumlah</th>
+                  <th className="px-3 py-2 text-left">Kenapa perlu diisi</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
+                {data!.lubang_data.map((l) => (
+                  <tr key={l.judul}>
+                    <td className="px-3 py-2">
+                      <Link to={l.tautan} className="font-medium text-primary-700 hover:underline dark:text-primary-300">{l.judul}</Link>
+                      {l.contoh && l.contoh.length > 0 && (
+                        <span className="block text-[11px] text-gray-400">{l.contoh.join(', ')}</span>
+                      )}
+                    </td>
+                    <td className="px-3 py-2 text-right tabular-nums">
+                      <span className="font-medium">{l.jumlah}</span>
+                      <span className="text-gray-400"> dari {l.dari}</span>
+                    </td>
+                    <td className="px-3 py-2 text-gray-500 dark:text-gray-400">{l.kenapa}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+    </div>
+  )
+}
+
+const Kartu = ({ label, nilai }: { label: string; nilai: string }) => (
+  <div className="fn-card p-4">
+    <p className="fn-label">{label}</p>
+    <p className="mt-1 text-lg font-semibold tabular-nums text-gray-900 dark:text-white">{nilai}</p>
+  </div>
+)

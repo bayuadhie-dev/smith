@@ -465,6 +465,7 @@ def create_app(config_class=Config):
     from routes.master_data_import import master_data_import_bp
     from routes.master_export import master_export_bp
     from routes.purchasing_export import purchasing_export_bp
+    from routes.beranda_pemilik import beranda_pemilik_bp
 
     from routes.spk import spk_bp
 
@@ -532,6 +533,7 @@ def create_app(config_class=Config):
     app.register_blueprint(master_data_import_bp, url_prefix='/api/master-data')
     app.register_blueprint(master_export_bp, url_prefix='/api/master-data')
     app.register_blueprint(purchasing_export_bp, url_prefix='/api/purchasing/export')
+    app.register_blueprint(beranda_pemilik_bp, url_prefix='/api/beranda-pemilik')
     app.register_blueprint(spk_bp, url_prefix='/api/spk')
     app.register_blueprint(qc_batch_status_bp, url_prefix='/api/qc-batch-status')
 

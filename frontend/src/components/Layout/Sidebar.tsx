@@ -185,6 +185,9 @@ function SidebarContent({ collapsed = false, onToggleCollapse }: { collapsed?: b
       groupName: 'MAIN',
       items: [
         { name: 'Dashboard', href: '/app', icon: HomeIcon, permission: 'dashboard' },
+        // Hanya untuk akun pemilik. Gerbang sebenarnya ada di server
+        // (utils/pemilik.py); ini supaya menunya tidak menggoda akun lain.
+        { name: 'Beranda Pemilik', href: '/app/beranda-pemilik', icon: HomeIcon, pemilikOnly: true },
         { name: 'Monitoring Produksi', href: '/app/executive/production-monitoring', icon: ChartBarIcon, permission: 'dashboard' },
         { name: 'Patroli Mesin', description: 'Patrol mesin berkala setiap 2 jam', href: '/app/production/live-monitoring', icon: SignalIcon, permission: 'dashboard' },
         { name: 'Checklist Awal Shift', href: '/app/production/pre-shift-checklist', icon: ClipboardDocumentCheckIcon, permission: 'production' },
@@ -639,6 +642,7 @@ function SidebarContent({ collapsed = false, onToggleCollapse }: { collapsed?: b
 
   const menuGroups = allMenuGroups
   const itemAllowed = (item: any) => {
+    if (item.pemilikOnly && user?.username !== 'admin') return false
     if (item.superAdminOnly && !isSuperAdmin) return false
     if (item.adminOnly && !isAdmin && !isSuperAdmin) return false
     if (item.permission && !canView(item.permission)) return false

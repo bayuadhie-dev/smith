@@ -28,6 +28,7 @@ const ApprovalEmail = lazy(() => muat(() => import('./pages/Public/ApprovalEmail
 const OAuthCallback = lazy(() => muat(() => import('./pages/Auth/OAuthCallback')))
 const CompleteProfile = lazy(() => muat(() => import('./pages/Auth/CompleteProfile')))
 const DashboardModules = lazy(() => muat(() => import('./pages/Dashboard/DashboardModules')))
+const BerandaPemilik = lazy(() => muat(() => import('./pages/Beranda/BerandaPemilik')))
 const GlobalSearchPage = lazy(() => muat(() => import('./pages/Search/GlobalSearchPage')))
 const ProductList = lazy(() => muat(() => import('./pages/Products/ProductList')))
 const NonwovenCalculator = lazy(() => muat(() => import('./pages/Products/NonwovenCalculator')))
@@ -473,6 +474,9 @@ function AppChildRoutes() {
     <Suspense fallback={<PageLoader />}>
     <Routes>
                 <Route index element={<DashboardModules />} />
+                {/* Gerbangnya di server (utils/pemilik.py); rute ini terbuka,
+                    yang bukan pemilik dapat halaman penolakan. */}
+                <Route path="beranda-pemilik" element={<BerandaPemilik />} />
 
                 {/* Old Dashboard */}
 
