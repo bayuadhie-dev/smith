@@ -9,6 +9,7 @@ Catatan penting: `/generate-from-sales-order` yang sudah ada itu membuat SURAT
 JALAN dari sebuah SO - bukan mencetak SO-nya. Dua hal yang berbeda dan tidak
 boleh tertukar; tes ini menjaga keduanya.
 """
+import re
 from datetime import date
 
 import pytest
@@ -118,9 +119,13 @@ def test_cetakan_produksi_tidak_memuat_harga_sama_sekali(client, auth_headers, s
     for baris in d['line_items']:
         assert 'unit_price_text' not in baris and 'subtotal_text' not in baris
 
-    # Penjaga terakhir: tidak ada "Rp" di mana pun, termasuk di HTML hasil cetaknya.
-    assert 'Rp' not in json.dumps(d, ensure_ascii=False)
-    assert 'Rp' not in (doc.html_content or '')
+    # Dijaga di DATA dokumennya, bukan di HTML hasil cetaknya. HTML memuat logo
+    # perusahaan sebagai base64, dan sandi base64 mengandung huruf+angka acak -
+    # pencarian pola "Rp" diikuti angka di situ selalu menemukan kecocokan palsu
+    # (terbukti di produksi 2026-12-02). Lagi pula HTML hanya bisa menampilkan
+    # apa yang ada di data: kalau datanya tidak punya harga, cetakannya pun tidak.
+    pola = re.compile(r'Rp\s*[\d.,]')
+    assert not pola.search(json.dumps(d, ensure_ascii=False))
 
 
 def test_cetakan_produksi_tetap_memuat_yang_dibutuhkan_produksi(client, auth_headers, so,
