@@ -256,7 +256,7 @@ const TransactionsPage: React.FC = () => {
   const [drawerTxnId, setDrawerTxnId] = useState<number | null>(null);
   const [drawerData, setDrawerData] = useState<any>(null);
   const [drawerLoading, setDrawerLoading] = useState(false);
-  const [drawerTab, setDrawerTab] = useState<'fisik' | 'jurnal' | 'flow'>('fisik');
+  const [drawerTab, setDrawerTab] = useState<'fisik' | 'jejak' | 'jurnal' | 'flow'>('fisik');
 
   const buildParams = () => {
     const params: any = {};
@@ -1018,6 +1018,10 @@ const TransactionsPage: React.FC = () => {
               {[
                 { key: 'fisik', label: 'Fisik Material', icon: CubeIcon },
                 { key: 'jurnal', label: 'Jurnal Akuntansi', icon: BanknotesIcon },
+                // Document Flow menjawab "dokumen apa yang menyebabkan mutasi ini".
+                // Jejak Barang menjawab kebalikannya - sesudah ini barangnya ke mana -
+                // yang justru ditanyakan gudang dan Finance (2026-12-02).
+                { key: 'jejak', label: 'Jejak Barang', icon: ArrowsRightLeftIcon },
                 { key: 'flow', label: 'Document Flow', icon: DocumentTextIcon },
               ].map((tab) => (
                 <button
@@ -1061,6 +1065,60 @@ const TransactionsPage: React.FC = () => {
                       <DrawerRow label="Tanggal" value={drawerData.transaction_date ? new Date(drawerData.transaction_date).toLocaleString('id-ID') : '-'} />
                       <DrawerRow label="Dibuat Oleh" value={drawerData.created_by} />
                       {drawerData.notes && <DrawerRow label="Catatan" value={drawerData.notes} />}
+                    </div>
+                  )}
+
+                  {drawerTab === 'jejak' && (
+                    <div className="space-y-3">
+                      {!drawerData.jejak ? (
+                        <p className="text-sm text-gray-400">Jejak barang tidak tersedia untuk baris ini.</p>
+                      ) : (
+                        <>
+                          <DrawerRow label="Batch" value={drawerData.jejak.batch} />
+                          <DrawerRow label="Mendarat di" value={drawerData.jejak.gudang} />
+                          <DrawerRow label="Jumlah mutasi ini" value={`${Number(drawerData.jejak.jumlah_masuk).toLocaleString('id-ID')} ${drawerData.uom || ''}`} />
+                          {drawerData.jejak.terpakai !== undefined && (
+                            <DrawerRow label="Keluar lagi sesudah ini" value={`${Number(drawerData.jejak.terpakai).toLocaleString('id-ID')} ${drawerData.uom || ''}`} />
+                          )}
+                          {drawerData.jejak.sisa !== null && drawerData.jejak.sisa !== undefined && (
+                            <DrawerRow
+                              label="Sisa batch ini di gudang itu"
+                              value={`${Number(drawerData.jejak.sisa).toLocaleString('id-ID')} ${drawerData.uom || ''}`}
+                              catatan={Number(drawerData.jejak.sisa) > 0 ? 'Belum habis - masih bisa dipakai atau dipindah lagi.' : undefined}
+                            />
+                          )}
+                          {drawerData.jejak.catatan && (
+                            <p className="rounded bg-gray-50 p-2 text-xs text-gray-500 dark:bg-gray-900 dark:text-gray-400">{drawerData.jejak.catatan}</p>
+                          )}
+                          {drawerData.jejak.sesudahnya?.length > 0 && (
+                            <div className="pt-2">
+                              <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-gray-400">
+                                Dipakai / dipindah sesudah ini ({drawerData.jejak.sesudahnya.length})
+                              </div>
+                              <ul className="divide-y divide-gray-100 dark:divide-gray-800">
+                                {drawerData.jejak.sesudahnya.map((j: any) => (
+                                  <li key={j.id} className="flex items-start justify-between gap-3 py-2 text-sm">
+                                    <div className="min-w-0">
+                                      <div className="font-medium text-gray-900 dark:text-white">
+                                        {j.arah === 'keluar' ? '−' : '+'}{Number(j.jumlah).toLocaleString('id-ID')} {j.uom || ''}
+                                        <span className="ml-2 font-normal text-gray-500 dark:text-gray-400">
+                                          {REFERENCE_TYPE_LABELS[j.jenis_dokumen] || j.jenis_dokumen || j.jenis}
+                                        </span>
+                                      </div>
+                                      <div className="truncate text-xs text-gray-400">
+                                        {j.dokumen || j.nomor}{j.catatan ? ` · ${j.catatan}` : ''}
+                                      </div>
+                                    </div>
+                                    <span className="shrink-0 text-xs text-gray-400">
+                                      {j.tanggal ? new Date(j.tanggal).toLocaleDateString('id-ID', { day: '2-digit', month: 'short' }) : '-'}
+                                    </span>
+                                  </li>
+                                ))}
+                              </ul>
+                            </div>
+                          )}
+                        </>
+                      )}
                     </div>
                   )}
 

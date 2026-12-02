@@ -1100,10 +1100,89 @@ def get_transaction_detail(txn_id):
         except Exception:
             pass
         data['document_flow'] = document_flow
+        data['jejak'] = _jejak_barang(txn)
 
         return jsonify({'transaction': data}), 200
     except Exception as e:
         return jsonify({'error': str(e)}), 500
+
+
+def _jejak_barang(txn, batas=50):
+    """Sesudah mutasi ini, barangnya ke mana.
+
+    Pertanyaan gudang dan Finance 2026-12-02: "pindah dari gudang bahan baku ke
+    spunlace itu tidak mungkin habis - harus bisa dilacak dipakai untuk apa".
+    Tab Document Flow yang lama hanya menjawab arah sebaliknya (dokumen apa
+    yang MENYEBABKAN mutasi ini), bukan apa yang terjadi SESUDAHNYA.
+
+    Ditelusuri per (barang, nomor batch, gudang tempat barangnya mendarat):
+    baris mutasi berikutnya di gudang itu, lalu sisa yang masih ada. Kalau
+    nomor batchnya kosong, penelusuran per batch tidak bisa dipertanggungjawabkan
+    - lebih baik mengaku tidak bisa daripada menampilkan mutasi batch lain.
+    """
+    from models.warehouse import Inventory, WarehouseLocation, WarehouseZone
+
+    gudang_id = txn.to_location_id if txn.direction == 'in' else (txn.to_location_id or txn.from_location_id)
+    if txn.direction == 'out' and not txn.to_location_id:
+        # Keluar untuk dipakai/dikirim: barangnya tidak mendarat di gudang lain,
+        # jadi yang bisa dilacak cuma dokumen tujuannya (sudah di document_flow).
+        gudang_id = None
+
+    hasil = {'batch': txn.batch_number, 'gudang': None, 'gudang_id': gudang_id,
+             'jumlah_masuk': float(txn.quantity or 0), 'sesudahnya': [], 'sisa': None,
+             'catatan': None}
+
+    if not gudang_id:
+        hasil['catatan'] = ('Mutasi ini mengeluarkan barang dari gudang, bukan memindahkannya '
+                            'ke gudang lain. Tujuannya ada di Dokumen Sumber.')
+        return hasil
+    if not txn.batch_number:
+        hasil['catatan'] = ('Baris ini tidak punya nomor batch, jadi pemakaiannya tidak bisa '
+                            'ditelusuri terpisah dari batch lain di gudang yang sama.')
+        return hasil
+
+    lok = db.session.get(WarehouseLocation, gudang_id)
+    zona = getattr(lok, 'zone', None) if lok else None
+    hasil['gudang'] = (getattr(zona, 'name', None) or (lok.location_code if lok else None))
+
+    berikutnya = (InventoryTransaction.query
+                  .filter(InventoryTransaction.id != txn.id,
+                          InventoryTransaction.batch_number == txn.batch_number,
+                          InventoryTransaction.product_id == txn.product_id,
+                          InventoryTransaction.material_id == txn.material_id,
+                          db.or_(InventoryTransaction.from_location_id == gudang_id,
+                                 InventoryTransaction.to_location_id == gudang_id),
+                          db.or_(InventoryTransaction.transaction_date > txn.transaction_date,
+                                 db.and_(InventoryTransaction.transaction_date == txn.transaction_date,
+                                         InventoryTransaction.id > txn.id)))
+                  .order_by(InventoryTransaction.transaction_date, InventoryTransaction.id)
+                  .limit(batas).all())
+
+    terpakai = 0.0
+    for t in berikutnya:
+        keluar = t.from_location_id == gudang_id
+        if keluar:
+            terpakai += float(t.quantity or 0)
+        hasil['sesudahnya'].append({
+            'id': t.id, 'nomor': t.transaction_number,
+            'tanggal': t.transaction_date.isoformat() if t.transaction_date else None,
+            'jenis': t.transaction_type, 'arah': 'keluar' if keluar else 'masuk',
+            'jumlah': float(t.quantity or 0), 'uom': t.uom,
+            'dokumen': t.reference_number, 'jenis_dokumen': t.reference_type,
+            'catatan': t.notes,
+        })
+
+    sisa = (db.session.query(db.func.coalesce(db.func.sum(Inventory.quantity_on_hand), 0))
+            .filter(Inventory.batch_number == txn.batch_number,
+                    Inventory.location_id == gudang_id,
+                    Inventory.product_id == txn.product_id,
+                    Inventory.material_id == txn.material_id,
+                    Inventory.is_active.is_(True)).scalar())
+    hasil['sisa'] = round(float(sisa or 0), 3)
+    hasil['terpakai'] = round(terpakai, 3)
+    if not berikutnya:
+        hasil['catatan'] = 'Belum ada mutasi lanjutan - barangnya masih utuh di gudang ini.'
+    return hasil
 
 
 @wms_advanced_bp.route('/transactions', methods=['POST'])
