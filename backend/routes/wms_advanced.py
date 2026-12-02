@@ -2090,9 +2090,11 @@ def get_transactions_summary():
         query = db.session.query(
             InventoryTransaction.transaction_type,
             InventoryTransaction.direction,
+            InventoryTransaction.uom,
             func.sum(InventoryTransaction.quantity).label('total_qty'),
             func.sum(InventoryTransaction.total_cost).label('total_amount'),
             func.count(InventoryTransaction.id).label('count'),
+            func.count(InventoryTransaction.total_cost).label('count_bernilai'),
         )
 
         if txn_type:
@@ -2117,7 +2119,8 @@ def get_transactions_summary():
             query = query.filter(InventoryTransaction.transaction_date <= _end_of_day_filter_bound(end_date))
 
         rows = query.group_by(
-            InventoryTransaction.transaction_type, InventoryTransaction.direction
+            InventoryTransaction.transaction_type, InventoryTransaction.direction,
+            InventoryTransaction.uom,
         ).all()
 
         total_in = sum(float(r.total_qty or 0) for r in rows if r.direction == 'in')
@@ -2125,10 +2128,31 @@ def get_transactions_summary():
         total_amount_in = sum(float(r.total_amount or 0) for r in rows if r.direction == 'in')
         total_amount_out = sum(float(r.total_amount or 0) for r in rows if r.direction == 'out')
 
+        # Jumlah per SATUAN, bukan satu angka gabungan: kilogram, pcs, dan liter
+        # tidak bisa dijumlahkan jadi satu bilangan yang berarti (2026-12-02).
+        per_satuan = {}
+        for r in rows:
+            u = r.uom or '-'
+            s_ = per_satuan.setdefault(u, {'uom': u, 'masuk': 0.0, 'keluar': 0.0})
+            s_['masuk' if r.direction == 'in' else 'keluar'] += float(r.total_qty or 0)
+        qty_per_satuan = sorted(
+            ({**v, 'net': round(v['masuk'] - v['keluar'], 3)} for v in per_satuan.values()),
+            key=lambda v: -(abs(v['masuk']) + abs(v['keluar'])))
+
+        # Nilai hanya terisi pada mutasi yang membawa harga dari dokumennya
+        # (keputusan Finance 2026-12-02: pemindahan dan pemakaian memang tidak
+        # punya nilai transaksi, dibiarkan kosong). Jumlah barisnya ikut
+        # dikirim supaya di layar jelas totalnya mewakili berapa baris.
+        baris_total = sum(r.count for r in rows)
+        baris_bernilai = sum(r.count_bernilai for r in rows)
+
         return jsonify({
             'total_in': total_in,
             'total_out': total_out,
             'net': total_in - total_out,
+            'qty_per_satuan': qty_per_satuan,
+            'baris_total': baris_total,
+            'baris_bernilai': baris_bernilai,
             'total_amount_in': total_amount_in,
             'total_amount_out': total_amount_out,
             'net_amount': total_amount_in - total_amount_out,
@@ -2140,6 +2164,7 @@ def get_transactions_summary():
                 {
                     'transaction_type': r.transaction_type,
                     'direction': r.direction,
+                    'uom': r.uom,
                     'quantity': float(r.total_qty or 0),
                     'amount': float(r.total_amount or 0),
                     'count': r.count,

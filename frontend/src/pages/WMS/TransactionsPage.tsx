@@ -247,6 +247,9 @@ const TransactionsPage: React.FC = () => {
     total_in: number; total_out: number; net: number;
     total_amount_in: number; total_amount_out: number; net_amount: number;
     grand_total_qty: number; grand_total_amount: number;
+    // Jumlah dipisah per satuan; rupiah hanya dari baris yang membawa nilai.
+    qty_per_satuan?: { uom: string; masuk: number; keluar: number; net: number }[];
+    baris_total?: number; baris_bernilai?: number;
   } | null>(null);
 
   // ---- Slide-over drawer ----
@@ -627,6 +630,23 @@ const TransactionsPage: React.FC = () => {
   }, [visibleRows]);
   const nomorPasangan = (kunci: string) => petaPasangan.get(kunci) ?? '';
 
+  /** Jumlah per satuan untuk kartu ringkasan. Kilogram, pcs, dan liter tidak
+   *  bisa dijadikan satu angka - ditampilkan berjejer, yang terbesar di depan. */
+  const perSatuan = (bagian: 'masuk' | 'keluar' | 'net') => {
+    const daftar = summary?.qty_per_satuan || [];
+    if (!daftar.length) return '0';
+    return (
+      <span className="flex flex-col gap-0.5 leading-tight">
+        {daftar.slice(0, 3).map((d) => (
+          <span key={d.uom} className="whitespace-nowrap">
+            {bagian === 'net' && d.net >= 0 ? '+' : ''}{d[bagian].toLocaleString('id-ID')}
+            <span className="ml-1 text-sm font-normal text-gray-400">{d.uom}</span>
+          </span>
+        ))}
+      </span>
+    );
+  };
+
   const pageSubtotalNilai = () =>
     visibleRows.reduce((sum, t) => sum + (Number(t.total_cost) || 0), 0);
 
@@ -657,14 +677,14 @@ const TransactionsPage: React.FC = () => {
       </div>
 
       {/* Kartu Ringkasan Finansial & Fisik */}
-      {summary && (
+      {summary && (<>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-4 dark:bg-gray-800 dark:border-gray-700">
             <div className="flex items-center gap-2 text-green-600 dark:text-green-400">
               <ArrowDownIcon className="h-5 w-5" />
               <span className="text-sm font-medium">Total Masuk</span>
             </div>
-            <div className="text-2xl font-bold text-gray-900 mt-1 dark:text-white">{summary.total_in.toLocaleString('id-ID')}</div>
+            <div className="mt-1 text-2xl font-bold text-gray-900 dark:text-white">{perSatuan('masuk')}</div>
             <div className="text-sm text-green-700 mt-0.5 dark:text-green-300">{formatRupiah(summary.total_amount_in)}</div>
           </div>
           <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-4 dark:bg-gray-800 dark:border-gray-700">
@@ -672,7 +692,7 @@ const TransactionsPage: React.FC = () => {
               <ArrowUpIcon className="h-5 w-5" />
               <span className="text-sm font-medium">Total Keluar</span>
             </div>
-            <div className="text-2xl font-bold text-gray-900 mt-1 dark:text-white">{summary.total_out.toLocaleString('id-ID')}</div>
+            <div className="mt-1 text-2xl font-bold text-gray-900 dark:text-white">{perSatuan('keluar')}</div>
             <div className="text-sm text-red-700 mt-0.5 dark:text-red-300">{formatRupiah(summary.total_amount_out)}</div>
           </div>
           <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-4 dark:bg-gray-800 dark:border-gray-700">
@@ -680,13 +700,23 @@ const TransactionsPage: React.FC = () => {
               <FunnelIcon className="h-5 w-5" />
               <span className="text-sm font-medium">Mutasi Bersih (Net)</span>
             </div>
-            <div className="text-2xl font-bold text-gray-900 mt-1 dark:text-white">{summary.net >= 0 ? '+' : ''}{summary.net.toLocaleString('id-ID')}</div>
+            <div className="mt-1 text-2xl font-bold text-gray-900 dark:text-white">{perSatuan('net')}</div>
             <div className={`text-sm mt-0.5 ${summary.net_amount >= 0 ? 'text-blue-700 dark:text-blue-300' : 'text-red-700 dark:text-red-300'} dark:text-blue-300 dark:text-red-300`}>
               {summary.net_amount >= 0 ? '+' : ''}{formatRupiah(summary.net_amount)}
             </div>
           </div>
         </div>
-      )}
+        {/* Nilai sengaja kosong pada mutasi yang tidak membawa harga dari
+            dokumennya - keputusan Finance 2026-12-02. Tanpa kalimat ini, kolom
+            Nilai yang banyak kosong terbaca seperti data hilang. */}
+        {summary.baris_bernilai !== undefined && summary.baris_bernilai < summary.baris_total && (
+          <p className="text-xs text-gray-500 dark:text-gray-400">
+            Angka rupiah di atas berasal dari {summary.baris_bernilai.toLocaleString('id-ID')} dari{' '}
+            {summary.baris_total.toLocaleString('id-ID')} baris. Pemindahan antar gudang dan pemakaian
+            produksi memang tidak membawa nilai transaksi, jadi kolom Nilai-nya kosong.
+          </p>
+        )}
+      </>)}
 
       {/* Panel Kriteria Seleksi (Selection Screen) */}
       <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-4 space-y-3 dark:bg-gray-800 dark:border-gray-700">
