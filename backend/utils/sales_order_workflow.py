@@ -350,7 +350,7 @@ def trigger_production_from_so_core(sales_order, user_id):
         if period_end < period_start:
             period_end = period_start
 
-        # WO tanpa machine_id difilter keluar total dari run_generate_replan() (Batch Planning) -
+        # WO tanpa machine_id tidak bisa dihitung batch-nya di Rencana Batch -
         # tanpa ini, WO hasil SO diam-diam tidak pernah masuk penjadwalan mesin sama sekali
         # (ditemukan saat audit "2 pintu produksi paralel" - lihat memory project_spk_workorder_batch_planning).
         # Isi dari resep default produk, sama pola dengan create_work_order() di routes/production.py.

@@ -1,13 +1,13 @@
-"""Perencanaan Batch harus menyebut SPK yang tidak ikut dijadwalkan.
+"""Daftar "SPK menunggu batch" harus menyebut sebab kalau sebuah SPK belum bisa.
 
 Kejadian 2026-12-02: resep Octenic sudah dibuat benar, SPK dari SO sudah ada,
-tapi Generate/Re-plan menghasilkan NOL batch tanpa pesan apa pun. Sebabnya satu
-centang: resepnya tidak ditandai bawaan, sehingga SPK lahir tanpa mesin, dan
-SPK tanpa mesin disaring keluar sebelum penjadwalan - dulu tanpa meninggalkan
-jejak sama sekali.
-"""
-from datetime import date
+tapi hasilnya NOL batch tanpa pesan apa pun. Sebabnya satu centang: resepnya
+tidak ditandai bawaan, sehingga SPK lahir tanpa mesin, dan SPK tanpa mesin
+tidak bisa dihitung batch-nya sama sekali - dulu tanpa meninggalkan jejak.
 
+Sejak perencana otomatis dicabut (PPIC yang memutuskan batch), tempat sebab itu
+muncul adalah daftar SPK menunggu di layar Rencana Batch.
+"""
 import pytest
 
 from models import db
@@ -34,65 +34,75 @@ def pabrik(db_session, test_product):
     return m, resep
 
 
-def _spk(db_session, test_product, mesin=None):
+def _spk(db_session, product_id, mesin=None, qty=300):
     from models.production import WorkOrder
 
     w = WorkOrder(wo_number=f'WO-TM-{db_session.query(WorkOrder).count() + 1}',
-                  product_id=test_product.id, quantity=300, uom='PCS', status='planned',
+                  product_id=product_id, quantity=qty, uom='PCS', status='planned',
                   machine_id=mesin)
     db_session.add(w)
     db_session.commit()
     return w
 
 
-def test_spk_tanpa_mesin_disebut_beserta_sebabnya(db_session, test_product, pabrik, test_user):
-    """Resep ada tapi tidak ada yang bawaan - itu sebab yang paling sering."""
-    from utils.batch_scheduling_algorithm import run_generate_replan
+def _baris(wo_number):
+    from utils.batch_scheduling_algorithm import daftar_spk_menunggu
 
-    w = _spk(db_session, test_product)
-
-    hasil = run_generate_replan(test_user.id)
-    db.session.commit()
-
-    assert hasil['created_count'] == 0
-    daftar = hasil['spk_tanpa_mesin']
-    assert len(daftar) == 1
-    assert daftar[0]['wo_number'] == w.wo_number
-    assert 'bawaan' in daftar[0]['reason']
+    return next(x for x in daftar_spk_menunggu() if x['wo_number'] == wo_number)
 
 
-def test_produk_tanpa_resep_sama_sekali_sebabnya_beda(db_session, test_user):
+def test_resep_ada_tapi_tidak_ada_yang_bawaan_disebut_sebabnya(db_session, test_product, pabrik):
+    """Sebab yang paling sering - dan yang paling sulit ditebak sendiri."""
+    w = _spk(db_session, test_product.id)
+
+    baris = _baris(w.wo_number)
+
+    assert baris['siap'] is False
+    assert 'bawaan' in baris['sebab']
+    assert baris['qty_sisa'] == 300.0
+
+
+def test_produk_tanpa_resep_sama_sekali_sebabnya_beda(db_session):
     from models.product import Product
-    from utils.batch_scheduling_algorithm import run_generate_replan
-    from models.production import WorkOrder
 
     p = Product(code='FG-TANPA-RESEP', name='Tanpa Resep', material_type='finished_goods',
                 primary_uom='PCS', is_active=True)
     db_session.add(p)
     db_session.commit()
-    db_session.add(WorkOrder(wo_number='WO-TM-NORESEP', product_id=p.id, quantity=10,
-                             uom='PCS', status='planned'))
+    w = _spk(db_session, p.id, qty=10)
+
+    assert 'belum punya resep' in _baris(w.wo_number)['sebab']
+
+
+def test_mesin_tanpa_nomor_mesin_juga_disebut(db_session, test_product, pabrik):
+    """Nomor mesin dipakai menyusun nomor batch, jadi mesin tanpa nomor
+    menghalangi - sebabnya harus kelihatan, bukan jadi batch yang gagal lahir."""
+    mesin, resep = pabrik
+    resep.is_default = True
+    mesin.machine_number = None
+    w = _spk(db_session, test_product.id, mesin=mesin.id)
     db_session.commit()
 
-    hasil = run_generate_replan(test_user.id)
-    db.session.commit()
-
-    satu = next(x for x in hasil['spk_tanpa_mesin'] if x['wo_number'] == 'WO-TM-NORESEP')
-    assert 'belum punya resep' in satu['reason']
+    baris = _baris(w.wo_number)
+    assert baris['siap'] is False
+    assert 'nomor mesin' in baris['sebab']
 
 
-def test_begitu_resepnya_ditandai_bawaan_dan_mesin_terisi_batchnya_jadi(db_session, test_product,
-                                                                        pabrik, test_user):
+def test_begitu_resepnya_bawaan_dan_mesin_terisi_spknya_siap(db_session, test_product, pabrik,
+                                                             test_user):
     """Sisi sebaliknya - memastikan penjelasannya memang benar."""
-    from utils.batch_scheduling_algorithm import run_generate_replan
+    from utils.batch_scheduling_algorithm import buat_batch_manual, hitung_usulan
 
     mesin, resep = pabrik
     resep.is_default = True
-    w = _spk(db_session, test_product, mesin=mesin.id)
+    w = _spk(db_session, test_product.id, mesin=mesin.id)
     db_session.commit()
 
-    hasil = run_generate_replan(test_user.id)
-    db.session.commit()
+    baris = _baris(w.wo_number)
+    assert baris['siap'] is True and baris['sebab'] is None
 
-    assert hasil['created_count'] == 3        # 300 / batch 100
-    assert all(x['wo_number'] != w.wo_number for x in hasil['spk_tanpa_mesin'])
+    usulan = hitung_usulan(w)['usulan']
+    assert len(usulan) == 3                 # 300 / batch 100
+    dibuat, _ = buat_batch_manual(w, usulan, test_user.id)
+    db.session.commit()
+    assert len(dibuat) == 3

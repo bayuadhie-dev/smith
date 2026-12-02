@@ -1199,9 +1199,9 @@ def create_work_order():
         # Rencana #2 (2026-08-25, keputusan manajemen): kalau machine_id tidak diisi
         # manual, otomatis ambil dari mesin recipe default produk itu (ProductionRecipe.
         # is_default) - supaya WO ini langsung "kebaca" sama Batch Planning
-        # (run_generate_replan() mensyaratkan machine_id terisi & mencocokkan recipe
-        # produk+mesin, utamakan is_default). PPIC tetap bisa ganti machine_id manual
-        # di WO ini kapan saja sebelum Generate/Re-plan dijalankan.
+        # (pembuatan batch mensyaratkan machine_id terisi & resep produk+mesin,
+        # utamakan is_default). PPIC tetap bisa ganti machine_id manual di WO ini
+        # kapan saja sebelum batch-nya dibuat.
         machine_id = data.get('machine_id')
         if not machine_id:
             from models.batch_scheduling import ProductionRecipe

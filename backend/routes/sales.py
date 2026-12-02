@@ -869,8 +869,8 @@ def production_capacity_preview(id):
     satu sama lain - lihat memory project_spk_workorder_batch_planning untuk konteks audit.
     Beban dihitung dari WorkOrder aktif (bukan cancelled/completed) di mesin yang sama
     dengan required_date jatuh di minggu yang sama dengan required_date SO ini - tidak
-    peduli WO itu asalnya dari Forecast atau SO lain, karena run_generate_replan() (Batch
-    Planning) juga memperlakukan semuanya sebagai satu kolam per-mesin yang sama.
+    peduli WO itu asalnya dari Forecast atau SO lain, karena Rencana Batch juga
+    memperlakukan semuanya sebagai satu kolam per-mesin yang sama.
     """
     from models.production import Machine, WorkOrder
     from models.batch_scheduling import ProductionRecipe

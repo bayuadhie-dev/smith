@@ -1,9 +1,9 @@
 """SPK batch untuk produksi yang tidak berangkat dari Sales Order.
 
 Ditanya 2026-12-01: "pembuatan spk batch tanpa SO bisa?". Rantainya SPK/WO ->
-Generate-Replan -> batch -> approve -> SPK batch, dan tidak satu pun langkah itu
+batch (diputuskan PPIC) -> approve -> SPK batch, dan tidak satu pun langkah itu
 membaca sales_order_id. Yang benar-benar menentukan bukan SO, melainkan mesin
-dan resep produk+mesin: tanpa keduanya WO-nya dilewati perencana.
+dan resep produk+mesin: tanpa keduanya SPK-nya tidak bisa dihitung batch-nya.
 
 Tes ini menjaga keduanya sekaligus - yang boleh (tanpa SO) dan yang memang jadi
 penghalang (tanpa resep) - supaya penambahan syarat baru di kemudian hari tidak
@@ -57,18 +57,20 @@ def test_spk_boleh_dibuat_tanpa_menunjuk_so(client, auth_headers, test_product, 
     assert wo.machine_id == pabrik[0].id
 
 
-def test_perencana_batch_tidak_peduli_ada_so_atau_tidak(client, auth_headers, test_product, pabrik,
-                                                        test_user):
+def test_perhitungan_batch_tidak_peduli_ada_so_atau_tidak(client, auth_headers, test_product,
+                                                          pabrik, test_user):
     from models.batch_scheduling import ProductionBatch
-    from utils.batch_scheduling_algorithm import run_generate_replan
+    from utils.batch_scheduling_algorithm import buat_batch_manual, hitung_usulan
 
     wo = _buat_spk(client, auth_headers, test_product, quantity=120)
 
-    hasil = run_generate_replan(test_user.id)
+    h = hitung_usulan(wo)
+    assert h['siap'] is True, h.get('sebab')
+    assert h['jumlah_batch'] == 2            # 120 kg / batch 60 kg
+    buat_batch_manual(wo, h['usulan'], test_user.id)
     db.session.commit()
 
     batch = ProductionBatch.query.filter_by(work_order_id=wo.id).order_by(ProductionBatch.id).all()
-    assert len(batch) == 2, hasil            # 120 kg / batch 60 kg
     assert [float(b.planned_qty) for b in batch] == [60, 60]
     assert all(b.status == 'draft' and b.machine_id == pabrik[0].id for b in batch)
     assert all(b.scheduled_date is not None for b in batch), 'batch tidak dapat jadwal'
@@ -78,10 +80,10 @@ def test_approve_menerbitkan_spk_batch_meski_tanpa_so(client, auth_headers, test
                                                       test_user):
     from models.batch_scheduling import ProductionBatch
     from models.document_management import Document
-    from utils.batch_scheduling_algorithm import run_generate_replan
+    from utils.batch_scheduling_algorithm import buat_batch_manual, hitung_usulan
 
     wo = _buat_spk(client, auth_headers, test_product, quantity=60)
-    run_generate_replan(test_user.id)
+    buat_batch_manual(wo, hitung_usulan(wo)['usulan'], test_user.id)
     db.session.commit()
     batch = ProductionBatch.query.filter_by(work_order_id=wo.id).first()
 
@@ -100,38 +102,37 @@ def test_approve_menerbitkan_spk_batch_meski_tanpa_so(client, auth_headers, test
     assert ProductionBatch.query.get(batch.id).status == 'approved'
 
 
-def test_tanpa_resep_produk_mesin_batchnya_dilewati_dan_disebutkan(client, auth_headers,
-                                                                   test_product, pabrik, test_user):
-    """Penghalang yang sebenarnya - bukan SO. Kalau resepnya dimatikan, WO-nya
-    dilewati dan alasannya harus ikut dilaporkan, bukan hilang diam-diam."""
+def test_tanpa_resep_produk_mesin_batchnya_dihalangi_dan_disebutkan(client, auth_headers,
+                                                                    test_product, pabrik, test_user):
+    """Penghalang yang sebenarnya - bukan SO. Kalau resepnya dimatikan, SPK-nya
+    tidak bisa dihitung dan alasannya harus ikut disebut, bukan hilang diam-diam."""
+    import pytest
+
     from models.batch_scheduling import ProductionBatch
-    from utils.batch_scheduling_algorithm import run_generate_replan
+    from utils.batch_scheduling_algorithm import buat_batch_manual, hitung_usulan
 
     wo = _buat_spk(client, auth_headers, test_product, quantity=60)
     pabrik[1].is_active = False
     db.session.commit()
 
-    hasil = run_generate_replan(test_user.id)
-    db.session.commit()
-
+    h = hitung_usulan(wo)
+    assert h['siap'] is False
+    assert 'resep' in h['sebab'].lower()
+    with pytest.raises(ValueError):
+        buat_batch_manual(wo, [{'planned_qty': 60, 'scheduled_date': date.today().isoformat(),
+                                'shift_number': 1}], test_user.id)
     assert ProductionBatch.query.filter_by(work_order_id=wo.id).count() == 0
-    dilewati = [x['wo_number'] for x in hasil.get('skipped_no_recipe', [])]
-    assert wo.wo_number in dilewati
 
 
 def test_mesin_tanpa_nomor_mesin_juga_menghalangi(client, auth_headers, test_product, pabrik, test_user):
     """Penghalang kedua: nomor mesin dipakai menyusun nomor batch, jadi mesin
-    tanpa nomor membuat batchnya tidak bisa ditempatkan - alasannya disebutkan."""
-    from models.batch_scheduling import ProductionBatch
-    from utils.batch_scheduling_algorithm import run_generate_replan
+    tanpa nomor membuat batchnya tidak bisa dibuat - alasannya disebutkan."""
+    from utils.batch_scheduling_algorithm import hitung_usulan
 
     wo = _buat_spk(client, auth_headers, test_product, quantity=60)
     pabrik[0].machine_number = None
     db.session.commit()
 
-    hasil = run_generate_replan(test_user.id)
-    db.session.commit()
-
-    assert ProductionBatch.query.filter_by(work_order_id=wo.id).count() == 0
-    alasan = ' '.join(x['reason'] for x in hasil.get('unplaceable', []))
-    assert 'machine_number' in alasan or 'nomor' in alasan.lower()
+    h = hitung_usulan(wo)
+    assert h['siap'] is False
+    assert 'nomor mesin' in h['sebab'].lower()

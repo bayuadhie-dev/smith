@@ -12,7 +12,12 @@ class ProductionRecipe(db.Model):
     machine_id = db.Column(db.Integer, db.ForeignKey('machines.id'), nullable=False)
     batch_size = db.Column(db.Numeric(15, 2), nullable=False)
     rate_per_hour = db.Column(db.Numeric(15, 2), nullable=False)
-    is_default = db.Column(db.Boolean, default=False, nullable=False)  # 1 per product, UI hint only - not used by the allocation algorithm (machine already chosen manually via ProductionPlan.machine_id)
+    # 1 per product. NOT merely a UI hint: creating a WorkOrder without an
+    # explicit machine_id fills it from the default recipe's machine, and a WO
+    # with no machine cannot be batched at all. A product whose recipes have no
+    # default therefore reaches Rencana Batch unschedulable - that silent gate
+    # cost a day on 2026-12-02, so periksa_kesiapan() now names it on screen.
+    is_default = db.Column(db.Boolean, default=False, nullable=False)
     is_active = db.Column(db.Boolean, default=True, nullable=False)
     created_by = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
     created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
@@ -25,7 +30,7 @@ class ProductionRecipe(db.Model):
     # No unique constraint on (product_id, machine_id) - a product can have multiple
     # recipes on the same machine (e.g. different batch_size/rate variants), and a
     # product isn't tied to one machine. When several active recipes match the same
-    # product+machine, run_generate_replan() picks is_default first, else the newest.
+    # product+machine, resep_terpilih() picks is_default first, else the newest.
 
     def __repr__(self):
         return f'<ProductionRecipe product={self.product_id} machine={self.machine_id}>'
@@ -91,7 +96,15 @@ class MachineCalendarOverride(db.Model):
 
 
 class ProductionBatch(db.Model):
-    """Core entity: a WorkOrder split into schedulable batches (§3.2, §5, §6, §7.1)."""
+    """Core entity: a WorkOrder split into batches.
+
+    Created one row at a time from what PPIC decides on the Rencana Batch
+    worksheet (buat_batch_manual). Until 2026-12-02 a single Generate/Re-plan
+    button wiped every draft and rebuilt them for the whole factory; that was
+    withdrawn because the point where one batch ends and the next begins is
+    PPIC's call, not the system's. 'draft' now means "PPIC decided it, not yet
+    approved" - it is no longer disposable.
+    """
     __tablename__ = 'production_batches'
 
     id = db.Column(db.Integer, primary_key=True)

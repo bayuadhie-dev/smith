@@ -10,6 +10,7 @@ import AlertTriangle from 'lucide-react/dist/esm/icons/alert-triangle'
 import Eye from 'lucide-react/dist/esm/icons/eye'
 import Download from 'lucide-react/dist/esm/icons/download'
 import Filter from 'lucide-react/dist/esm/icons/filter'
+import Plus from 'lucide-react/dist/esm/icons/plus'
 import { Skeleton } from '../../components/ui/Skeleton'
 
 interface Batch {
@@ -116,17 +117,337 @@ const DocumentPreviewModal: React.FC<{ documentId: number; onClose: () => void }
   );
 };
 
+interface SpkMenunggu {
+  work_order_id: number;
+  wo_number: string;
+  product_code: string | null;
+  product_name: string | null;
+  uom: string | null;
+  required_date: string | null;
+  machine_code: string | null;
+  machine_name: string | null;
+  batch_size: number | null;
+  rate_per_hour: number | null;
+  qty_total: number;
+  qty_sudah_dibatch: number;
+  qty_sisa: number;
+  siap: boolean;
+  sebab: string | null;
+}
+
+interface BarisUsulan {
+  urut: number;
+  planned_qty: number;
+  scheduled_date: string;
+  shift_number: number;
+  jam: number;
+  batch_number: string;
+  lewat_tenggat: boolean;
+}
+
+interface Usulan {
+  siap: boolean;
+  sebab: string | null;
+  wo_number?: string;
+  product_code?: string | null;
+  product_name?: string | null;
+  required_date?: string | null;
+  machine_code?: string | null;
+  machine_name?: string | null;
+  uom?: string;
+  batch_size?: number;
+  rate_per_hour?: number;
+  jam_per_batch?: number;
+  jam_per_shift?: number;
+  qty_per_shift?: number;
+  batch_per_shift?: number;
+  batch_utuh_per_shift?: number;
+  qty_total?: number;
+  qty_sudah_dibatch?: number;
+  qty_sisa?: number;
+  jumlah_batch?: number;
+  belum_tertampung?: number;
+  usulan: BarisUsulan[];
+  shift: { tanggal: string; shift: number; kapasitas_jam: number; jam_terpakai_batch_lain: number; batch_baru: number; qty_baru: number; jam_sisa: number }[];
+  catatan: string[];
+}
+
+type BarisKerja = { kunci: number; planned_qty: number; scheduled_date: string; shift_number: number };
+
+const angka = (v: number | null | undefined, desimal = 0) =>
+  v == null ? '-' : v.toLocaleString('id-ID', { minimumFractionDigits: desimal, maximumFractionDigits: desimal });
+
+/** Papan hitung batch: sistem menghitung, PPIC yang memutuskan barisnya.
+ *  Sampai 2026-12-02 pembagian batch diputuskan sistem lewat satu tombol
+ *  Generate/Re-plan. Yang dipakai PPIC untuk memutuskan adalah dua
+ *  perbandingan: qty SPK terhadap ukuran batch resep, dan lama satu batch
+ *  terhadap jam satu shift mesin. Keduanya ditampilkan di atas, barisnya
+ *  bisa diubah, dan tidak ada batch yang lahir sebelum tombol Buat ditekan. */
+const PapanBatch: React.FC<{ workOrderId: number; onClose: () => void; onSelesai: () => void }> = ({ workOrderId, onClose, onSelesai }) => {
+  const [data, setData] = useState<Usulan | null>(null);
+  const [memuat, setMemuat] = useState(true);
+  const [baris, setBaris] = useState<BarisKerja[]>([]);
+  const [galat, setGalat] = useState<string | null>(null);
+  const [peringatan, setPeringatan] = useState<string[]>([]);
+  const [menyimpan, setMenyimpan] = useState(false);
+
+  useEffect(() => {
+    let batal = false;
+    setMemuat(true);
+    axiosInstance.get(`/api/batch-scheduling/work-orders/${workOrderId}/usulan-batch`)
+      .then((r) => {
+        if (batal) return;
+        const d: Usulan = r.data;
+        setData(d);
+        setBaris((d.usulan || []).map((u, i) => ({
+          kunci: i + 1, planned_qty: u.planned_qty, scheduled_date: u.scheduled_date, shift_number: u.shift_number,
+        })));
+      })
+      .catch((e) => !batal && setGalat(e?.response?.data?.error || 'Gagal menghitung usulan batch.'))
+      .finally(() => !batal && setMemuat(false));
+    return () => { batal = true; };
+  }, [workOrderId]);
+
+  const rate = data?.rate_per_hour || 0;
+  const jamBaris = (qty: number) => (rate > 0 ? qty / rate : 0);
+  const totalBaris = baris.reduce((a, b) => a + (Number(b.planned_qty) || 0), 0);
+  const sisa = data?.qty_sisa ?? 0;
+  const belumTerbagi = sisa - totalBaris;
+
+  const ubah = (kunci: number, patch: Partial<BarisKerja>) =>
+    setBaris((prev) => prev.map((b) => (b.kunci === kunci ? { ...b, ...patch } : b)));
+
+  const buang = (kunci: number) => setBaris((prev) => prev.filter((b) => b.kunci !== kunci));
+
+  const tambah = () => setBaris((prev) => {
+    const akhir = prev[prev.length - 1];
+    const sisaBelum = Math.max(sisa - prev.reduce((a, b) => a + (Number(b.planned_qty) || 0), 0), 0);
+    const qty = Math.min(sisaBelum || (data?.batch_size || 0), data?.batch_size || 0);
+    return [...prev, {
+      kunci: Math.max(0, ...prev.map((b) => b.kunci)) + 1,
+      planned_qty: qty,
+      scheduled_date: akhir?.scheduled_date || new Date().toISOString().slice(0, 10),
+      shift_number: akhir?.shift_number || 1,
+    }];
+  });
+
+  /** Pecah satu baris jadi dua - ini titik "pindah ke batch baru" yang
+   *  sekarang jadi keputusan PPIC. Separuhnya ditaruh di shift berikutnya. */
+  const pecah = (kunci: number) => setBaris((prev) => {
+    const i = prev.findIndex((b) => b.kunci === kunci);
+    if (i < 0) return prev;
+    const b = prev[i];
+    const separuh = Math.floor((Number(b.planned_qty) || 0) / 2);
+    if (separuh <= 0) return prev;
+    const baru = {
+      kunci: Math.max(0, ...prev.map((x) => x.kunci)) + 1,
+      planned_qty: (Number(b.planned_qty) || 0) - separuh,
+      scheduled_date: b.scheduled_date,
+      shift_number: b.shift_number + 1,
+    };
+    const salin = [...prev];
+    salin[i] = { ...b, planned_qty: separuh };
+    salin.splice(i + 1, 0, baru);
+    return salin;
+  });
+
+  const simpan = async () => {
+    setMenyimpan(true);
+    setGalat(null);
+    setPeringatan([]);
+    try {
+      const r = await axiosInstance.post(`/api/batch-scheduling/work-orders/${workOrderId}/batches`, {
+        batches: baris.map((b) => ({
+          planned_qty: Number(b.planned_qty),
+          scheduled_date: b.scheduled_date,
+          shift_number: Number(b.shift_number),
+        })),
+      });
+      setPeringatan(r.data.peringatan || []);
+      onSelesai();
+      if (!(r.data.peringatan || []).length) onClose();
+    } catch (e: any) {
+      setGalat(e?.response?.data?.error || 'Gagal membuat batch.');
+    } finally {
+      setMenyimpan(false);
+    }
+  };
+
+  const satuan = data?.uom || '';
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/50 flex items-start justify-center p-4 overflow-y-auto" onClick={onClose}>
+      <div className="bg-white dark:bg-gray-900 rounded-lg max-w-4xl w-full my-8" onClick={(e) => e.stopPropagation()}>
+        <div className="flex items-start justify-between p-4 border-b border-gray-200 dark:border-gray-700">
+          <div>
+            <div className="fn-label mb-1">BUAT BATCH</div>
+            <div className="text-lg font-semibold text-gray-900 dark:text-white">
+              {data?.wo_number || `SPK #${workOrderId}`}
+            </div>
+            <div className="text-sm text-gray-500 dark:text-gray-400">
+              {data?.product_code} {data?.product_name}
+              {data?.machine_code ? ` · ${data.machine_code} ${data.machine_name || ''}` : ''}
+            </div>
+          </div>
+          <button onClick={onClose} className="p-2 text-gray-400 hover:text-red-600"><X className="w-4 h-4" /></button>
+        </div>
+
+        {memuat && <div className="p-8 space-y-2" role="status" aria-label="Menghitung"><Skeleton className="h-5 w-full" /><Skeleton className="h-5 w-2/3" /></div>}
+
+        {!memuat && data && !data.siap && (
+          <div className="p-6">
+            <div className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-900/20 dark:text-amber-100">
+              <AlertTriangle className="w-4 h-4 mt-0.5 shrink-0" />
+              <div>SPK ini belum bisa dibuatkan batch. {data.sebab}</div>
+            </div>
+          </div>
+        )}
+
+        {!memuat && data?.siap && (
+          <div className="p-4 space-y-4">
+            {/* Dua perbandingan yang dipakai PPIC memutuskan: qty terhadap
+                ukuran batch, dan lama 1 batch terhadap jam 1 shift. */}
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+              {[
+                { l: 'Ukuran 1 batch', v: `${angka(data.batch_size)} ${satuan}` },
+                { l: 'Lama 1 batch', v: `${angka(data.jam_per_batch, 2)} jam` },
+                { l: 'Kapasitas 1 shift', v: `${angka(data.qty_per_shift)} ${satuan} / ${angka(data.jam_per_shift)} jam` },
+                { l: 'Batch utuh per shift', v: `${data.batch_utuh_per_shift} dari ${angka(data.batch_per_shift, 2)}` },
+              ].map((k) => (
+                <div key={k.l} className="rounded-lg border border-gray-200 bg-gray-50 p-3 dark:border-gray-700 dark:bg-gray-800/50">
+                  <div className="text-[11px] uppercase tracking-wide text-gray-500 dark:text-gray-400">{k.l}</div>
+                  <div className="text-sm font-semibold text-gray-900 dark:text-white mt-0.5">{k.v}</div>
+                </div>
+              ))}
+            </div>
+
+            <div className="rounded-lg border border-gray-200 p-3 text-sm text-gray-600 dark:border-gray-700 dark:text-gray-300">
+              <ul className="space-y-1">
+                {(data.catatan || []).map((c, i) => <li key={i}>· {c}</li>)}
+              </ul>
+            </div>
+
+            <div className="overflow-x-auto border border-gray-200 dark:border-gray-700 rounded-lg">
+              <table className="min-w-full text-sm">
+                <thead className="bg-gray-50 dark:bg-gray-800">
+                  <tr>
+                    <th className="px-3 py-2 text-left font-medium text-gray-500 dark:text-gray-400">#</th>
+                    <th className="px-3 py-2 text-right font-medium text-gray-500 dark:text-gray-400">Qty ({satuan})</th>
+                    <th className="px-3 py-2 text-left font-medium text-gray-500 dark:text-gray-400">Tanggal</th>
+                    <th className="px-3 py-2 text-left font-medium text-gray-500 dark:text-gray-400">Shift</th>
+                    <th className="px-3 py-2 text-right font-medium text-gray-500 dark:text-gray-400">Jam</th>
+                    <th className="px-3 py-2"></th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
+                  {baris.length === 0 && (
+                    <tr><td colSpan={6} className="px-3 py-6 text-center text-gray-400">Belum ada baris batch. Tekan "Tambah batch".</td></tr>
+                  )}
+                  {baris.map((b, i) => {
+                    const lewat = !!(data.required_date && b.scheduled_date > data.required_date);
+                    return (
+                      <tr key={b.kunci} className={lewat ? 'bg-amber-50 dark:bg-amber-900/10' : ''}>
+                        <td className="px-3 py-2 text-gray-400">{i + 1}</td>
+                        <td className="px-3 py-2 text-right">
+                          <input
+                            type="number"
+                            value={b.planned_qty}
+                            onChange={(e) => ubah(b.kunci, { planned_qty: parseFloat(e.target.value) || 0 })}
+                            className="w-24 px-2 py-1 text-right border border-gray-300 dark:border-gray-600 rounded bg-white dark:bg-gray-900"
+                          />
+                          {(data.batch_size || 0) > 0 && b.planned_qty > (data.batch_size || 0) && (
+                            <div className="text-[11px] text-red-600 dark:text-red-400 mt-0.5">di atas ukuran batch</div>
+                          )}
+                        </td>
+                        <td className="px-3 py-2">
+                          <input
+                            type="date"
+                            value={b.scheduled_date}
+                            onChange={(e) => ubah(b.kunci, { scheduled_date: e.target.value })}
+                            className="px-2 py-1 border border-gray-300 dark:border-gray-600 rounded bg-white dark:bg-gray-900"
+                          />
+                          {lewat && <div className="text-[11px] text-amber-700 dark:text-amber-300 mt-0.5">lewat tanggal dibutuhkan</div>}
+                        </td>
+                        <td className="px-3 py-2">
+                          <select
+                            value={b.shift_number}
+                            onChange={(e) => ubah(b.kunci, { shift_number: parseInt(e.target.value, 10) })}
+                            className="px-2 py-1 border border-gray-300 dark:border-gray-600 rounded bg-white dark:bg-gray-900"
+                          >
+                            {[1, 2, 3].map((s) => <option key={s} value={s}>Shift {s}</option>)}
+                          </select>
+                        </td>
+                        <td className="px-3 py-2 text-right text-gray-500 dark:text-gray-400">{angka(jamBaris(Number(b.planned_qty) || 0), 2)}</td>
+                        <td className="px-3 py-2">
+                          <div className="flex items-center gap-2 justify-end">
+                            <button onClick={() => pecah(b.kunci)} title="Pecah jadi 2 batch, separuhnya ke shift berikutnya"
+                                    className="text-xs text-blue-600 hover:underline dark:text-blue-400">Pecah</button>
+                            <button onClick={() => buang(b.kunci)} title="Hapus baris"
+                                    className="text-gray-400 hover:text-red-600"><X className="w-3.5 h-3.5" /></button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+                <tfoot className="bg-gray-50 dark:bg-gray-800">
+                  <tr>
+                    <td className="px-3 py-2 text-gray-500 dark:text-gray-400">Total</td>
+                    <td className="px-3 py-2 text-right font-semibold">{angka(totalBaris)}</td>
+                    <td className="px-3 py-2 text-gray-500 dark:text-gray-400" colSpan={2}>
+                      dari sisa SPK {angka(sisa)} {satuan}
+                      {Math.abs(belumTerbagi) > 0.009 && (
+                        <span className={belumTerbagi > 0 ? 'text-amber-700 dark:text-amber-300' : 'text-red-600 dark:text-red-400'}>
+                          {belumTerbagi > 0 ? ` · ${angka(belumTerbagi)} belum dibagi` : ` · kelebihan ${angka(-belumTerbagi)}`}
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-3 py-2 text-right text-gray-500 dark:text-gray-400">{angka(jamBaris(totalBaris), 2)}</td>
+                    <td className="px-3 py-2"></td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+
+            <button onClick={tambah} className="text-sm text-blue-600 hover:underline dark:text-blue-400">+ Tambah batch</button>
+
+            {galat && <div className="p-3 bg-red-50 dark:bg-red-900/20 text-red-700 dark:text-red-300 text-sm rounded-lg">{galat}</div>}
+            {peringatan.length > 0 && (
+              <div className="p-3 rounded-lg border border-amber-300 bg-amber-50 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-900/20 dark:text-amber-100">
+                <div className="font-medium">Batch dibuat, dengan catatan:</div>
+                <ul className="mt-1 space-y-0.5">{peringatan.map((p, i) => <li key={i}>· {p}</li>)}</ul>
+              </div>
+            )}
+          </div>
+        )}
+
+        <div className="flex items-center justify-end gap-2 p-4 border-t border-gray-200 dark:border-gray-700">
+          <button onClick={onClose} className="px-4 py-2 text-sm text-gray-600 dark:text-gray-300">Tutup</button>
+          <button
+            onClick={simpan}
+            disabled={!data?.siap || baris.length === 0 || menyimpan || belumTerbagi < -0.009}
+            className="inline-flex items-center gap-2 px-4 py-2 bg-indigo-600 text-white text-sm rounded-lg hover:bg-indigo-700 disabled:opacity-50"
+          >
+            <CheckCircle2 className="w-4 h-4" />
+            {menyimpan ? 'Menyimpan...' : `Buat ${baris.length} batch`}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
+
 const BatchPlanning: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const woFilter = searchParams.get('work_order_id');
   const [batches, setBatches] = useState<Batch[]>([]);
   const [loading, setLoading] = useState(true);
-  const [replanning, setReplanning] = useState(false);
+  const [menunggu, setMenunggu] = useState<SpkMenunggu[]>([]);
+  const [papanWoId, setPapanWoId] = useState<number | null>(null);
   // Kalau datang dari panel "Batch/SPK terkait" di WorkOrderDetail (Temuan 2,
   // UX_AUDIT_REPORT.md), tampilkan SEMUA status batch WO ini, bukan cuma draft.
   const [statusFilter, setStatusFilter] = useState(woFilter ? '' : 'draft');
   const [selected, setSelected] = useState<Set<number>>(new Set());
-  const [replanResult, setReplanResult] = useState<any>(null);
   const [editingNumberId, setEditingNumberId] = useState<number | null>(null);
   const [numberDraft, setNumberDraft] = useState('');
   const [previewDocId, setPreviewDocId] = useState<number | null>(null);
@@ -176,22 +497,17 @@ const BatchPlanning: React.FC = () => {
     }
   }, [statusFilter, woFilter]);
 
-  useEffect(() => { load(); }, [load]);
-
-  const handleReplan = async () => {
-    setReplanning(true);
-    setError(null);
-    setReplanResult(null);
+  const loadMenunggu = useCallback(async () => {
     try {
-      const res = await axiosInstance.post('/api/batch-scheduling/generate-replan');
-      setReplanResult(res.data);
-      load();
-    } catch (e: any) {
-      setError(e?.response?.data?.error || 'Gagal menjalankan Generate/Re-plan.');
-    } finally {
-      setReplanning(false);
+      const res = await axiosInstance.get('/api/batch-scheduling/work-orders-menunggu');
+      setMenunggu(res.data.work_orders || []);
+    } catch (e) {
+      console.error(e);
     }
-  };
+  }, []);
+
+  useEffect(() => { load(); }, [load]);
+  useEffect(() => { loadMenunggu(); }, [loadMenunggu]);
 
   const toggleSelect = (id: number) => {
     setSelected((prev) => {
@@ -270,16 +586,14 @@ const BatchPlanning: React.FC = () => {
         <div>
           <div className="fn-label mb-1.5">PRODUKSI · RENCANA BATCH</div>
           <h1 className="text-[28px] font-semibold leading-tight tracking-tight text-gray-900 dark:text-white">Rencana Batch</h1>
-          <p className="text-sm text-gray-500 dark:text-gray-400">Usulan jadwal batch produksi — hasil Generate/Re-plan, review lalu Approve.</p>
+          <p className="text-sm text-gray-500 dark:text-gray-400">PPIC membuat batch per SPK, lalu Approve untuk menerbitkan SPK batch.</p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
           <button
-            onClick={handleReplan}
-            disabled={replanning}
-            className="inline-flex items-center gap-2 px-4 py-2 bg-indigo-600 text-white text-sm rounded-lg hover:bg-indigo-700 disabled:opacity-50"
+            onClick={() => { load(); loadMenunggu(); }}
+            className="inline-flex items-center gap-2 px-4 py-2 border border-gray-300 dark:border-gray-600 text-sm rounded-lg text-gray-700 dark:text-gray-200"
           >
-            <RefreshCw className={`w-4 h-4 ${replanning ? 'animate-spin' : ''}`} />
-            {replanning ? 'Memproses...' : 'Generate / Re-plan'}
+            <RefreshCw className="w-4 h-4" /> Muat ulang
           </button>
           <button
             onClick={handleApprove}
@@ -302,35 +616,65 @@ const BatchPlanning: React.FC = () => {
         <div className="mb-4 p-3 bg-red-50 dark:bg-red-900/20 text-red-700 dark:text-red-300 text-sm rounded-lg">{error}</div>
       )}
 
-      {replanResult && (
-        <div className="mb-4 p-3 bg-indigo-50 dark:bg-indigo-900/20 text-indigo-800 dark:text-indigo-200 text-sm rounded-lg">
-          Selesai: {replanResult.released_draft_count} draft lama dilepas, {replanResult.created_count} batch baru dibuat.
-          {replanResult.unplaceable?.length > 0 && (
-            <div className="mt-1 text-red-600 dark:text-red-400">{replanResult.unplaceable.length} kebutuhan tidak bisa dijadwalkan (kapasitas mesin penuh 365 hari) — cek kalender mesin terkait.</div>
-          )}
-          {replanResult.skipped_no_recipe?.length > 0 && (
-            <div className="mt-1 text-amber-600 dark:text-amber-400">{replanResult.skipped_no_recipe.length} SPK dilewati karena belum ada resep produk+mesin.</div>
-          )}
-          {/* SPK tanpa mesin disaring keluar sebelum penjadwalan dan dulu hilang
-              tanpa jejak - hasilnya nol batch sementara SPK-nya tetap terlihat
-              normal di daftarnya. Sekarang disebut berikut sebabnya. */}
-          {replanResult.spk_tanpa_mesin?.length > 0 && (
-            <div className="mt-2 rounded-md border border-amber-300 bg-amber-50 p-2 text-amber-900 dark:border-amber-700 dark:bg-amber-900/20 dark:text-amber-100">
-              <div className="font-medium">
-                {replanResult.spk_tanpa_mesin.length} SPK tidak ikut dijadwalkan karena belum punya mesin:
-              </div>
-              <ul className="mt-1 space-y-0.5">
-                {replanResult.spk_tanpa_mesin.slice(0, 6).map((x: any) => (
-                  <li key={x.work_order_id}>
-                    <b>{x.wo_number}</b>{x.product_name ? ` · ${x.product_name}` : ''} — {x.reason}
-                  </li>
+      {/* Daftar SPK yang masih menunggu dibuatkan batch. Batch TIDAK lagi lahir
+          sendiri (lihat utils/batch_scheduling_algorithm.py): PPIC membuka
+          papan hitung per SPK lalu memutuskan pembagiannya. SPK yang belum
+          bisa tetap ditampilkan beserta sebabnya - dulu keadaan itu diam
+          sepenuhnya dan menghasilkan layar kosong tanpa penjelasan. */}
+      {!woFilter && menunggu.length > 0 && (
+        <div className="mb-6">
+          <div className="flex items-center justify-between mb-2">
+            <h2 className="text-sm font-semibold text-gray-900 dark:text-white">
+              SPK menunggu dibuatkan batch ({menunggu.length})
+            </h2>
+          </div>
+          <div className="overflow-x-auto border border-gray-200 dark:border-gray-700 rounded-lg">
+            <table className="min-w-full text-sm">
+              <thead className="bg-gray-50 dark:bg-gray-800">
+                <tr>
+                  <th className="px-3 py-2 text-left font-medium text-gray-500 dark:text-gray-400">SPK</th>
+                  <th className="px-3 py-2 text-left font-medium text-gray-500 dark:text-gray-400">Produk</th>
+                  <th className="px-3 py-2 text-left font-medium text-gray-500 dark:text-gray-400">Mesin</th>
+                  <th className="px-3 py-2 text-right font-medium text-gray-500 dark:text-gray-400">Qty SPK</th>
+                  <th className="px-3 py-2 text-right font-medium text-gray-500 dark:text-gray-400">Sudah dibatch</th>
+                  <th className="px-3 py-2 text-right font-medium text-gray-500 dark:text-gray-400">Sisa</th>
+                  <th className="px-3 py-2 text-left font-medium text-gray-500 dark:text-gray-400">Dibutuhkan</th>
+                  <th className="px-3 py-2"></th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
+                {menunggu.map((w) => (
+                  <tr key={w.work_order_id} className={w.siap ? '' : 'bg-amber-50/60 dark:bg-amber-900/10'}>
+                    <td className="px-3 py-2 align-top font-medium">{w.wo_number}</td>
+                    <td className="px-3 py-2 align-top">
+                      <div>{w.product_code}</div>
+                      <div className="text-gray-400 text-xs">{w.product_name}</div>
+                    </td>
+                    <td className="px-3 py-2 align-top">{w.machine_code || <span className="text-gray-400">belum diisi</span>}</td>
+                    <td className="px-3 py-2 align-top text-right">{angka(w.qty_total)} {w.uom}</td>
+                    <td className="px-3 py-2 align-top text-right text-gray-500 dark:text-gray-400">{angka(w.qty_sudah_dibatch)}</td>
+                    <td className="px-3 py-2 align-top text-right font-semibold">{angka(w.qty_sisa)}</td>
+                    <td className="px-3 py-2 align-top text-gray-500 dark:text-gray-400">{w.required_date || '-'}</td>
+                    <td className="px-3 py-2 align-top text-right">
+                      {w.siap ? (
+                        <button
+                          onClick={() => setPapanWoId(w.work_order_id)}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-indigo-600 text-white text-xs rounded-lg hover:bg-indigo-700"
+                        >
+                          <Plus className="w-3.5 h-3.5" /> Buat batch
+                        </button>
+                      ) : (
+                        <div className="flex items-start gap-1.5 text-xs text-amber-800 dark:text-amber-200 text-left max-w-sm">
+                          <AlertTriangle className="w-3.5 h-3.5 mt-0.5 shrink-0" />
+                          <span>{w.sebab}</span>
+                        </div>
+                      )}
+                    </td>
+                  </tr>
                 ))}
-                {replanResult.spk_tanpa_mesin.length > 6 && (
-                  <li>dan {replanResult.spk_tanpa_mesin.length - 6} SPK lainnya.</li>
-                )}
-              </ul>
-            </div>
-          )}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 
@@ -502,6 +846,14 @@ const BatchPlanning: React.FC = () => {
           </tbody>
         </table>
       </div>
+
+      {papanWoId != null && (
+        <PapanBatch
+          workOrderId={papanWoId}
+          onClose={() => setPapanWoId(null)}
+          onSelesai={() => { load(); loadMenunggu(); }}
+        />
+      )}
 
       {previewDocId && <DocumentPreviewModal documentId={previewDocId} onClose={() => setPreviewDocId(null)} />}
     </div>

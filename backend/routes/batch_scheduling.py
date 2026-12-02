@@ -1,7 +1,10 @@
 """
-Batch Scheduling - Master Data Routes (Fase 2)
-Recipe, Global Calendar, Exception Calendar, Machine Calendar Override.
-No allocation algorithm here yet (that's Fase 3) - pure CRUD + calendar resolution.
+Batch Scheduling - resep, kalender, dan pembuatan batch.
+
+Master data (resep, kalender global/pengecualian/override mesin) + batch itu
+sendiri. Perhitungannya ada di utils/batch_scheduling_algorithm.py; penjadwal
+otomatis (generate/re-plan seluruh pabrik) sudah dicabut 2026-12-02 - PPIC yang
+memutuskan pembagian batch, sistem cuma menghitung usulannya.
 """
 import re
 from flask import Blueprint, request, jsonify
@@ -11,6 +14,7 @@ from datetime import datetime, date, timedelta
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from models import db, Machine, Product
+from models.production import WorkOrder
 from models.batch_scheduling import (
     ProductionRecipe, GlobalCalendar, ExceptionCalendar, MachineCalendarOverride, ProductionBatch
 )
@@ -24,9 +28,10 @@ def _natural_sort_key(value):
 def _sorted_machines_by_name(machines):
     return sorted(machines, key=lambda m: _natural_sort_key(m.name))
 
-# Kunci fisik sembarang untuk pg_advisory_xact_lock — cuma perlu unik dalam scope aplikasi ini,
-# supaya 2 klik "Generate/Re-plan" hampir bersamaan tidak jalan berbarengan (§6).
-GENERATE_REPLAN_LOCK_KEY = 951030
+# Kunci sembarang untuk pg_advisory_xact_lock — cuma perlu unik dalam scope
+# aplikasi ini, supaya dua PPIC yang membuat batch hampir bersamaan tidak
+# memakai nomor urut shift yang sama.
+BATCH_LOCK_KEY = 951030
 
 batch_scheduling_bp = Blueprint('batch_scheduling', __name__)
 
@@ -562,26 +567,89 @@ def get_machines_with_number():
 
 
 # ─────────────────────────────────────────────
-# GENERATE / RE-PLAN (Fase 3, §5 + §6)
+# PEMBUATAN BATCH OLEH PPIC
+#
+# Sampai 2026-12-02 ada POST /generate-replan: satu tombol yang menghapus semua
+# batch draft lalu menyusunnya ulang sendiri untuk seluruh mesin. Dicabut atas
+# permintaan produksi - yang menentukan kapan sebuah batch pindah ke batch baru
+# adalah PPIC. Sekarang sistem hanya menghitung (usulan-batch, tidak menulis
+# apa pun) dan PPIC yang membuat barisnya (POST .../batches).
 # ─────────────────────────────────────────────
-@batch_scheduling_bp.route('/generate-replan', methods=['POST'])
+@batch_scheduling_bp.route('/work-orders-menunggu', methods=['GET'])
+@jwt_required()
+@require_permission('work_orders.view')
+def work_orders_menunggu():
+    """SPK aktif yang masih punya qty belum dibuatkan batch, termasuk yang belum
+    bisa beserta sebabnya."""
+    from utils.batch_scheduling_algorithm import daftar_spk_menunggu
+
+    try:
+        return jsonify({'work_orders': daftar_spk_menunggu()}), 200
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+
+@batch_scheduling_bp.route('/work-orders/<int:id>/usulan-batch', methods=['GET'])
+@jwt_required()
+@require_permission('work_orders.view')
+def usulan_batch(id):
+    """Hitung usulan pembagian batch satu SPK. TIDAK menulis apa pun - hasilnya
+    angka untuk dilihat PPIC, boleh diubah sebelum dibuat."""
+    from utils.batch_scheduling_algorithm import hitung_usulan, resep_terpilih
+
+    try:
+        wo = WorkOrder.query.get(id)
+        if not wo:
+            return jsonify({'error': 'SPK tidak ditemukan'}), 404
+        recipe_id = request.args.get('recipe_id', type=int)
+        hasil = hitung_usulan(
+            wo,
+            recipe=resep_terpilih(wo, recipe_id),
+            mulai=_parse_date(request.args.get('mulai')),
+            shift_mulai=request.args.get('shift', type=int) or 1,
+        )
+        return jsonify(hasil), 200
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+
+@batch_scheduling_bp.route('/work-orders/<int:id>/batches', methods=['POST'])
 @jwt_required()
 @require_permission('work_orders.create')
-def generate_replan():
-    """Hitung ulang total semua batch draft dari nol (§5). Batch approved/in_progress/completed
-    tidak disentuh. Dibungkus advisory lock supaya 2 klik hampir bersamaan tidak race (§6)."""
-    from utils.batch_scheduling_algorithm import run_generate_replan
+def buat_batch_spk(id):
+    """Buat batch dari baris yang sudah diputuskan PPIC. Advisory lock dipakai
+    supaya dua PPIC yang menekan tombol hampir bersamaan tidak memakai nomor
+    urut shift yang sama."""
+    from utils.batch_scheduling_algorithm import buat_batch_manual
 
     user_id = int(get_jwt_identity())
+    data = request.get_json() or {}
+    baris = data.get('batches') or []
     try:
-        # Lock dilepas otomatis saat transaksi commit/rollback (xact-scoped).
-        db.session.execute(text('SELECT pg_advisory_xact_lock(:key)'), {'key': GENERATE_REPLAN_LOCK_KEY})
-        result = run_generate_replan(user_id)
+        wo = WorkOrder.query.get(id)
+        if not wo:
+            return jsonify({'error': 'SPK tidak ditemukan'}), 404
+        # Advisory lock hanya ada di PostgreSQL (produksi); sqlite di tes tidak
+        # punya dan tidak perlu - tesnya satu proses.
+        if db.engine.dialect.name == 'postgresql':
+            db.session.execute(text('SELECT pg_advisory_xact_lock(:key)'), {'key': BATCH_LOCK_KEY})
+        dibuat, peringatan = buat_batch_manual(wo, baris, user_id, recipe_id=data.get('recipe_id'))
         db.session.commit()
-        return jsonify(result), 200
+        return jsonify({
+            'message': f'{len(dibuat)} batch dibuat.',
+            'batches': [{'id': b.id, 'batch_number': b.batch_number,
+                         'scheduled_date': b.scheduled_date.isoformat(),
+                         'shift_number': b.shift_number,
+                         'planned_qty': float(b.planned_qty)} for b in dibuat],
+            'peringatan': peringatan,
+        }), 201
+    except ValueError as e:
+        db.session.rollback()
+        return jsonify({'error': str(e)}), 400
     except IntegrityError as e:
         db.session.rollback()
-        return jsonify({'error': 'Gagal menyimpan hasil planning karena ada nomor batch bentrok. Coba klik Generate/Re-plan lagi.', 'detail': str(e.orig)}), 409
+        return jsonify({'error': 'Ada nomor batch yang bentrok. Muat ulang halaman lalu coba lagi.',
+                        'detail': str(e.orig)}), 409
     except Exception as e:
         db.session.rollback()
         return jsonify({'error': str(e)}), 500

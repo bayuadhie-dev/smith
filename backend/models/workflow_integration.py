@@ -241,9 +241,10 @@ class WorkflowAutomation:
                     # design (R2) requires PPIC to assign the machine manually per
                     # WorkOrder (Machine.code isn't guaranteed to be a clean number,
                     # so it can't be inferred automatically). This WO won't appear
-                    # in Batch Planning's Generate/Re-plan until that's done - see
-                    # utils/batch_scheduling_algorithm.py's WorkOrder.machine_id
-                    # filter. Not a bug; matches the documented Batch Scheduling plan.
+                    # in Batch Planning's "SPK menunggu dibuatkan batch" list as
+                    # ready until that's done - see periksa_kesiapan() in
+                    # utils/batch_scheduling_algorithm.py, which states the reason
+                    # on screen. Not a bug; matches the Batch Scheduling plan.
                     status='planned',
                     priority='normal'
                 )
