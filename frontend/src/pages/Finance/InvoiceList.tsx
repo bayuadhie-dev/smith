@@ -1,5 +1,8 @@
-import React from 'react'
+import React, { useState } from 'react'
 import { Link } from 'react-router-dom';
+import toast from 'react-hot-toast';
+import axiosInstance from '../../utils/axiosConfig';
+import { confirmDialog } from '../../components/ui/ConfirmDialog';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { useGetInvoicesQuery } from '../../services/api'
 import { useUrlState } from '../../hooks/useUrlState'
@@ -35,11 +38,47 @@ const COLUMNS: ListColumn<any>[] = [
 
 export default function InvoiceList() {
     const { t } = useLanguage();
+  const [sedangProses, setSedangProses] = useState<number | null>(null);
+
+  /** Batalkan faktur: jurnalnya DIBALIK, fakturnya tetap tercatat sebagai
+   *  dibatalkan. Ini cara yang benar untuk faktur yang jurnalnya sudah masuk
+   *  buku besar - menghapusnya akan meninggalkan Piutang/Hutang menggantung
+   *  di GL tanpa fakturnya. */
+  const batalkanFaktur = async (inv: any, refetch: () => void) => {
+    const alasan = window.prompt(`Alasan pembatalan faktur ${inv.invoice_number}:`);
+    if (alasan === null) return;
+    if (!alasan.trim()) { toast.error('Alasan pembatalan wajib diisi'); return; }
+    setSedangProses(inv.id);
+    try {
+      await axiosInstance.post(`/api/finance/invoices/${inv.id}/void`, { reason: alasan.trim() });
+      toast.success(`Faktur ${inv.invoice_number} dibatalkan, jurnalnya dibalik`);
+      refetch();
+    } catch (e: any) {
+      toast.error(e?.response?.data?.error || 'Gagal membatalkan faktur');
+    } finally { setSedangProses(null); }
+  };
+
+  /** Hapus hanya untuk faktur draf yang jurnalnya belum pernah masuk buku
+   *  besar. Server menolak sisanya dan menyuruh memakai Batalkan. */
+  const hapusFaktur = async (inv: any, refetch: () => void) => {
+    const ok = await confirmDialog(
+      `Hapus faktur ${inv.invoice_number} secara permanen? Faktur draf ini belum masuk buku besar, dan setelah dihapus tidak bisa dikembalikan.`,
+      { title: 'Hapus faktur', confirmText: 'Hapus' });
+    if (!ok) return;
+    setSedangProses(inv.id);
+    try {
+      await axiosInstance.delete(`/api/finance/invoices/${inv.id}`);
+      toast.success(`Faktur ${inv.invoice_number} dihapus`);
+      refetch();
+    } catch (e: any) {
+      toast.error(e?.response?.data?.error || 'Gagal menghapus faktur');
+    } finally { setSedangProses(null); }
+  };
 
 const [scope] = useUrlState<'all' | 'sales' | 'purchase'>('scope', 'all', ['all', 'sales', 'purchase'])
   const [filterType, setType] = useUrlState<'all' | 'sales' | 'purchase'>('type', 'all', ['all', 'sales', 'purchase'])
   const type = scope !== 'all' ? scope : filterType
-  const { data, isLoading } = useGetInvoicesQuery(type === 'all' ? { per_page: 1000 } : { type, per_page: 1000 })
+  const { data, isLoading, refetch } = useGetInvoicesQuery(type === 'all' ? { per_page: 1000 } : { type, per_page: 1000 })
   const title = type === 'sales' ? 'Faktur Penjualan' : type === 'purchase' ? 'Faktur Pembelian' : 'Faktur Penjualan & Pembelian'
   useBreadcrumbTrail([])
   const tools = useListTools<any>(data?.invoices, COLUMNS, { filename: type === 'sales' ? 'Faktur_Penjualan' : type === 'purchase' ? 'Faktur_Pembelian' : 'Faktur', initialSort: { key: 'invoice_date', dir: 'desc' } })
@@ -146,6 +185,31 @@ const [scope] = useUrlState<'all' | 'sales' | 'purchase'>('scope', 'all', ['all'
                           >
                             Ubah
                           </Link>
+                        )}
+                        {/* Dua tindakan yang berbeda dan tidak boleh tertukar:
+                            Batalkan membalik jurnalnya, Hapus hanya untuk draf
+                            yang belum pernah dijurnal. */}
+                        {invoice.status !== 'cancelled' && !(invoice.paid_amount > 0) && (
+                          <button
+                            type="button"
+                            disabled={sedangProses === invoice.id}
+                            onClick={() => batalkanFaktur(invoice, refetch)}
+                            className="whitespace-nowrap text-sm text-amber-700 hover:text-amber-900 disabled:opacity-50 dark:text-amber-400"
+                            title="Batalkan faktur - jurnalnya dibalik, fakturnya tetap tercatat"
+                          >
+                            Batalkan
+                          </button>
+                        )}
+                        {invoice.status === 'draft' && !(invoice.paid_amount > 0) && (
+                          <button
+                            type="button"
+                            disabled={sedangProses === invoice.id}
+                            onClick={() => hapusFaktur(invoice, refetch)}
+                            className="whitespace-nowrap text-sm text-red-600 hover:text-red-800 disabled:opacity-50 dark:text-red-400"
+                            title="Hapus permanen - hanya untuk faktur draf yang belum masuk buku besar"
+                          >
+                            Hapus
+                          </button>
                         )}
                       </div>
                     </td>

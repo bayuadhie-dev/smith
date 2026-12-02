@@ -1038,6 +1038,120 @@ def generate_reimbursement_document(reimb_id, user_id):
     return document
 
 
+def build_so_document_data(so, printed_by=None):
+    """Isi cetakan Pesanan Penjualan. Rupiah saja - SO memang selalu IDR."""
+    from models.sales import SalesOrderCustomerPO
+
+    pelanggan = so.customer
+
+    def rp(v):
+        n = float(v or 0)
+        desimal = 2 if n != int(n) else 0
+        teks = f'{n:,.{desimal}f}'.replace(',', '_').replace('.', ',').replace('_', '.')
+        return f'Rp {teks}'
+
+    def tgl(d):
+        return d.strftime('%d-%m-%Y') if d else ''
+
+    baris = []
+    for it in sorted(so.items, key=lambda x: x.line_number or 0):
+        nama = (it.product.name if it.product else '') or (it.description or '')
+        if (it.notes or '').strip():
+            nama += '\n' + it.notes.strip()
+        baris.append({
+            'no': len(baris) + 1,
+            'code': it.product.code if it.product else '',
+            'item_name': nama,
+            'quantity': float(it.quantity or 0),
+            'uom': it.uom or '',
+            'unit_price_text': rp(it.unit_price),
+            'subtotal_text': rp(it.total_price),
+        })
+
+    # Satu SO bisa melayani beberapa PO pelanggan - semuanya dicetak, karena
+    # nomor itulah yang disebut pelanggan saat menagih (lihat SalesOrderCustomerPO).
+    nomor_po = [p.po_number for p in sorted(so.customer_pos, key=lambda x: x.po_number)]
+    if not nomor_po and so.customer_po_number:
+        nomor_po = [so.customer_po_number]
+
+    kontak = ' | '.join(x for x in [
+        f'Attn: {pelanggan.contact_person}' if pelanggan and pelanggan.contact_person else '',
+        f'Telp: {pelanggan.phone}' if pelanggan and getattr(pelanggan, 'phone', None) else '',
+        pelanggan.email if pelanggan and getattr(pelanggan, 'email', None) else '',
+    ] if x)
+
+    total = float(so.total_amount or 0)
+    return {
+        'document_number': so.order_number,
+        'hdr_no': f'No. {so.order_number}',
+        'hdr_date': f'Tanggal: {tgl(so.order_date)}',
+        'hdr_extra': f"Status: {so.status or ''}",
+        'document_date': tgl(so.order_date),
+        'customer_name': pelanggan.company_name if pelanggan else '',
+        'customer_address': ', '.join(x for x in [getattr(pelanggan, 'billing_address', None),
+                                                  getattr(pelanggan, 'city', None)] if x) if pelanggan else '',
+        'customer_contact': kontak,
+        'customer_tax_id': f'NPWP: {pelanggan.tax_id}' if pelanggan and getattr(pelanggan, 'tax_id', None) else '',
+        'customer_po_number': ', '.join(nomor_po),
+        'required_date': tgl(so.required_date),
+        'payment_terms': so.payment_terms or '',
+        'delivery_address': so.delivery_address or '',
+        'notes': so.notes or '',
+        'subtotal_label': 'Subtotal',
+        'subtotal_text': rp(so.subtotal),
+        'discount_text': rp(so.discount_amount),
+        'tax_label': 'PPN',
+        'tax_text': rp(so.tax_amount),
+        'total_text': rp(total),
+        'tax_note': '',
+        'terbilang': (_terbilang(total).strip().capitalize() + ' rupiah') if total >= 1 else 'Nol rupiah',
+        'line_items': baris,
+        'prepared_by_name': _nama_user(printed_by),
+        'prepared_by_title': (printed_by.position or '') if printed_by else '',
+        'company': get_company_context(),
+    }
+
+
+def generate_sales_order_document(so_id, user_id):
+    """Cetakan Pesanan Penjualan - konfirmasi pesanan untuk pelanggan.
+
+    Sebelum ini SO memang tidak bisa dicetak sama sekali: yang ada cuma Surat
+    Jalan dan Faktur, dua-duanya dokumen sesudah barang/tagihan - tidak ada
+    satu pun yang menyatakan pesanannya diterima (2026-12-02).
+    """
+    from models.sales import SalesOrder
+
+    so = db.session.get(SalesOrder, so_id)
+    if not so:
+        raise ValueError('Sales Order not found')
+
+    template = ensure_default_template(user_id, 'sales_order')
+    doc_number = generate_number('DOC-SO', Document, 'document_number')
+    data = build_so_document_data(so, printed_by=db.session.get(User, user_id) if user_id else None)
+
+    document = Document(
+        document_number=doc_number,
+        document_title=f'Pesanan Penjualan {so.order_number}'
+                       + (f' - {so.customer.company_name}' if so.customer else ''),
+        document_type='sales_order',
+        template_version_id=template.current_version_id,
+        document_data=data,
+        reference_type='sales_order',
+        reference_id=so.id,
+        reference_number=so.order_number,
+        status='generated',
+        created_by=user_id,
+    )
+    document.html_content = render_template_version_to_html(template.current_version, data)
+    db.session.add(document)
+    db.session.flush()
+    db.session.add(DocumentLog(
+        document_id=document.id, activity_type='auto_generated',
+        activity_description=f'Cetakan Pesanan Penjualan {so.order_number}', user_id=user_id))
+    db.session.commit()
+    return document
+
+
 def generate_purchase_order_document(po_id, user_id):
     """Printable Purchase Order."""
     from models.purchasing import PurchaseOrder

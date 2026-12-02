@@ -409,6 +409,18 @@ const SalesOrderDetails: React.FC = () => {
         </p>
         <div className="space-y-4">
           <div>
+            <label className="mb-2 block text-sm font-medium text-gray-500 dark:text-gray-400">Cetak Pesanan Penjualan</label>
+            <p className="mb-2 text-xs text-gray-400">
+              Konfirmasi pesanan untuk pelanggan. Tidak memotong stok dan tidak membuat surat jalan.
+            </p>
+            <DocumentGenerateButton
+              transactionType="sales_order_print"
+              transactionId={order.id}
+              transactionNumber={order.order_number}
+              label="Cetak Pesanan Penjualan"
+            />
+          </div>
+          <div>
             <label className="text-sm font-medium text-gray-500 dark:text-gray-400 block mb-2">Surat Jalan (Delivery Note)</label>
             <DocumentGenerateButton
               transactionType="sales_order"

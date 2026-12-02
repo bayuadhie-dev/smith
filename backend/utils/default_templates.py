@@ -232,6 +232,40 @@ def build_po():
     return o, 'A4', 'portrait', None, None
 
 
+def build_sales_order():
+    """Cetakan Pesanan Penjualan - konfirmasi pesanan untuk pelanggan.
+
+    Mengikuti tata letak Purchase Order (lihat build_po) supaya dokumen keluar
+    dan dokumen masuk terlihat satu keluarga; yang berbeda isinya: pelanggan,
+    nomor PO pelanggan, dan tanggal yang diminta.
+    """
+    o = header(14, 182, 'PESANAN PENJUALAN', lines=3)
+    o += [BOX(14, 33, 90, 32),
+          L('KEPADA PELANGGAN', 16, 34, 86, 3.5, fs=7.5, color=MUTED),
+          F('customer_name', 16, 38.5, 86, 5, fs=11, bold=True),
+          F('customer_address', 16, 44.5, 86, 10, fs=8.5),
+          F('customer_contact', 16, 55, 86, 4, fs=8.5, color=MUTED),
+          F('customer_tax_id', 16, 59.5, 86, 4, fs=8.5, color=MUTED)]
+    o += meta_grid(104, 33, 34, 58, [('No. PO Pelanggan', 'customer_po_number'),
+                                     ('Tgl Dibutuhkan', 'required_date'),
+                                     ('Syarat Pembayaran', 'payment_terms')], 10.67)
+    o += [BOX(14, 66, 34, 9, fill=CELL), BOX(48, 66, 148, 9),
+          L('Kirim Ke', 15.5, 68.5, 32, 4, fs=9),
+          F('delivery_address', 49.5, 66.8, 145, 8, fs=8)]
+    o.append(TABLE('line_items', 14, 77, 182, [
+        C('no', 'No.', 9, 'center'), C('code', 'Kode', 24), C('item_name', 'Deskripsi', 54),
+        C('quantity', 'Qty', 18, 'right', 'num'), C('uom', 'Satuan', 15),
+        C('unit_price_text', 'Harga', 30, 'right'), C('subtotal_text', 'Jumlah', 32, 'right'),
+    ], min_rows=0, row_h=6.5, height=30, fs=9))
+    o += flow(po_totals(116, 112))
+    o += flow(notes_side(14, 112, 98, 26))
+    o += flow(words_box(14, 142, 182, 14))
+    o += flow([F('tax_note', 14, 158, 182, 8, fs=8.5, color=MUTED)])
+    o += flow(signatures(14, 182, 188, ['Hormat kami,', 'Disetujui pelanggan,'],
+                         caption_paths={0: 'prepared_by_name'}))
+    return o, 'A4', 'portrait', None, None
+
+
 def build_purchase_invoice():
     o = header(14, 182, 'FAKTUR PEMBELIAN', lines=3)
     o += [BOX(14, 33, 90, 32),
@@ -459,6 +493,7 @@ def build_kwitansi():
 DEFAULTS = {
     'invoice': ('Invoice Default', 'INVOICE_DEFAULT', build_invoice),
     'purchase_order': ('Purchase Order Default', 'PO_DEFAULT', build_po),
+    'sales_order': ('Pesanan Penjualan Default', 'SO_DEFAULT', build_sales_order),
     'purchase_invoice': ('Faktur Pembelian Default', 'PI_DEFAULT', build_purchase_invoice),
     'three_way_match': ('Pencocokan 3 Arah Default', 'TWM_DEFAULT', build_three_way_match),
     'purchase_requisition': ('Bon Permintaan Pembelian Default', 'PR_DEFAULT', build_purchase_requisition),

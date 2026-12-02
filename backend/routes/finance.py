@@ -258,6 +258,25 @@ def delete_invoice(id):
                          f"Hapus pembayaran terkait terlebih dahulu."
             }), 400
 
+        # Faktur yang jurnalnya sudah masuk buku besar TIDAK boleh dihapus
+        # begitu saja: barisnya di AccountingEntry tidak ikut terhapus, jadi
+        # Piutang/Hutang di GL tetap seolah fakturnya masih berlaku. Yang benar
+        # adalah Batalkan (void), yang memposting jurnal pembalik. Penjagaan ini
+        # ditambahkan 2026-12-02 - sebelumnya endpoint ini menghapus apa saja.
+        jenis = 'sales_invoice' if invoice.invoice_type == 'sales' else 'purchase_invoice'
+        sudah_dijurnal = AccountingEntry.query.filter(
+            AccountingEntry.reference_type == jenis,
+            AccountingEntry.reference_id == invoice.id,
+            AccountingEntry.status == 'posted').count()
+        if sudah_dijurnal or invoice.posted_at:
+            return jsonify({
+                'error': f"Faktur '{invoice.invoice_number}' jurnalnya sudah masuk buku besar, "
+                         f"jadi tidak bisa dihapus. Pakai Batalkan (void) - jurnalnya dibalik "
+                         f"supaya buku besar tetap seimbang, dan fakturnya tetap tercatat "
+                         f"sebagai dibatalkan.",
+                'gunakan': 'void',
+            }), 400
+
         db.session.delete(invoice)
         db.session.commit()
         return jsonify({'message': 'Invoice deleted successfully'}), 200
