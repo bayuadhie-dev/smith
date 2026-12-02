@@ -113,6 +113,7 @@ interface Transaction {
   accounting_entry_status: string | null;
   running_balance: number | null;
   running_balance_location: string | null;   // gudang pemilik saldo di atas
+  pasangan: string | null;                   // kunci dua kaki satu pemindahan
 }
 
 interface Account {
@@ -149,11 +150,13 @@ interface ColumnDef {
 }
 
 const COLUMN_CATALOG: ColumnDef[] = [
-  { key: 'transaction_number', label: 'Dokumen', sortKey: 'transaction_number' },
+  // Isinya TXN-xxxx, nomor baris mutasi buatan sistem - bukan dokumen yang
+  // dipegang orang gudang. Dokumen yang sebenarnya ada di kolom 'reference'.
+  { key: 'transaction_number', label: 'No. Mutasi', sortKey: 'transaction_number' },
   // Nama gerakannya dipindah ke tooltip: dicetak penuh di tiap baris, kolom ini
   // sendirian memakan sepertiga lebar tabel (keluhan 2026-12-02).
   { key: 'movement_type_code', label: 'Gerakan', sortKey: 'transaction_type',
-    hint: 'Kode gerakan ala SAP. Arahkan kursor ke kodenya untuk nama lengkapnya.' },
+    hint: 'Jenis perpindahan barang. Angka kecil di sampingnya kode gerakan ala SAP.' },
   { key: 'direction', label: 'Arah', align: 'center' },
   { key: 'item', label: 'Barang' },
   // Arah ikut di sini sebagai panah, jadi kolom Arah tidak perlu ditampilkan lagi.
@@ -171,7 +174,7 @@ const COLUMN_CATALOG: ColumnDef[] = [
   { key: 'batch_number', label: 'Batch', sortKey: 'batch_number' },
   { key: 'location', label: 'Gudang Asal/Tujuan' },
   { key: 'unit_cost', label: 'Unit Cost', align: 'right' },
-  { key: 'reference', label: 'Sumber' },
+  { key: 'reference', label: 'Dokumen', hint: 'Dokumen yang menyebabkan mutasi ini: penerimaan, surat jalan, SPK, pemindahan.' },
   { key: 'machine_shift', label: 'Mesin / Shift' },
   { key: 'transaction_date', label: 'Tanggal', sortKey: 'transaction_date' },
   { key: 'created_by', label: 'Dibuat Oleh' },
@@ -181,8 +184,8 @@ const COLUMN_CATALOG: ColumnDef[] = [
 // gudangnya sudah tercetak di bawah Saldo Gudang - dua kolom itu dulu cuma
 // mengulang yang sudah ada sambil melebarkan tabel.
 const DEFAULT_COLUMNS = [
-  'transaction_number', 'transaction_date', 'movement_type_code', 'item', 'quantity',
-  'running_balance', 'total_cost', 'reference',
+  'transaction_date', 'reference', 'movement_type_code', 'item', 'quantity',
+  'running_balance', 'total_cost', 'transaction_number',
 ];
 
 const VIEW_KEY = 'wms_transactions';
@@ -493,9 +496,16 @@ const TransactionsPage: React.FC = () => {
       case 'movement_type_code':
         return (
           <>
-            <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[11px] font-semibold bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-200" title={txn.movement_type_label}>
-              {txn.movement_type_code}
-            </span>
+            {/* Namanya yang dibaca orang; kodenya tetap ada tapi tidak lagi
+                menyetir lebar kolom. */}
+            <span className="font-sans text-gray-700 dark:text-gray-200">{txn.movement_type_label}</span>
+            <span className="ml-1 text-[10px] text-gray-400" title="Kode gerakan">{txn.movement_type_code}</span>
+            {txn.pasangan && (
+              <span
+                className="ml-1 inline-flex items-center rounded bg-sky-50 px-1 text-[10px] font-medium text-sky-700 dark:bg-sky-900/30 dark:text-sky-300"
+                title="Pemindahan antar gudang: dua baris berpasangan, keluar dari gudang asal dan masuk ke gudang tujuan. Baris pasangannya bertanda sama."
+              >⇄ {nomorPasangan(txn.pasangan)}</span>
+            )}
           </>
         );
       case 'direction':
@@ -517,7 +527,7 @@ const TransactionsPage: React.FC = () => {
             {txn.direction === 'in'
               ? <ArrowDownIcon className="h-3.5 w-3.5 shrink-0 text-green-600 dark:text-green-400" aria-label="Masuk" />
               : <ArrowUpIcon className="h-3.5 w-3.5 shrink-0 text-red-600 dark:text-red-400" aria-label="Keluar" />}
-            {txn.quantity.toLocaleString('id-ID')}
+            {(txn.direction === 'in' ? txn.quantity : -txn.quantity).toLocaleString('id-ID')}
             <span className="text-gray-400 text-[11px]">{txn.uom}</span>
           </span>
         );
@@ -586,8 +596,36 @@ const TransactionsPage: React.FC = () => {
   // Subtotal footer row: sums a numeric column across the CURRENTLY LOADED
   // page (backend's grand_total_* covers the whole filtered set - shown
   // separately in the summary cards above the table).
-  const pageSubtotal = (key: 'quantity' | 'total_cost') =>
-    visibleRows.reduce((sum, t) => sum + (Number(t[key]) || 0), 0);
+  /** Nomor urut pasangan di halaman ini. Dua kaki satu pemindahan membawa
+   *  kunci yang sama dari server, lalu diberi angka kecil yang sama di layar -
+   *  itu yang membuat keduanya terbaca sepasang tanpa harus membandingkan
+   *  nomor dokumen yang kebetulan berbeda. */
+  const petaPasangan = useMemo(() => {
+    const peta = new Map<string, number>();
+    visibleRows.forEach((t) => {
+      if (t.pasangan && !peta.has(t.pasangan)) peta.set(t.pasangan, peta.size + 1);
+    });
+    return peta;
+  }, [visibleRows]);
+  const nomorPasangan = (kunci: string) => petaPasangan.get(kunci) ?? '';
+
+  const pageSubtotalNilai = () =>
+    visibleRows.reduce((sum, t) => sum + (Number(t.total_cost) || 0), 0);
+
+  /** Subtotal kuantitas HARUS per satuan dan bertanda.
+   *
+   *  Sebelumnya semua baris dijumlah apa adanya: kilogram, pcs, dan liter jadi
+   *  satu angka, dan yang masuk ditambahkan ke yang keluar. Angkanya tidak
+   *  berarti apa-apa tapi tampil seperti angka resmi (keluhan 2026-12-02). */
+  const pageSubtotalQty = () => {
+    const per = new Map<string, number>();
+    visibleRows.forEach((t) => {
+      const uom = t.uom || '-';
+      const nilai = t.direction === 'in' ? Number(t.quantity) : -Number(t.quantity);
+      per.set(uom, (per.get(uom) || 0) + (nilai || 0));
+    });
+    return [...per.entries()];
+  };
 
   return (
     <div className="p-6 space-y-6">
@@ -875,8 +913,16 @@ const TransactionsPage: React.FC = () => {
                       const alignClass = col?.align === 'right' ? 'text-right' : 'text-left';
                       let content: React.ReactNode = null;
                       if (idx === 0) content = 'Subtotal (halaman ini)';
-                      else if (key === 'quantity') content = pageSubtotal('quantity').toLocaleString('id-ID');
-                      else if (key === 'total_cost') content = formatRupiah(pageSubtotal('total_cost'));
+                      else if (key === 'quantity') content = (
+                        <span className="inline-flex flex-col items-end gap-0.5" title="Selisih bersih per satuan: masuk dikurangi keluar">
+                          {pageSubtotalQty().map(([uom, n]) => (
+                            <span key={uom} className="whitespace-nowrap">
+                              {n.toLocaleString('id-ID')} <span className="font-normal text-gray-400">{uom}</span>
+                            </span>
+                          ))}
+                        </span>
+                      );
+                      else if (key === 'total_cost') content = formatRupiah(pageSubtotalNilai());
                       return <td key={key} className={`px-2 py-2 ${alignClass}`}>{content}</td>;
                     })}
                   </tr>

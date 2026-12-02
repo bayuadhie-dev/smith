@@ -156,6 +156,23 @@ def _nama_gudang_banyak(location_ids):
     return {i: (nama or kode) for i, nama, kode in rows}
 
 
+PEMINDAHAN = ('transfer', 'transfer_in', 'transfer_out')
+
+
+def _kunci_pasangan(t):
+    """Penanda yang menyatukan dua kaki satu pemindahan.
+
+    Dipakai (reference_type, reference_id), BUKAN reference_number: pada
+    pemindahan lewat Pemindahan Barang, kaki keluar membawa nomor pemindahan
+    sementara kaki masuk membawa nomor terima barang - nomornya berbeda, yang
+    sama cuma dokumen asalnya. Tanpa penanda ini kedua baris berdiri
+    sendiri-sendiri di layar dan tidak terbaca sepasang (keluhan 2026-12-02).
+    """
+    if t.transaction_type not in PEMINDAHAN or not t.reference_id:
+        return None
+    return f'{t.reference_type or "-"}:{t.reference_id}'
+
+
 def tempel_saldo(txns, baris, saldo):
     """Saldo + nama gudangnya ke tiap baris hasil."""
     nama = _nama_gudang_banyak([lok for _, lok in saldo.values()])
@@ -163,6 +180,7 @@ def tempel_saldo(txns, baris, saldo):
         nilai, lokasi = saldo.get(t.id, (None, None))
         txn_dict['running_balance'] = nilai
         txn_dict['running_balance_location'] = nama.get(lokasi)
+        txn_dict['pasangan'] = _kunci_pasangan(t)
     return txns
 
 
