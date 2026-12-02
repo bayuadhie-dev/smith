@@ -573,23 +573,12 @@ def generate_work_orders(id):
                 })
             else:
                 # CREATE NEW WO
-                # Generate WO number
-                today = get_local_now()
-                wo_prefix = f"WO-{today.strftime('%Y%m%d')}"
-                last_wo = WorkOrder.query.filter(
-                    WorkOrder.wo_number.like(f"{wo_prefix}%")
-                ).order_by(WorkOrder.id.desc()).first()
-                
-                if last_wo:
-                    try:
-                        last_num = int(last_wo.wo_number.split('-')[-1])
-                        wo_num = last_num + 1
-                    except:
-                        wo_num = 1
-                else:
-                    wo_num = 1
-                
-                wo_number = f"{wo_prefix}-{wo_num:04d}"
+                # Nomor dari penomoran terpusat - dulu dihitung sendiri di sini
+                # (baca nomor terakhir, tambah satu), yang berarti dua klik
+                # bersamaan bisa menghasilkan nomor kembar dan pabrik punya gaya
+                # nomor SPK keempat. Diseragamkan 2026-12-02.
+                from utils.helpers import generate_number
+                wo_number = generate_number('WO', WorkOrder, 'wo_number')
                 
                 # Create Work Order with released status
                 wo = WorkOrder(
@@ -608,7 +597,12 @@ def generate_work_orders(id):
                 
                 db.session.add(wo)
                 db.session.flush()  # Get WO id
-                
+
+                # Salin BOM master ke SPK ini - tanpa ini halaman Ubah BOM SPK
+                # kosong dan gerbang Tutup SPK tidak punya bahan untuk diperiksa.
+                from utils.bom_snapshot import snapshot_bom_to_work_order
+                snapshot_bom_to_work_order(wo)
+
                 item.work_order_id = wo.id
                 
                 created_wos.append({

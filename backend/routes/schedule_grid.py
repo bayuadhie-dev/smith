@@ -355,25 +355,16 @@ def save_schedule_notes():
 
 
 def generate_wo_number():
-    """Generate unique Work Order number"""
-    today = get_local_now()
-    prefix = f"WO-{today.strftime('%Y%m')}-"
-    
-    # Find last WO number this month
-    last_wo = WorkOrder.query.filter(
-        WorkOrder.wo_number.like(f"{prefix}%")
-    ).order_by(WorkOrder.wo_number.desc()).first()
-    
-    if last_wo:
-        try:
-            last_num = int(last_wo.wo_number.split('-')[-1])
-            new_num = last_num + 1
-        except:
-            new_num = 1
-    else:
-        new_num = 1
-    
-    return f"{prefix}{new_num:05d}"
+    """Nomor SPK dari penomoran terpusat.
+
+    Dulu dihitung sendiri di sini: baca nomor terakhir bulan ini, tambah satu.
+    Dua orang menekan tombol bersamaan menghasilkan nomor kembar - persis pola
+    yang sudah dibereskan secara terpusat di utils/helpers.generate_number()
+    (2026-10-16), tapi berkas ini melewatinya dan ikut membuat gaya nomor
+    ketiga di pabrik yang sama. Diseragamkan 2026-12-02.
+    """
+    from utils.helpers import generate_number
+    return generate_number('WO', WorkOrder, 'wo_number')
 
 
 @schedule_grid_bp.route('/schedule-grid/<int:id>/generate-wo', methods=['POST'])
@@ -437,6 +428,14 @@ def generate_work_order_from_schedule(id):
         
         db.session.add(work_order)
         db.session.flush()  # Get the WO ID
+
+        # Salin BOM master ke SPK ini sekarang juga. Tanpa ini SPK-nya cuma
+        # menyimpan penunjuk ke BOM master (`bom_id`) tanpa barisnya, sehingga
+        # halaman Ubah BOM SPK kosong dan gerbang Tutup SPK tidak punya apa pun
+        # untuk diperiksa - cacat yang tidak ada di jalur SPK manual maupun
+        # jalur SO (lihat utils/bom_snapshot.py).
+        from utils.bom_snapshot import snapshot_bom_to_work_order
+        snapshot_bom_to_work_order(work_order)
         
         # Update schedule with WO reference
         schedule.wo_id = work_order.id
@@ -533,7 +532,10 @@ def generate_work_orders_batch():
                 
                 db.session.add(work_order)
                 db.session.flush()
-                
+
+                from utils.bom_snapshot import snapshot_bom_to_work_order
+                snapshot_bom_to_work_order(work_order)
+
                 # Update schedule
                 schedule.wo_id = work_order.id
                 schedule.no_spk = wo_number
@@ -828,7 +830,14 @@ def generate_work_order_from_approved_schedule(id):
             
             db.session.add(work_order)
             db.session.flush()
-            
+
+            # Salin BOM master ke SPK ini - tanpa salinannya, halaman Ubah BOM
+            # SPK kosong dan gerbang Tutup SPK tidak punya bahan untuk diperiksa.
+            # Ini jalur Jadwal Mingguan yang BENAR-BENAR dipakai (dua endpoint
+            # generate-wo lainnya sudah dipensiunkan).
+            from utils.bom_snapshot import snapshot_bom_to_work_order
+            snapshot_bom_to_work_order(work_order)
+
             if first_wo_id is None:
                 first_wo_id = work_order.id
                 first_wo_number = wo_number
