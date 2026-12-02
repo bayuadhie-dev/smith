@@ -57,6 +57,11 @@ const ConfirmAndStartProductionModal: React.FC<Props> = ({ orderId, orderNumber,
   const [isConfirming, setIsConfirming] = useState(false);
   const [confirmResult, setConfirmResult] = useState<ConfirmResult | null>(null);
   const [confirmError, setConfirmError] = useState<string | null>(null);
+  // Alasan per barang ikut dikirim backend (`failed_items`) tapi dulu dibuang,
+  // jadi di layar cuma terbaca "Tidak ada item yang berhasil masuk Planning
+  // Produksi" tanpa sebab - padahal sebabnya tertulis: produknya belum punya
+  // BOM aktif (dilaporkan 2026-12-02).
+  const [gagalPerItem, setGagalPerItem] = useState<{ product_name: string; reason: string }[]>([]);
   const [capacityPreview, setCapacityPreview] = useState<CapacityPreviewItem[] | null>(null);
   const [atpPreview, setAtpPreview] = useState<AtpPreviewItem[] | null>(null);
 
@@ -88,6 +93,7 @@ const ConfirmAndStartProductionModal: React.FC<Props> = ({ orderId, orderNumber,
   const handleConfirm = async () => {
     setIsConfirming(true);
     setConfirmError(null);
+    setGagalPerItem([]);
     try {
       const res = await axiosInstance.post(`/api/sales/orders/${orderId}/confirm-and-start-production`);
       setConfirmResult(res.data);
@@ -95,6 +101,7 @@ const ConfirmAndStartProductionModal: React.FC<Props> = ({ orderId, orderNumber,
       onSuccess();
     } catch (err: any) {
       setConfirmError(err.response?.data?.error || 'Gagal konfirmasi & mulai produksi');
+      setGagalPerItem(err.response?.data?.failed_items || []);
     } finally {
       setIsConfirming(false);
     }
@@ -114,7 +121,15 @@ const ConfirmAndStartProductionModal: React.FC<Props> = ({ orderId, orderNumber,
             </p>
             {confirmError && (
               <div className="mb-4 text-sm text-red-600 bg-red-50 dark:bg-red-900/20 p-3 rounded dark:text-red-400">
-                {confirmError}
+                <p>{confirmError}</p>
+                {gagalPerItem.length > 0 && (
+                  <ul className="mt-2 list-disc pl-5 space-y-1">
+                    {gagalPerItem.map((f, i) => (
+                      <li key={i}><strong>{f.product_name}</strong>: {f.reason}</li>
+                    ))}
+                  </ul>
+                )}
+                <p className="mt-2 text-xs opacity-80">Sales Order tidak jadi dikonfirmasi - statusnya tetap draf.</p>
               </div>
             )}
             {shortItems.length > 0 && (
