@@ -1038,8 +1038,16 @@ def generate_reimbursement_document(reimb_id, user_id):
     return document
 
 
-def build_so_document_data(so, printed_by=None):
-    """Isi cetakan Pesanan Penjualan. Rupiah saja - SO memang selalu IDR."""
+def build_so_document_data(so, printed_by=None, dengan_harga=True):
+    """Isi cetakan Pesanan Penjualan. Rupiah saja - SO memang selalu IDR.
+
+    `dengan_harga=False` untuk cetakan produksi: harga dan seluruh angka
+    rupiah TIDAK ikut dimasukkan ke data dokumennya sama sekali - bukan
+    sekadar disembunyikan di tata letak. Dengan begitu mengubah tata letak,
+    menyalin dokumennya, atau membaca datanya mentah-mentah tetap tidak
+    memunculkan harga (keputusan 2026-12-02: produksi tidak boleh melihat
+    harga jual).
+    """
     from models.sales import SalesOrderCustomerPO
 
     pelanggan = so.customer
@@ -1058,15 +1066,17 @@ def build_so_document_data(so, printed_by=None):
         nama = (it.product.name if it.product else '') or (it.description or '')
         if (it.notes or '').strip():
             nama += '\n' + it.notes.strip()
-        baris.append({
+        satu = {
             'no': len(baris) + 1,
             'code': it.product.code if it.product else '',
             'item_name': nama,
             'quantity': float(it.quantity or 0),
             'uom': it.uom or '',
-            'unit_price_text': rp(it.unit_price),
-            'subtotal_text': rp(it.total_price),
-        })
+        }
+        if dengan_harga:
+            satu['unit_price_text'] = rp(it.unit_price)
+            satu['subtotal_text'] = rp(it.total_price)
+        baris.append(satu)
 
     # Satu SO bisa melayani beberapa PO pelanggan - semuanya dicetak, karena
     # nomor itulah yang disebut pelanggan saat menagih (lihat SalesOrderCustomerPO).
@@ -1081,7 +1091,7 @@ def build_so_document_data(so, printed_by=None):
     ] if x)
 
     total = float(so.total_amount or 0)
-    return {
+    data = {
         'document_number': so.order_number,
         'hdr_no': f'No. {so.order_number}',
         'hdr_date': f'Tanggal: {tgl(so.order_date)}',
@@ -1097,22 +1107,26 @@ def build_so_document_data(so, printed_by=None):
         'payment_terms': so.payment_terms or '',
         'delivery_address': so.delivery_address or '',
         'notes': so.notes or '',
-        'subtotal_label': 'Subtotal',
-        'subtotal_text': rp(so.subtotal),
-        'discount_text': rp(so.discount_amount),
-        'tax_label': 'PPN',
-        'tax_text': rp(so.tax_amount),
-        'total_text': rp(total),
-        'tax_note': '',
-        'terbilang': (_terbilang(total).strip().capitalize() + ' rupiah') if total >= 1 else 'Nol rupiah',
         'line_items': baris,
         'prepared_by_name': _nama_user(printed_by),
         'prepared_by_title': (printed_by.position or '') if printed_by else '',
         'company': get_company_context(),
     }
+    if dengan_harga:
+        data.update({
+            'subtotal_label': 'Subtotal',
+            'subtotal_text': rp(so.subtotal),
+            'discount_text': rp(so.discount_amount),
+            'tax_label': 'PPN',
+            'tax_text': rp(so.tax_amount),
+            'total_text': rp(total),
+            'tax_note': '',
+            'terbilang': (_terbilang(total).strip().capitalize() + ' rupiah') if total >= 1 else 'Nol rupiah',
+        })
+    return data
 
 
-def generate_sales_order_document(so_id, user_id):
+def generate_sales_order_document(so_id, user_id, untuk_produksi=False):
     """Cetakan Pesanan Penjualan - konfirmasi pesanan untuk pelanggan.
 
     Sebelum ini SO memang tidak bisa dicetak sama sekali: yang ada cuma Surat
@@ -1125,15 +1139,18 @@ def generate_sales_order_document(so_id, user_id):
     if not so:
         raise ValueError('Sales Order not found')
 
-    template = ensure_default_template(user_id, 'sales_order')
+    jenis = 'sales_order_produksi' if untuk_produksi else 'sales_order'
+    template = ensure_default_template(user_id, jenis)
     doc_number = generate_number('DOC-SO', Document, 'document_number')
-    data = build_so_document_data(so, printed_by=db.session.get(User, user_id) if user_id else None)
+    data = build_so_document_data(so, printed_by=db.session.get(User, user_id) if user_id else None,
+                                  dengan_harga=not untuk_produksi)
 
     document = Document(
         document_number=doc_number,
-        document_title=f'Pesanan Penjualan {so.order_number}'
+        document_title=('Pesanan Penjualan (Produksi) ' if untuk_produksi else 'Pesanan Penjualan ')
+                       + so.order_number
                        + (f' - {so.customer.company_name}' if so.customer else ''),
-        document_type='sales_order',
+        document_type=jenis,
         template_version_id=template.current_version_id,
         document_data=data,
         reference_type='sales_order',

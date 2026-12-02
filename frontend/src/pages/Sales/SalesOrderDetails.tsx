@@ -421,6 +421,19 @@ const SalesOrderDetails: React.FC = () => {
             />
           </div>
           <div>
+            <label className="mb-2 block text-sm font-medium text-gray-500 dark:text-gray-400">Cetak untuk Produksi</label>
+            <p className="mb-2 text-xs text-gray-400">
+              Barang, jumlah, dan tanggal dibutuhkan saja - tanpa harga. Harganya tidak ikut
+              disimpan di dokumen ini, jadi tidak bisa dibaca kembali dari situ.
+            </p>
+            <DocumentGenerateButton
+              transactionType="sales_order_produksi"
+              transactionId={order.id}
+              transactionNumber={order.order_number}
+              label="Cetak untuk Produksi"
+            />
+          </div>
+          <div>
             <label className="text-sm font-medium text-gray-500 dark:text-gray-400 block mb-2">Surat Jalan (Delivery Note)</label>
             <DocumentGenerateButton
               transactionType="sales_order"

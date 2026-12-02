@@ -4,7 +4,7 @@ import axiosInstance from '../utils/axiosConfig';
 import { toast } from 'react-hot-toast';
 
 interface DocumentGenerateButtonProps {
-  transactionType: 'sales_order' | 'sales_order_print' | 'work_order' | 'purchase_order' | 'invoice' | 'purchase_invoice' | 'three_way_match' | 'payment' | 'shipping_order' | 'grn' | 'purchase_requisition' | 'reimbursement';
+  transactionType: 'sales_order' | 'sales_order_print' | 'sales_order_produksi' | 'work_order' | 'purchase_order' | 'invoice' | 'purchase_invoice' | 'three_way_match' | 'payment' | 'shipping_order' | 'grn' | 'purchase_requisition' | 'reimbursement';
   transactionId: number;
   transactionNumber: string;
   label?: string;
@@ -30,6 +30,8 @@ export default function DocumentGenerateButton({
       // membuat surat jalan dari pesanan itu.
       case 'sales_order_print':
         return { type: 'Pesanan Penjualan', endpoint: 'generate-sales-order' };
+      case 'sales_order_produksi':
+        return { type: 'Pesanan Penjualan (Produksi)', endpoint: 'generate-sales-order-produksi' };
       case 'work_order':
         return { type: 'SPK', endpoint: 'generate-from-work-order' };
       case 'purchase_order':

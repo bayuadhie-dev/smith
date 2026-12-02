@@ -94,3 +94,56 @@ def test_tidak_tertukar_dengan_surat_jalan(client, auth_headers, so):
     assert cetakan.document_type == 'sales_order'
     # Dua endpoint berbeda, dua jenis dokumen berbeda.
     assert cetakan.document_type != 'surat_jalan'
+
+
+# ------------------------------------------- versi produksi: tanpa harga
+
+def test_cetakan_produksi_tidak_memuat_harga_sama_sekali(client, auth_headers, so):
+    """Keputusan 2026-12-02: produksi tidak boleh melihat harga jual. Harganya
+    TIDAK ikut dimasukkan ke data dokumennya - bukan sekadar disembunyikan di
+    tata letak - supaya tidak bisa dibaca kembali dari dokumen itu."""
+    import json
+
+    from models.document_management import Document
+
+    r = client.post(f'/api/documents/generate-sales-order-produksi/{so.id}', headers=auth_headers)
+
+    assert r.status_code == 201, r.get_json()
+    doc = db.session.get(Document, r.get_json()['document_id'])
+    assert doc.document_type == 'sales_order_produksi'
+    d = doc.document_data
+
+    for kunci in ('subtotal_text', 'tax_text', 'total_text', 'discount_text', 'terbilang'):
+        assert kunci not in d, f'{kunci} masih ikut terkirim'
+    for baris in d['line_items']:
+        assert 'unit_price_text' not in baris and 'subtotal_text' not in baris
+
+    # Penjaga terakhir: tidak ada "Rp" di mana pun, termasuk di HTML hasil cetaknya.
+    assert 'Rp' not in json.dumps(d, ensure_ascii=False)
+    assert 'Rp' not in (doc.html_content or '')
+
+
+def test_cetakan_produksi_tetap_memuat_yang_dibutuhkan_produksi(client, auth_headers, so,
+                                                                test_product):
+    from models.document_management import Document
+
+    r = client.post(f'/api/documents/generate-sales-order-produksi/{so.id}', headers=auth_headers)
+    d = db.session.get(Document, r.get_json()['document_id']).document_data
+
+    assert d['document_number'] == 'SO-CETAK-1'
+    assert d['customer_name'] == 'PT Pelanggan Cetak'
+    assert d['required_date'] == '20-12-2026'
+    assert d['delivery_address'] == 'Gudang Cikarang'
+    assert len(d['line_items']) == 1
+    assert d['line_items'][0]['quantity'] == 100 and d['line_items'][0]['uom'] == 'PCS'
+
+
+def test_versi_finance_tetap_memuat_harga(client, auth_headers, so):
+    """Sisi sebaliknya - jangan sampai yang Finance ikut kehilangan harganya."""
+    from models.document_management import Document
+
+    r = client.post(f'/api/documents/generate-sales-order/{so.id}', headers=auth_headers)
+    d = db.session.get(Document, r.get_json()['document_id']).document_data
+
+    assert d['total_text'].startswith('Rp')
+    assert d['line_items'][0]['unit_price_text'].startswith('Rp')

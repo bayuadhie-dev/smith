@@ -266,6 +266,37 @@ def build_sales_order():
     return o, 'A4', 'portrait', None, None
 
 
+def build_sales_order_produksi():
+    """Cetakan Pesanan Penjualan untuk produksi - tanpa satu pun angka rupiah.
+
+    Orang produksi perlu tahu barang apa, berapa, dan kapan dibutuhkan; mereka
+    tidak boleh melihat harga jual (keputusan 2026-12-02). Harga tidak sekadar
+    disembunyikan di tata letak ini - datanya memang tidak ikut dikirim ke
+    dokumennya, jadi mengubah tata letak pun tidak bisa memunculkannya.
+    """
+    o = header(14, 182, 'PESANAN PENJUALAN - PRODUKSI', lines=3)
+    o += [BOX(14, 33, 90, 26),
+          L('PELANGGAN', 16, 34, 86, 3.5, fs=7.5, color=MUTED),
+          F('customer_name', 16, 38.5, 86, 5, fs=11, bold=True),
+          F('customer_address', 16, 44.5, 86, 10, fs=8.5)]
+    o += meta_grid(104, 33, 34, 58, [('No. PO Pelanggan', 'customer_po_number'),
+                                     ('Tgl Dibutuhkan', 'required_date')], 13)
+    o += [BOX(14, 60, 34, 9, fill=CELL), BOX(48, 60, 148, 9),
+          L('Kirim Ke', 15.5, 62.5, 32, 4, fs=9),
+          F('delivery_address', 49.5, 60.8, 145, 8, fs=8)]
+    o.append(TABLE('line_items', 14, 71, 182, [
+        C('no', 'No.', 10, 'center'), C('code', 'Kode', 34),
+        C('item_name', 'Deskripsi', 88), C('quantity', 'Qty', 26, 'right', 'num'),
+        C('uom', 'Satuan', 24),
+    ], min_rows=0, row_h=6.5, height=60, fs=9))
+    o += flow(notes_side(14, 136, 182, 26))
+    o += flow([L('Dokumen ini tidak memuat harga. Untuk nilai pesanan, lihat cetakan Pesanan '
+                 'Penjualan versi Finance.', 14, 166, 182, 5, fs=8, color=MUTED)])
+    o += flow(signatures(14, 182, 176, ['Dibuat oleh,', 'Diterima produksi,'],
+                         caption_paths={0: 'prepared_by_name'}))
+    return o, 'A4', 'portrait', None, None
+
+
 def build_purchase_invoice():
     o = header(14, 182, 'FAKTUR PEMBELIAN', lines=3)
     o += [BOX(14, 33, 90, 32),
@@ -494,6 +525,7 @@ DEFAULTS = {
     'invoice': ('Invoice Default', 'INVOICE_DEFAULT', build_invoice),
     'purchase_order': ('Purchase Order Default', 'PO_DEFAULT', build_po),
     'sales_order': ('Pesanan Penjualan Default', 'SO_DEFAULT', build_sales_order),
+    'sales_order_produksi': ('Pesanan Penjualan Produksi Default', 'SO_PROD_DEFAULT', build_sales_order_produksi),
     'purchase_invoice': ('Faktur Pembelian Default', 'PI_DEFAULT', build_purchase_invoice),
     'three_way_match': ('Pencocokan 3 Arah Default', 'TWM_DEFAULT', build_three_way_match),
     'purchase_requisition': ('Bon Permintaan Pembelian Default', 'PR_DEFAULT', build_purchase_requisition),

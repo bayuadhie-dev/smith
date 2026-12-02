@@ -1223,6 +1223,31 @@ def generate_sales_order_print(so_id):
         return jsonify({'error': str(e)}), 500
 
 
+@document_bp.route('/generate-sales-order-produksi/<int:so_id>', methods=['POST'])
+@jwt_required()
+@require_permission('documents.create')
+def generate_sales_order_print_produksi(so_id):
+    """Cetakan Pesanan Penjualan untuk produksi - tanpa harga sama sekali.
+
+    Harganya tidak ikut masuk ke data dokumennya, bukan cuma disembunyikan di
+    tata letak, jadi tidak ada cara membacanya kembali dari dokumen ini.
+    """
+    try:
+        from utils.document_generator import generate_sales_order_document
+        document = generate_sales_order_document(so_id, get_jwt_identity(), untuk_produksi=True)
+        return jsonify({
+            'message': 'Cetakan Pesanan Penjualan untuk produksi dibuat',
+            'document_id': document.id,
+            'document_number': document.document_number,
+        }), 201
+    except ValueError as e:
+        return jsonify({'error': str(e)}), 404
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        return jsonify({'error': str(e)}), 500
+
+
 @document_bp.route('/generate-from-purchase-order/<int:po_id>', methods=['POST'])
 @jwt_required()
 @require_permission('documents.create')
