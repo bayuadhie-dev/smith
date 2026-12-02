@@ -141,6 +141,9 @@ interface BarisUsulan {
   scheduled_date: string;
   shift_number: number;
   jam: number;
+  selesai_tanggal: string;
+  selesai_shift: number;
+  lewat_shift: boolean;
   batch_number: string;
   lewat_tenggat: boolean;
 }
@@ -377,7 +380,12 @@ const PapanBatch: React.FC<{ workOrderId: number; onClose: () => void; onSelesai
                             {[1, 2, 3].map((s) => <option key={s} value={s}>Shift {s}</option>)}
                           </select>
                         </td>
-                        <td className="px-3 py-2 text-right text-gray-500 dark:text-gray-400">{angka(jamBaris(Number(b.planned_qty) || 0), 2)}</td>
+                        <td className="px-3 py-2 text-right text-gray-500 dark:text-gray-400">
+                          {angka(jamBaris(Number(b.planned_qty) || 0), 2)}
+                          {(data.jam_per_shift || 0) > 0 && jamBaris(Number(b.planned_qty) || 0) > (data.jam_per_shift || 0) + 0.001 && (
+                            <div className="text-[11px] text-gray-400 mt-0.5">menerus ke shift berikutnya</div>
+                          )}
+                        </td>
                         <td className="px-3 py-2">
                           <div className="flex items-center gap-2 justify-end">
                             <button onClick={() => pecah(b.kunci)} title="Pecah jadi 2 batch, separuhnya ke shift berikutnya"

@@ -252,3 +252,79 @@ def test_lewat_api_daftar_menunggu_lalu_usulan_lalu_buat(client, auth_headers, d
     # Sudah habis dibatch -> hilang dari daftar menunggu.
     r = client.get('/api/batch-scheduling/work-orders-menunggu', headers=auth_headers)
     assert all(x['work_order_id'] != wo.id for x in r.get_json()['work_orders'])
+
+
+# ── Batch yang lebih panjang dari satu shift ─────────────────────────────────
+
+@pytest.fixture
+def pabrik_batch_panjang(db_session, test_product):
+    """Keadaan nyata Octenic di MC 7 (2026-12-02): 1 batch 12,07 jam sementara
+    1 shift 8 jam. Di sini disederhanakan jadi batch 12 jam / shift 8 jam.
+
+    Aturan "satu batch tidak boleh lewat shift" akan membuat resep seperti ini
+    tidak pernah bisa ditempatkan sama sekali - itulah sebabnya batch boleh
+    berjalan menerus, dan shift yang dicatat adalah shift tempat dia MULAI.
+    """
+    from models.batch_scheduling import GlobalCalendar, ProductionRecipe
+    from models.production import Machine
+
+    mesin = Machine(code='MC-PJG', name='Mesin Batch Panjang', machine_type='spunlace',
+                    status='active', machine_number='8')
+    db_session.add(mesin)
+    db_session.commit()
+    for hari in range(7):
+        g = GlobalCalendar.query.filter_by(day_of_week=hari).first()
+        if g:
+            g.is_working_day, g.shift_count, g.shift_duration_hours = True, 2, 8
+        else:
+            db_session.add(GlobalCalendar(day_of_week=hari, is_working_day=True, shift_count=2,
+                                          shift_duration_hours=8))
+    resep = ProductionRecipe(product_id=test_product.id, machine_id=mesin.id, batch_size=120,
+                             rate_per_hour=10, is_default=True, is_active=True)   # 12 jam/batch
+    db_session.add(resep)
+    db_session.commit()
+    return mesin, resep
+
+
+def test_batch_lebih_panjang_dari_shift_tetap_bisa_ditempatkan(db_session, test_product,
+                                                               pabrik_batch_panjang):
+    from utils.batch_scheduling_algorithm import hitung_usulan
+
+    mesin, _ = pabrik_batch_panjang
+    wo = _spk(db_session, test_product, mesin, qty=240)
+
+    h = hitung_usulan(wo)
+
+    assert h['jam_per_batch'] == 12.0
+    assert h['jam_per_shift'] == 8.0
+    assert h['batch_utuh_per_shift'] == 0
+    # Yang penting: usulannya TIDAK kosong. Dua batch tetap keluar.
+    assert h['jumlah_batch'] == 2
+    assert len(h['usulan']) == 2
+    assert h['belum_tertampung'] == 0
+    assert all(u['lewat_shift'] for u in h['usulan']), 'batch 12 jam pasti melewati shift 8 jam'
+    # Batch pertama mulai shift 1 dan selesai di shift 2 hari yang sama (8+4).
+    satu = h['usulan'][0]
+    assert satu['shift_number'] == 1
+    assert satu['selesai_shift'] == 2 and satu['selesai_tanggal'] == satu['scheduled_date']
+    # Batch kedua mulai di shift 2 (sisa 4 jam) dan menerus ke hari berikutnya.
+    dua = h['usulan'][1]
+    assert dua['shift_number'] == 2
+    assert dua['selesai_tanggal'] > dua['scheduled_date']
+    # Catatannya menyebut keadaan itu apa adanya, bukan "0 batch per shift".
+    assert any('lebih panjang dari 1 shift' in c for c in h['catatan'])
+
+
+def test_batch_panjang_disimpan_dengan_tanggal_selesai_yang_benar(db_session, test_product,
+                                                                  pabrik_batch_panjang, test_user):
+    from utils.batch_scheduling_algorithm import buat_batch_manual, hitung_usulan
+
+    mesin, _ = pabrik_batch_panjang
+    wo = _spk(db_session, test_product, mesin, qty=120)
+
+    dibuat, peringatan = buat_batch_manual(wo, hitung_usulan(wo)['usulan'], test_user.id)
+    db.session.commit()
+
+    b = dibuat[0]
+    assert b.planned_end_datetime.date() == b.scheduled_date      # 12 jam = shift 1 + 4 jam shift 2
+    assert any('menerus ke shift berikutnya' in p for p in peringatan)

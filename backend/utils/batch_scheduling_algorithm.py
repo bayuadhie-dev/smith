@@ -92,6 +92,21 @@ def slot_kerja(machine_id, mulai, maks_hari=MAKS_HARI_USULAN, shift_mulai=1):
     return slot
 
 
+def akhir_batch(machine_id, tanggal, shift, jam, maks_hari=MAKS_HARI_USULAN):
+    """(tanggal, shift) tempat batch yang mulai di sini selesai.
+
+    Satu batch boleh berjalan melewati batas shift - resep nyata di pabrik ini
+    ada yang 12,07 jam per batch sementara 1 shift 8 jam.
+    """
+    slot = slot_kerja(machine_id, tanggal, maks_hari, shift)
+    butuh = jam
+    for i, s in enumerate(slot):
+        butuh -= s['kapasitas_jam']
+        if butuh <= 1e-9:
+            return s['tanggal'], s['shift']
+    return (slot[-1]['tanggal'], slot[-1]['shift']) if slot else (tanggal, shift)
+
+
 def resep_terpilih(work_order, recipe_id=None):
     """Resep yang dipakai SPK ini: yang diminta, atau bawaan produk+mesinnya."""
     if recipe_id:
@@ -228,47 +243,81 @@ def hitung_usulan(work_order, recipe=None, mulai=None, shift_mulai=1, maks_hari=
     akhir = slot[-1]['tanggal'] if slot else mulai
     terpakai, urutan = _jam_terpakai_per_shift(mesin.id, mulai, akhir)
 
+    # Kapasitas sisa tiap slot, lalu batch ditaruh berurutan memakannya.
+    # Satu batch BOLEH berjalan melewati batas shift: resep nyata di pabrik ini
+    # ada yang 12,07 jam per batch sementara 1 shift 8 jam (Octenic di MC 7),
+    # jadi aturan "tidak boleh lewat shift" akan membuatnya tidak pernah bisa
+    # ditempatkan sama sekali. Yang dicatat sebagai jadwal batch adalah shift
+    # tempat dia MULAI; selesainya ikut dilaporkan.
+    sisa_jam = [s['kapasitas_jam'] - terpakai.get((s['tanggal'], s['shift']), 0.0) for s in slot]
+    mulai_di = [0] * len(slot)              # jumlah batch baru yang mulai di slot ini
+    qty_di = [0.0] * len(slot)
+
     usulan = []
-    rincian_shift = []
     i = 0                                   # indeks ukuran batch berikutnya
-    for s in slot:
-        kunci = (s['tanggal'], s['shift'])
-        jam_sisa = s['kapasitas_jam'] - terpakai.get(kunci, 0.0)
-        seq = urutan.get(kunci, 0)
-        muat = []
-        # Satu batch tidak dipecah antar shift - kalau tidak utuh masuk, dia
-        # pindah ke shift berikutnya. Itulah titik "pindah batch" yang dulu
-        # diputuskan sistem dan sekarang kelihatan supaya PPIC bisa menggesernya.
-        while i < len(ukuran):
-            jam_ini = jam_untuk_qty(recipe, ukuran[i])
-            if jam_ini > jam_sisa + 1e-9:
-                break
-            seq += 1
-            baris = {
-                'urut': len(usulan) + 1,
-                'planned_qty': float(ukuran[i]),
-                'scheduled_date': s['tanggal'].isoformat(),
-                'shift_number': s['shift'],
-                'jam': _bulat2(jam_ini),
-                'batch_number': _batch_number(mesin.machine_number, seq, s['shift'], s['tanggal']),
-                'lewat_tenggat': bool(work_order.required_date and s['tanggal'] > work_order.required_date),
-            }
-            usulan.append(baris)
-            muat.append(baris)
-            jam_sisa -= jam_ini
-            i += 1
-        if muat or terpakai.get(kunci):
-            rincian_shift.append({
-                'tanggal': s['tanggal'].isoformat(),
-                'shift': s['shift'],
-                'kapasitas_jam': _bulat2(s['kapasitas_jam']),
-                'jam_terpakai_batch_lain': _bulat2(terpakai.get(kunci, 0.0)),
-                'batch_baru': len(muat),
-                'qty_baru': _bulat2(sum(b['planned_qty'] for b in muat)),
-                'jam_sisa': _bulat2(max(jam_sisa, 0.0)),
-            })
-        if i >= len(ukuran):
+    idx = 0                                 # slot yang sedang diisi
+    while i < len(ukuran):
+        while idx < len(slot) and sisa_jam[idx] <= 1e-9:
+            idx += 1
+        if idx >= len(slot):
             break
+        awal_slot = slot[idx]
+        kunci_awal = (awal_slot['tanggal'], awal_slot['shift'])
+        jam_ini = jam_untuk_qty(recipe, ukuran[i])
+
+        # Makan kapasitas maju dari slot ini sampai jamnya terpenuhi.
+        butuh = jam_ini
+        j = idx
+        habis = False
+        while butuh > 1e-9:
+            if j >= len(slot):
+                habis = True
+                break
+            ambil = min(sisa_jam[j], butuh)
+            sisa_jam[j] -= ambil
+            butuh -= ambil
+            if butuh > 1e-9:
+                j += 1
+        if habis:
+            break
+
+        seq = urutan.get(kunci_awal, 0) + 1
+        urutan[kunci_awal] = seq
+        akhir_slot = slot[min(j, len(slot) - 1)]
+        mulai_di[idx] += 1
+        qty_di[idx] += float(ukuran[i])
+        usulan.append({
+            'urut': len(usulan) + 1,
+            'planned_qty': float(ukuran[i]),
+            'scheduled_date': awal_slot['tanggal'].isoformat(),
+            'shift_number': awal_slot['shift'],
+            'jam': _bulat2(jam_ini),
+            'selesai_tanggal': akhir_slot['tanggal'].isoformat(),
+            'selesai_shift': akhir_slot['shift'],
+            'lewat_shift': (akhir_slot['tanggal'], akhir_slot['shift']) != kunci_awal,
+            'batch_number': _batch_number(mesin.machine_number, seq, awal_slot['shift'],
+                                          awal_slot['tanggal']),
+            'lewat_tenggat': bool(work_order.required_date
+                                  and akhir_slot['tanggal'] > work_order.required_date),
+        })
+        i += 1
+        idx = j
+
+    rincian_shift = []
+    for n, s in enumerate(slot):
+        kunci = (s['tanggal'], s['shift'])
+        dipakai_lama = terpakai.get(kunci, 0.0)
+        if not mulai_di[n] and not dipakai_lama and sisa_jam[n] >= s['kapasitas_jam'] - 1e-9:
+            continue
+        rincian_shift.append({
+            'tanggal': s['tanggal'].isoformat(),
+            'shift': s['shift'],
+            'kapasitas_jam': _bulat2(s['kapasitas_jam']),
+            'jam_terpakai_batch_lain': _bulat2(dipakai_lama),
+            'batch_baru': mulai_di[n],
+            'qty_baru': _bulat2(qty_di[n]),
+            'jam_sisa': _bulat2(max(sisa_jam[n], 0.0)),
+        })
 
     belum_tertampung = len(ukuran) - i
 
@@ -283,10 +332,19 @@ def hitung_usulan(work_order, recipe=None, mulai=None, shift_mulai=1, maks_hari=
         f'→ {_bulat2(jam_batch):.2f} jam per batch.',
     ]
     if jam_shift:
-        catatan.append(
-            f'1 shift = {_bulat2(jam_shift):.0f} jam → kapasitas {qty_per_shift:,.0f} {satuan} '
-            f'= {batch_per_shift:.2f} batch, jadi {int(batch_per_shift)} batch utuh per shift.'
-        )
+        if batch_per_shift >= 1:
+            catatan.append(
+                f'1 shift = {_bulat2(jam_shift):.0f} jam → kapasitas {qty_per_shift:,.0f} {satuan} '
+                f'= {batch_per_shift:.2f} batch, jadi {int(batch_per_shift)} batch utuh per shift.'
+            )
+        else:
+            # Kejadian nyata: Octenic di MC 7, 1 batch 12,07 jam vs shift 8 jam.
+            catatan.append(
+                f'1 batch ({_bulat2(jam_batch):.2f} jam) lebih panjang dari 1 shift '
+                f'({_bulat2(jam_shift):.0f} jam, kapasitas {qty_per_shift:,.0f} {satuan}) — '
+                f'1 batch memakai {1 / batch_per_shift:.2f} shift dan berjalan melewati '
+                f'batas shift.'
+            )
     catatan.append(
         f'Sisa SPK {float(sisa):,.0f} {satuan} ÷ {float(batch_size):,.0f} = {len(ukuran)} batch'
         + (f' (batch terakhir {float(sisa_terakhir):,.0f} {satuan}).' if sisa_terakhir > 0 else '.')
@@ -374,7 +432,8 @@ def buat_batch_manual(work_order, baris, user_id, recipe_id=None):
 
     dibuat = []
     peringatan = []
-    jam_baru = {}
+    jam_per_shift = {}
+    total_jam = 0.0
     for b in bersih:
         kunci = (b['tanggal'], b['shift'])
         seq = urutan.get(kunci, 0) + 1
@@ -383,10 +442,12 @@ def buat_batch_manual(work_order, baris, user_id, recipe_id=None):
         if ProductionBatch.query.filter_by(batch_number=nomor).first():
             raise ValueError(f'Nomor batch "{nomor}" sudah dipakai. Muat ulang halaman lalu coba lagi.')
         jam = jam_untuk_qty(recipe, b['qty'])
-        jam_baru[kunci] = jam_baru.get(kunci, 0.0) + jam
-        lewat = bool(work_order.required_date and b['tanggal'] > work_order.required_date)
+        total_jam += jam
+        jam_per_shift[kunci] = jam_per_shift.get(kunci, 0.0) + jam
+        tgl_akhir, _ = akhir_batch(mesin.id, b['tanggal'], b['shift'], jam)
+        lewat = bool(work_order.required_date and tgl_akhir > work_order.required_date)
         if lewat:
-            peringatan.append(f'Batch {nomor} jatuh setelah tanggal dibutuhkan SPK '
+            peringatan.append(f'Batch {nomor} selesai setelah tanggal dibutuhkan SPK '
                               f'({work_order.required_date:%d-%m-%Y}).')
         batch = ProductionBatch(
             batch_number=nomor,
@@ -399,9 +460,10 @@ def buat_batch_manual(work_order, baris, user_id, recipe_id=None):
             planned_qty=b['qty'],
             realized_qty=0,
             # Kalender tidak menyimpan jam mulai shift, jadi datetime di sini
-            # hanya penanda tanggal (midnight anchor), bukan jam presisi.
+            # hanya penanda tanggal mulai/selesai (midnight anchor), bukan jam
+            # presisi. Tanggal selesai bisa beda kalau batch melewati shift.
             planned_start_datetime=datetime.combine(b['tanggal'], time.min),
-            planned_end_datetime=datetime.combine(b['tanggal'], time.min),
+            planned_end_datetime=datetime.combine(tgl_akhir, time.min),
             status='draft',
             is_over_capacity_warning=lewat,
             created_by=user_id,
@@ -409,17 +471,31 @@ def buat_batch_manual(work_order, baris, user_id, recipe_id=None):
         db.session.add(batch)
         dibuat.append(batch)
 
-    # Kelebihan jam per shift hanya diperingatkan, tidak ditolak: PPIC kadang
-    # sengaja menumpuk dan menambah jam lembur di luar sistem.
-    for kunci, jam in jam_baru.items():
+    # Shift yang terisi lebih dari jam shiftnya bukan kesalahan: produksinya
+    # menerus ke shift berikutnya, dan resep di pabrik ini ada yang satu
+    # batch-nya saja 12,07 jam sementara shift 8 jam. Dikatakan apa adanya.
+    for kunci, jam in sorted(jam_per_shift.items()):
         kal = resolve_effective_calendar(mesin.id, kunci[0])
         kapasitas = float(kal['shift_duration_hours'] or 0)
-        total_jam = jam + jam_lama.get(kunci, 0.0)
-        if kapasitas and total_jam > kapasitas + 1e-9:
+        total = jam + jam_lama.get(kunci, 0.0)
+        if kapasitas and total > kapasitas + 1e-9:
             peringatan.append(
-                f'{kunci[0]:%d-%m-%Y} shift {kunci[1]}: terisi {_bulat2(total_jam):.2f} jam '
-                f'dari kapasitas {_bulat2(kapasitas):.2f} jam.'
+                f'{kunci[0]:%d-%m-%Y} shift {kunci[1]}: terisi {_bulat2(total):.2f} jam dari '
+                f'kapasitas {_bulat2(kapasitas):.2f} jam — produksinya menerus ke shift berikutnya.'
             )
+
+    # Kapasitas mesin yang masih bebas di rentang tanggal yang dipilih. Hanya
+    # diperingatkan, tidak ditolak: PPIC kadang sengaja menumpuk lalu menambah
+    # jam lembur di luar sistem.
+    bebas = 0.0
+    for sl in slot_kerja(mesin.id, awal, (akhir - awal).days + 1):
+        bebas += max(sl['kapasitas_jam'] - jam_lama.get((sl['tanggal'], sl['shift']), 0.0), 0.0)
+    if bebas and total_jam > bebas + 1e-9:
+        peringatan.append(
+            f'Butuh {_bulat2(total_jam):.2f} jam, kapasitas mesin {mesin.code} yang masih bebas '
+            f'pada {awal:%d-%m} s/d {akhir:%d-%m} hanya {_bulat2(bebas):.2f} jam — '
+            'sebagian batch akan berjalan melewati tanggal terakhir.'
+        )
 
     db.session.flush()
     return dibuat, peringatan
