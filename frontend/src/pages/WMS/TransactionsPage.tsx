@@ -114,6 +114,8 @@ interface Transaction {
   running_balance: number | null;
   running_balance_location: string | null;   // gudang pemilik saldo di atas
   pasangan: string | null;                   // kunci dua kaki satu pemindahan
+  jejak_terpakai: number | null;             // keluar lagi dari gudang tujuan sesudah baris ini
+  jejak_sisa: number | null;                 // sisa batch ini di gudang tujuan
 }
 
 interface Account {
@@ -172,6 +174,11 @@ const COLUMN_CATALOG: ColumnDef[] = [
   { key: 'resolved_account', label: 'Akun' },
   { key: 'accounting_entry_number', label: 'Jurnal' },
   { key: 'batch_number', label: 'Batch', sortKey: 'batch_number' },
+  // Pemindahan ke gudang lain hampir tidak pernah habis persis. Sisanya harus
+  // kelihatan dari daftar - kalau harus diklik satu per satu, yang masih
+  // bersisa tidak akan pernah ketahuan (Finance, 2026-12-02).
+  { key: 'jejak', label: 'Terpakai / Sisa', align: 'right',
+    hint: 'Sesudah mutasi ini: berapa yang keluar lagi dari gudang tujuan, dan berapa sisa batch ini di sana. Klik barisnya untuk jejak lengkapnya.' },
   { key: 'location', label: 'Gudang Asal/Tujuan' },
   { key: 'unit_cost', label: 'Unit Cost', align: 'right' },
   { key: 'reference', label: 'Dokumen', hint: 'Dokumen yang menyebabkan mutasi ini: penerimaan, surat jalan, SPK, pemindahan.' },
@@ -194,7 +201,7 @@ const PRESET: { nama: string; keterangan: string; kolom: string[] }[] = [
     nama: 'Gudang',
     keterangan: 'Barang, jumlah, dan saldo per gudang',
     kolom: ['transaction_date', 'reference', 'movement_type_code', 'item', 'quantity',
-            'running_balance', 'batch_number', 'location'],
+            'running_balance', 'batch_number', 'jejak'],
   },
   {
     nama: 'Akuntansi',
@@ -567,6 +574,24 @@ const TransactionsPage: React.FC = () => {
             )}
           </div>
         ) : <span className="text-gray-300">-</span>;
+      case 'jejak':
+        if (txn.jejak_sisa === null || txn.jejak_sisa === undefined) {
+          return <span className="text-gray-300">-</span>;
+        }
+        return (
+          <div className="whitespace-nowrap">
+            <span className="text-gray-500 dark:text-gray-400">
+              {Number(txn.jejak_terpakai || 0).toLocaleString('id-ID')}
+            </span>
+            <span className="mx-1 text-gray-300">/</span>
+            <span className={Number(txn.jejak_sisa) > 0
+              ? 'font-medium text-amber-700 dark:text-amber-300'
+              : 'text-gray-400'}>
+              {Number(txn.jejak_sisa).toLocaleString('id-ID')}
+            </span>
+            <span className="ml-1 text-[11px] text-gray-400">{txn.uom}</span>
+          </div>
+        );
       case 'total_cost':
         return txn.total_cost ? formatRupiah(txn.total_cost) : <span className="text-gray-300">-</span>;
       case 'resolved_account':

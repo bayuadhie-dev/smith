@@ -159,6 +159,73 @@ def _nama_gudang_banyak(location_ids):
 PEMINDAHAN = ('transfer', 'transfer_in', 'transfer_out')
 
 
+def _kunci_jejak(t):
+    """Barang ini mendarat di gudang mana - kunci penelusuran lanjutannya."""
+    gudang = t.to_location_id if t.direction == 'in' else t.to_location_id
+    if not gudang or not t.batch_number:
+        return None
+    return (t.product_id, t.material_id, t.batch_number, gudang)
+
+
+def tempel_jejak(txns, baris):
+    """Tempel ringkas "dipakai berapa, sisa berapa" ke tiap baris daftar.
+
+    Jejak lengkapnya ada di rincian baris, tapi harus kelihatan juga dari
+    daftarnya - kalau harus diklik satu per satu, yang masih bersisa tidak
+    akan pernah ketahuan (permintaan Finance 2026-12-02).
+
+    Dua query untuk seluruh halaman, bukan satu per baris.
+    """
+    from models.warehouse import Inventory
+
+    kunci = {}
+    for t in baris:
+        k = _kunci_jejak(t)
+        if k:
+            kunci.setdefault(k, []).append(t)
+    if not kunci:
+        for d in txns:
+            d['jejak_sisa'] = None
+            d['jejak_terpakai'] = None
+        return txns
+
+    batch = {k[2] for k in kunci}
+    gudang = {k[3] for k in kunci}
+    semua = (InventoryTransaction.query
+             .filter(InventoryTransaction.batch_number.in_(batch),
+                     db.or_(InventoryTransaction.from_location_id.in_(gudang),
+                            InventoryTransaction.to_location_id.in_(gudang)))
+             .order_by(InventoryTransaction.transaction_date, InventoryTransaction.id).all())
+
+    sisa = {}
+    for row in (db.session.query(Inventory.product_id, Inventory.material_id,
+                                 Inventory.batch_number, Inventory.location_id,
+                                 db.func.sum(Inventory.quantity_on_hand))
+                .filter(Inventory.batch_number.in_(batch), Inventory.location_id.in_(gudang),
+                        Inventory.is_active.is_(True))
+                .group_by(Inventory.product_id, Inventory.material_id,
+                          Inventory.batch_number, Inventory.location_id).all()):
+        sisa[(row[0], row[1], row[2], row[3])] = float(row[4] or 0)
+
+    keluar_sesudah = {}
+    for k, daftar in kunci.items():
+        pid, mid, bno, lok = k
+        relevan = [x for x in semua
+                   if x.product_id == pid and x.material_id == mid and x.batch_number == bno
+                   and x.from_location_id == lok]
+        for t in daftar:
+            keluar_sesudah[t.id] = round(sum(
+                float(x.quantity or 0) for x in relevan
+                if (x.transaction_date, x.id) > (t.transaction_date, t.id)), 3)
+
+    for d, t in zip(txns, baris):
+        k = _kunci_jejak(t)
+        d['jejak_terpakai'] = keluar_sesudah.get(t.id) if k else None
+        d['jejak_sisa'] = sisa.get(k, 0.0) if k else None
+    return txns
+
+
+
 def _kunci_pasangan(t):
     """Penanda yang menyatukan dua kaki satu pemindahan.
 
@@ -1020,6 +1087,7 @@ def get_transactions():
             balances = get_running_balances([t.id for t in page_items])
             txns = [enrich_transaction_dict(t) for t in page_items]
             tempel_saldo(txns, page_items, balances)
+            tempel_jejak(txns, page_items)
             return jsonify({
                 'transactions': txns,
                 'pagination': {'page': page, 'per_page': per_page, 'total': total, 'pages': pages},
@@ -1030,6 +1098,7 @@ def get_transactions():
         balances = get_running_balances([t.id for t in pagination.items])
         txns = [enrich_transaction_dict(t) for t in pagination.items]
         tempel_saldo(txns, pagination.items, balances)
+        tempel_jejak(txns, pagination.items)
 
         return jsonify({
             'transactions': txns,

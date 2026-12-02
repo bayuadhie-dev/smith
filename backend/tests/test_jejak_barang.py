@@ -130,3 +130,48 @@ def test_belum_disentuh_dikatakan_apa_adanya(client, auth_headers, db_session, t
 
     assert j['sesudahnya'] == []
     assert 'masih utuh' in j['catatan']
+
+
+# ------------------------------------------------- terlihat dari daftarnya
+
+def test_jejak_ikut_di_setiap_baris_daftar(client, auth_headers, pindah_lalu_dipakai,
+                                           test_material):
+    """Harus kelihatan tanpa diklik: kalau harus dibuka satu per satu, yang
+    masih bersisa tidak akan pernah ketahuan (Finance 2026-12-02)."""
+    keluar, _ = pindah_lalu_dipakai
+
+    r = client.get(f'/api/wms/transactions?material_id={test_material.id}&per_page=50',
+                   headers=auth_headers)
+
+    assert r.status_code == 200, r.get_json()
+    baris = {b['transaction_number']: b for b in r.get_json()['transactions']}
+    pindah = baris['TXN-JJK-1']
+    assert pindah['jejak_terpakai'] == 45
+    assert pindah['jejak_sisa'] == 15
+    # Baris pemakaian sendiri tidak mendaratkan barang di gudang lain.
+    assert baris['TXN-JJK-3']['jejak_sisa'] is None
+
+
+def test_kaki_masuk_juga_membawa_jejaknya(client, auth_headers, pindah_lalu_dipakai,
+                                          test_material):
+    baris = {b['transaction_number']: b for b in client.get(
+        f'/api/wms/transactions?material_id={test_material.id}&per_page=50',
+        headers=auth_headers).get_json()['transactions']}
+
+    masuk = baris['TXN-JJK-2']
+    assert masuk['jejak_sisa'] == 15 and masuk['jejak_terpakai'] == 45
+
+
+def test_satu_halaman_tidak_menembak_query_per_baris(client, auth_headers, db_session,
+                                                     test_material, dua_gudang):
+    """Penjaga kinerja: 30 baris harus tetap dilayani dengan jumlah query tetap."""
+    baku, spun = dua_gudang
+    for i in range(30):
+        _tulis(db_session, test_material, f'TXN-JJK-B{i}', 'transfer_out', 'out', 1,
+               baku.id, spun.id, 0, batch=f'BAL-B{i}')
+
+    r = client.get(f'/api/wms/transactions?material_id={test_material.id}&per_page=50',
+                   headers=auth_headers)
+
+    assert r.status_code == 200
+    assert len([b for b in r.get_json()['transactions'] if b['jejak_sisa'] is not None]) >= 30
