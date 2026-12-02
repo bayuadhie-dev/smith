@@ -328,3 +328,37 @@ def test_batch_panjang_disimpan_dengan_tanggal_selesai_yang_benar(db_session, te
     b = dibuat[0]
     assert b.planned_end_datetime.date() == b.scheduled_date      # 12 jam = shift 1 + 4 jam shift 2
     assert any('menerus ke shift berikutnya' in p for p in peringatan)
+
+
+# ── Backdate ─────────────────────────────────────────────────────────────────
+
+def test_tanggal_lampau_diterima_dan_nomornya_ikut_backdate(db_session, test_product, pabrik,
+                                                            test_user):
+    """PPIC kadang memasukkan batch yang produksinya sudah lewat (2026-12-02:
+    "nomor batch emang mau di backdate dulu"). Nomor batch disusun dari tanggal
+    batch, jadi membackdate tanggalnya cukup - tidak perlu mengetik nomornya."""
+    from utils.batch_scheduling_algorithm import buat_batch_manual
+
+    mesin, _ = pabrik
+    wo = _spk(db_session, test_product, mesin, qty=100)
+
+    dibuat, _ = buat_batch_manual(wo, [{'planned_qty': 100, 'scheduled_date': '2026-08-27',
+                                        'shift_number': 1}], test_user.id)
+    db.session.commit()
+
+    # Format nomor: <nomor mesin><urut><shift> <hari><huruf bulan> <tahun 2 angka>.
+    # H = bulan ke-8, jadi 27 Agustus 2026 -> "27H 26".
+    assert dibuat[0].batch_number == '911 27H 26'
+    assert dibuat[0].scheduled_date == date(2026, 8, 27)
+
+
+def test_usulan_bisa_dihitung_mulai_tanggal_lampau(db_session, test_product, pabrik):
+    from utils.batch_scheduling_algorithm import hitung_usulan
+
+    mesin, _ = pabrik
+    wo = _spk(db_session, test_product, mesin, qty=200)
+
+    h = hitung_usulan(wo, mulai=date(2026, 8, 26))
+
+    assert h['usulan'][0]['scheduled_date'] == '2026-08-26'
+    assert h['usulan'][0]['batch_number'].endswith('26H 26')

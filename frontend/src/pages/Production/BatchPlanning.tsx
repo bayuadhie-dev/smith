@@ -189,6 +189,11 @@ const angka = (v: number | null | undefined, desimal = 0) =>
 const PapanBatch: React.FC<{ workOrderId: number; onClose: () => void; onSelesai: () => void }> = ({ workOrderId, onClose, onSelesai }) => {
   const [data, setData] = useState<Usulan | null>(null);
   const [memuat, setMemuat] = useState(true);
+  // Tanggal mulai perhitungan. Dikosongkan = mulai hari ini. Dipakai PPIC untuk
+  // membackdate: nomor batch disusun dari tanggal batch, jadi menghitung mulai
+  // tanggal lampau sudah membuat nomornya ikut backdate - tidak perlu mengetik
+  // nomornya satu per satu seperti sebelumnya.
+  const [mulai, setMulai] = useState('');
   const [baris, setBaris] = useState<BarisKerja[]>([]);
   const [galat, setGalat] = useState<string | null>(null);
   const [peringatan, setPeringatan] = useState<string[]>([]);
@@ -197,7 +202,8 @@ const PapanBatch: React.FC<{ workOrderId: number; onClose: () => void; onSelesai
   useEffect(() => {
     let batal = false;
     setMemuat(true);
-    axiosInstance.get(`/api/batch-scheduling/work-orders/${workOrderId}/usulan-batch`)
+    axiosInstance.get(`/api/batch-scheduling/work-orders/${workOrderId}/usulan-batch`,
+                      { params: mulai ? { mulai } : {} })
       .then((r) => {
         if (batal) return;
         const d: Usulan = r.data;
@@ -209,7 +215,7 @@ const PapanBatch: React.FC<{ workOrderId: number; onClose: () => void; onSelesai
       .catch((e) => !batal && setGalat(e?.response?.data?.error || 'Gagal menghitung usulan batch.'))
       .finally(() => !batal && setMemuat(false));
     return () => { batal = true; };
-  }, [workOrderId]);
+  }, [workOrderId, mulai]);
 
   const rate = data?.rate_per_hour || 0;
   const jamBaris = (qty: number) => (rate > 0 ? qty / rate : 0);
@@ -328,6 +334,26 @@ const PapanBatch: React.FC<{ workOrderId: number; onClose: () => void; onSelesai
               <ul className="space-y-1">
                 {(data.catatan || []).map((c, i) => <li key={i}>· {c}</li>)}
               </ul>
+            </div>
+
+            <div className="flex flex-wrap items-end gap-3">
+              <label className="text-sm">
+                <div className="text-gray-500 dark:text-gray-400 mb-1">Hitung mulai tanggal</div>
+                <input
+                  type="date"
+                  value={mulai}
+                  onChange={(e) => setMulai(e.target.value)}
+                  className="px-2 py-1.5 border border-gray-300 dark:border-gray-600 rounded bg-white dark:bg-gray-900"
+                />
+              </label>
+              {mulai && (
+                <button onClick={() => setMulai('')} className="text-sm text-blue-600 hover:underline dark:text-blue-400 pb-2">
+                  mulai hari ini
+                </button>
+              )}
+              <div className="text-xs text-gray-400 pb-2 max-w-md">
+                Isi tanggal lampau kalau batch-nya mau di-backdate — nomor batch ikut tanggalnya.
+              </div>
             </div>
 
             <div className="overflow-x-auto border border-gray-200 dark:border-gray-700 rounded-lg">
