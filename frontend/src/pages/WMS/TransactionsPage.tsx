@@ -183,10 +183,28 @@ const COLUMN_CATALOG: ColumnDef[] = [
 // Delapan kolom, bukan dua belas. Arah sudah jadi panah di kolom Qty, dan
 // gudangnya sudah tercetak di bawah Saldo Gudang - dua kolom itu dulu cuma
 // mengulang yang sudah ada sambil melebarkan tabel.
-const DEFAULT_COLUMNS = [
-  'transaction_date', 'reference', 'movement_type_code', 'item', 'quantity',
-  'running_balance', 'total_cost', 'transaction_number',
+/** Satu daftar, dua pembaca.
+ *
+ *  Gudang membaca barang dan jumlahnya; Akuntansi membaca nilai, akun, dan
+ *  nomor jurnalnya. Satu susunan bawaan untuk keduanya selalu salah di salah
+ *  satu sisi - kemarin tabelnya dipersempit untuk gudang dan kolom andalan
+ *  Finance ikut hilang. Jadi disediakan dua susunan siap pakai. */
+const PRESET: { nama: string; keterangan: string; kolom: string[] }[] = [
+  {
+    nama: 'Gudang',
+    keterangan: 'Barang, jumlah, dan saldo per gudang',
+    kolom: ['transaction_date', 'reference', 'movement_type_code', 'item', 'quantity',
+            'running_balance', 'batch_number', 'location'],
+  },
+  {
+    nama: 'Akuntansi',
+    keterangan: 'Nilai, akun COA, dan nomor jurnalnya',
+    kolom: ['transaction_date', 'reference', 'movement_type_code', 'item', 'quantity',
+            'total_cost', 'resolved_account', 'accounting_entry_number'],
+  },
 ];
+
+const DEFAULT_COLUMNS = PRESET[0].kolom;
 
 const VIEW_KEY = 'wms_transactions';
 
@@ -829,8 +847,15 @@ const TransactionsPage: React.FC = () => {
                 ))}
               </div>
               <div className="flex items-center gap-2 mt-3 pt-2 border-t border-gray-100 dark:border-gray-800 flex-wrap">
-                <button onClick={resetColumnCatalog} className="text-xs text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-white"
-                        title="Kembali ke 8 kolom bawaan - tabelnya muat tanpa digeser ke samping">Kolom seperlunya</button>
+                <span className="text-xs text-gray-400">Susunan siap pakai:</span>
+                {PRESET.map((p) => (
+                  <button
+                    key={p.nama}
+                    onClick={() => setVisibleColumns(p.kolom)}
+                    title={p.keterangan}
+                    className="rounded border border-gray-200 px-2 py-0.5 text-xs text-gray-600 hover:border-primary-500 hover:text-primary-700 dark:border-gray-600 dark:text-gray-300"
+                  >{p.nama}</button>
+                ))}
                 <button
                   onClick={saveColumnCatalog}
                   disabled={catalogSaving}

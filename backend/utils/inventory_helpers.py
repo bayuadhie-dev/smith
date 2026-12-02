@@ -45,6 +45,21 @@ def derive_movement_type_code(txn):
     return '999', txn.transaction_type or 'Lainnya'
 
 
+def _satuan_barang(product_id, material_id):
+    """Satuan dasar barang, untuk dicatat bersama mutasinya."""
+    from models import db
+
+    if material_id:
+        from models.product import Material
+        m = db.session.get(Material, material_id)
+        return m.primary_uom if m else None
+    if product_id:
+        from models.product import Product
+        p = db.session.get(Product, product_id)
+        return p.primary_uom if p else None
+    return None
+
+
 def record_inventory_transaction(
     transaction_type, direction, quantity,
     product_id=None, material_id=None,
@@ -86,6 +101,11 @@ def record_inventory_transaction(
     from utils.timezone import get_local_now
 
     txn = InventoryTransaction(
+        # Satuan diambil dari master barangnya, bukan diminta ke pemanggil:
+        # tidak ada satu pun dari 17 pemanggil yang mengisinya, sehingga
+        # SELURUH baris mutasi tersimpan tanpa satuan dan kolom Qty di layar
+        # cuma berupa angka telanjang (ditemukan 2026-12-02).
+        uom=_satuan_barang(product_id, material_id),
         transaction_number=generate_number('TXN', InventoryTransaction, 'transaction_number'),
         transaction_type=transaction_type,
         # Tanggal boleh diisi pemanggil untuk pencatatan yang menyusul kejadiannya

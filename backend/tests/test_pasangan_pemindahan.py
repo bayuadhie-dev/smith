@@ -91,3 +91,32 @@ def test_pemindahan_tanpa_dokumen_asal_tidak_dipaksa_berpasangan(client, auth_he
 
     satu = next(x for x in baris if x['transaction_number'] == 'TXN-PSG-4')
     assert satu['pasangan'] is None
+
+
+def test_satuan_ikut_tercatat_di_mutasi(db_session, test_material, lokasi):
+    """Kolom uom ada sejak awal tapi tidak satu pun pemanggil mengisinya, jadi
+    SEMUA baris tersimpan tanpa satuan - di layar Qty cuma angka telanjang dan
+    subtotal tidak bisa memisahkan kilogram dari pcs (2026-12-02)."""
+    from models import db
+    from utils.inventory_helpers import record_inventory_transaction
+
+    a, b = lokasi
+    t = record_inventory_transaction(transaction_type='transfer_out', direction='out', quantity=5,
+                                     material_id=test_material.id, from_location_id=a.id,
+                                     to_location_id=b.id, created_by=1)
+    db.session.commit()
+
+    assert t.uom == test_material.primary_uom
+    assert t.uom, 'satuan tidak boleh kosong'
+
+
+def test_satuan_barang_jadi_ikut_terbaca(db_session, test_product, lokasi):
+    from models import db
+    from utils.inventory_helpers import record_inventory_transaction
+
+    a, _ = lokasi
+    t = record_inventory_transaction(transaction_type='stock_in', direction='in', quantity=3,
+                                     product_id=test_product.id, to_location_id=a.id, created_by=1)
+    db.session.commit()
+
+    assert t.uom == test_product.primary_uom
