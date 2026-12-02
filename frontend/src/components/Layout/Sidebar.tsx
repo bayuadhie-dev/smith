@@ -315,6 +315,7 @@ function SidebarContent({ collapsed = false, onToggleCollapse }: { collapsed?: b
             { name: 'Dashboard', href: '/app/production', icon: PresentationChartLineIcon },
             { name: 'SPK', description: 'Surat Perintah Kerja (Work Order)', href: '/app/production/work-orders', icon: ClipboardDocumentListIcon, permission: 'work_orders' },
             { name: 'Roll Spunlace', href: '/app/production/rolls', icon: ArrowPathIcon },
+            { name: 'Laporan Batch', href: '/app/production/batch-records', icon: ClipboardDocumentCheckIcon },
             { name: 'Stok WIP', href: '/app/production/wip-stock', icon: ArchiveBoxIcon },
             { name: 'Persetujuan Produksi', href: '/app/production/approvals', icon: ClipboardDocumentCheckIcon },
             {
@@ -324,9 +325,21 @@ function SidebarContent({ collapsed = false, onToggleCollapse }: { collapsed?: b
               ]
             },
             {
-              name: 'Jadwal', icon: CalendarDaysIcon, isSubMenu: true, subChildren: [
-                { name: 'Jadwal Mingguan', href: '/app/production/scheduling' },
+              // Satu pintu untuk perencanaan produksi. Sebelumnya terpencar di
+              // tiga tempat - "Jadwal" (mingguan/bulanan), "Batch"
+              // (perencanaan + master resep), dan Rencana Produksi yang tidak
+              // punya menu sama sekali walau halamannya berfungsi. Urutannya
+              // mengikuti alur kerjanya, dari rencana sampai penjadwalan mesin.
+              name: 'Perencanaan Produksi', icon: CalendarDaysIcon, isSubMenu: true, subChildren: [
+                { name: 'Rencana Produksi', href: '/app/production/planning' },
                 { name: 'Jadwal Bulanan', href: '/app/production/monthly-schedule' },
+                { name: 'Jadwal Mingguan', href: '/app/production/scheduling' },
+                { name: 'Perencanaan Batch', href: '/app/production/batch-planning' },
+                // Resep produksi dan kalender dasar sebenarnya ada di bawah
+                // Pengaturan - PPIC tidak akan pernah menemukannya dari menu
+                // Produksi. Ditarik ke sini, halamannya tetap yang itu juga.
+                { name: 'Resep & Kalender Batch', href: '/app/settings/batch-scheduling' },
+                { name: 'Override Kalender Mesin', href: '/app/production/batch-scheduling' },
               ]
             },
             {
@@ -341,13 +354,6 @@ function SidebarContent({ collapsed = false, onToggleCollapse }: { collapsed?: b
                 { name: 'Converting', href: '/app/production/converting' },
                 { name: 'Konversi Barang Jadi', href: '/app/production/fg-conversion' },
                 { name: 'Changeover Mesin', href: '/app/production/changeovers' },
-              ]
-            },
-            {
-              name: 'Batch', icon: CalendarDaysIcon, isSubMenu: true, subChildren: [
-                { name: 'Penjadwalan Batch', href: '/app/production/batch-scheduling' },
-                { name: 'Laporan Batch', href: '/app/production/batch-records' },
-                { name: 'Perencanaan Batch', href: '/app/production/batch-planning' },
               ]
             },
             {

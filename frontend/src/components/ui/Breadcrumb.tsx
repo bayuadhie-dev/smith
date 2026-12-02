@@ -59,7 +59,7 @@ const routeLabels: Record<string, string> = {
   // Production
   'production': 'Production',
   'work-orders': 'SPK',
-  'scheduling': 'Scheduling',
+  'scheduling': 'Jadwal Mingguan',
   'mrp': 'MRP',
   'demand-planning': 'Demand Planning',
   'capacity-planning': 'Capacity Planning',
@@ -137,7 +137,10 @@ const routeLabels: Record<string, string> = {
   'account-preferences': 'Preferensi Akun',
   'kpi-targets': 'Target KPI',
   'netto-deductions': 'Potongan Netto',
-  'batch-scheduling': 'Penjadwalan Batch',
+  'batch-scheduling': 'Resep & Kalender Batch',
+  'batch-planning': 'Perencanaan Batch',
+  'monthly-schedule': 'Jadwal Bulanan',
+  'planning': 'Rencana Produksi',
   // Aksi
   'new': 'Baru',
   'edit': 'Ubah',
