@@ -292,10 +292,9 @@ def build_sales_order_produksi():
     o += flow(notes_side(14, 136, 182, 26))
     o += flow([L('Dokumen ini tidak memuat harga. Untuk nilai pesanan, lihat cetakan Pesanan '
                  'Penjualan versi Finance.', 14, 166, 182, 5, fs=8, color=MUTED)])
-    # Satu tanda tangan saja. Kolom "Diterima produksi" dicabut atas permintaan
-    # produksi (2026-12-02): dokumennya dibagikan, bukan diserahterimakan, jadi
-    # kolom yang tidak pernah diisi cuma memenuhi kertas.
-    o += flow(signatures(14, 182, 176, ['Dibuat oleh,'],
+    # Kolom kedua berbunyi "Diterima," saja - kata "produksi" dicabut atas
+    # permintaan produksi (2026-12-02), kolomnya tetap ada untuk diteken.
+    o += flow(signatures(14, 182, 176, ['Dibuat oleh,', 'Diterima,'],
                          caption_paths={0: 'prepared_by_name'}))
     return o, 'A4', 'portrait', None, None
 
