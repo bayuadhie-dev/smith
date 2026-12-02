@@ -149,10 +149,14 @@ interface ColumnDef {
 }
 
 const COLUMN_CATALOG: ColumnDef[] = [
-  { key: 'transaction_number', label: 'No. Dokumen', sortKey: 'transaction_number' },
-  { key: 'movement_type_code', label: 'Kode Gerakan', sortKey: 'transaction_type' },
+  { key: 'transaction_number', label: 'Dokumen', sortKey: 'transaction_number' },
+  // Nama gerakannya dipindah ke tooltip: dicetak penuh di tiap baris, kolom ini
+  // sendirian memakan sepertiga lebar tabel (keluhan 2026-12-02).
+  { key: 'movement_type_code', label: 'Gerakan', sortKey: 'transaction_type',
+    hint: 'Kode gerakan ala SAP. Arahkan kursor ke kodenya untuk nama lengkapnya.' },
   { key: 'direction', label: 'Arah', align: 'center' },
   { key: 'item', label: 'Barang' },
+  // Arah ikut di sini sebagai panah, jadi kolom Arah tidak perlu ditampilkan lagi.
   { key: 'quantity', label: 'Qty', sortKey: 'quantity', align: 'right' },
   // Reconstructed read-time (not a stored snapshot - see get_running_balances()
   // in routes/wms_advanced.py), cumulative per item PER GUDANG, ordered
@@ -161,21 +165,24 @@ const COLUMN_CATALOG: ColumnDef[] = [
   // visible page by this column wouldn't reflect the true running order anyway.
   { key: 'running_balance', label: 'Saldo Gudang', align: 'right',
     hint: 'Saldo barang ini di gudang yang tertulis di bawah angkanya: gudang asal untuk baris keluar, gudang tujuan untuk baris masuk. Sama seperti kartu stok gudang.' },
-  { key: 'total_cost', label: 'Nilai (Rp)', sortKey: 'total_cost', align: 'right' },
-  { key: 'resolved_account', label: 'Akun COA' },
-  { key: 'accounting_entry_number', label: 'No. Jurnal' },
+  { key: 'total_cost', label: 'Nilai', sortKey: 'total_cost', align: 'right' },
+  { key: 'resolved_account', label: 'Akun' },
+  { key: 'accounting_entry_number', label: 'Jurnal' },
   { key: 'batch_number', label: 'Batch', sortKey: 'batch_number' },
-  { key: 'location', label: 'Lokasi Asal/Tujuan' },
+  { key: 'location', label: 'Gudang Asal/Tujuan' },
   { key: 'unit_cost', label: 'Unit Cost', align: 'right' },
-  { key: 'reference', label: 'Dokumen Sumber' },
+  { key: 'reference', label: 'Sumber' },
   { key: 'machine_shift', label: 'Mesin / Shift' },
-  { key: 'transaction_date', label: 'Tgl Posting', sortKey: 'transaction_date' },
+  { key: 'transaction_date', label: 'Tanggal', sortKey: 'transaction_date' },
   { key: 'created_by', label: 'Dibuat Oleh' },
 ];
 
+// Delapan kolom, bukan dua belas. Arah sudah jadi panah di kolom Qty, dan
+// gudangnya sudah tercetak di bawah Saldo Gudang - dua kolom itu dulu cuma
+// mengulang yang sudah ada sambil melebarkan tabel.
 const DEFAULT_COLUMNS = [
-  'transaction_number', 'movement_type_code', 'direction', 'item', 'quantity', 'running_balance',
-  'location', 'total_cost', 'resolved_account', 'accounting_entry_number', 'reference', 'transaction_date',
+  'transaction_number', 'transaction_date', 'movement_type_code', 'item', 'quantity',
+  'running_balance', 'total_cost', 'reference',
 ];
 
 const VIEW_KEY = 'wms_transactions';
@@ -489,7 +496,6 @@ const TransactionsPage: React.FC = () => {
             <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[11px] font-semibold bg-gray-100 text-gray-700 dark:bg-gray-700 dark:text-gray-200" title={txn.movement_type_label}>
               {txn.movement_type_code}
             </span>
-            <span className="ml-1 font-sans text-[11px] text-gray-400">{txn.movement_type_label}</span>
           </>
         );
       case 'direction':
@@ -500,13 +506,21 @@ const TransactionsPage: React.FC = () => {
         );
       case 'item':
         return (
-          <div className="font-sans">
-            <div className="font-medium text-gray-900 dark:text-white">{txn.item_name}</div>
+          <div className="font-sans max-w-[16rem]">
+            <div className="truncate font-medium text-gray-900 dark:text-white" title={txn.item_name}>{txn.item_name}</div>
             <div className="text-[11px] text-gray-400">{txn.item_code}</div>
           </div>
         );
       case 'quantity':
-        return <>{txn.quantity.toLocaleString('id-ID')} <span className="text-gray-400 text-[11px]">{txn.uom}</span></>;
+        return (
+          <span className="inline-flex items-center justify-end gap-1 whitespace-nowrap" title={txn.direction === 'in' ? 'Masuk' : 'Keluar'}>
+            {txn.direction === 'in'
+              ? <ArrowDownIcon className="h-3.5 w-3.5 shrink-0 text-green-600 dark:text-green-400" aria-label="Masuk" />
+              : <ArrowUpIcon className="h-3.5 w-3.5 shrink-0 text-red-600 dark:text-red-400" aria-label="Keluar" />}
+            {txn.quantity.toLocaleString('id-ID')}
+            <span className="text-gray-400 text-[11px]">{txn.uom}</span>
+          </span>
+        );
       case 'running_balance':
         // Saldo ini milik SATU gudang (asal untuk baris keluar, tujuan untuk
         // baris masuk). Nama gudangnya ikut dicetak di bawah angkanya: kolom
@@ -777,7 +791,8 @@ const TransactionsPage: React.FC = () => {
                 ))}
               </div>
               <div className="flex items-center gap-2 mt-3 pt-2 border-t border-gray-100 dark:border-gray-800 flex-wrap">
-                <button onClick={resetColumnCatalog} className="text-xs text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-white">Reset Default</button>
+                <button onClick={resetColumnCatalog} className="text-xs text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-white"
+                        title="Kembali ke 8 kolom bawaan - tabelnya muat tanpa digeser ke samping">Kolom seperlunya</button>
                 <button
                   onClick={saveColumnCatalog}
                   disabled={catalogSaving}
@@ -824,7 +839,7 @@ const TransactionsPage: React.FC = () => {
                         key={key}
                         onClick={() => handleSort(col)}
                         title={col.hint}
-                        className={`px-3 py-2.5 ${alignClass} text-[11px] font-semibold text-gray-500 uppercase ${col.sortKey ? 'cursor-pointer hover:text-gray-800 select-none dark:hover:text-white' : ''} dark:text-gray-400`}
+                        className={`px-2 py-2.5 ${alignClass} text-[11px] font-semibold text-gray-500 uppercase ${col.sortKey ? 'cursor-pointer hover:text-gray-800 select-none dark:hover:text-white' : ''} dark:text-gray-400`}
                       >
                         <span className="inline-flex items-center gap-1">
                           {col.label}
@@ -844,7 +859,7 @@ const TransactionsPage: React.FC = () => {
                       const col = COLUMN_CATALOG.find((c) => c.key === key);
                       const alignClass = col?.align === 'right' ? 'text-right' : col?.align === 'center' ? 'text-center' : 'text-left';
                       return (
-                        <td key={key} className={`px-3 py-2 whitespace-nowrap ${alignClass}`}>
+                        <td key={key} className={`px-2 py-2 whitespace-nowrap ${alignClass}`}>
                           {renderCell(txn, key)}
                         </td>
                       );
@@ -862,7 +877,7 @@ const TransactionsPage: React.FC = () => {
                       if (idx === 0) content = 'Subtotal (halaman ini)';
                       else if (key === 'quantity') content = pageSubtotal('quantity').toLocaleString('id-ID');
                       else if (key === 'total_cost') content = formatRupiah(pageSubtotal('total_cost'));
-                      return <td key={key} className={`px-3 py-2 ${alignClass}`}>{content}</td>;
+                      return <td key={key} className={`px-2 py-2 ${alignClass}`}>{content}</td>;
                     })}
                   </tr>
                 </tfoot>
