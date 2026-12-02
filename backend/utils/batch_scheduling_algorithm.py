@@ -92,19 +92,30 @@ def slot_kerja(machine_id, mulai, maks_hari=MAKS_HARI_USULAN, shift_mulai=1):
     return slot
 
 
-def akhir_batch(machine_id, tanggal, shift, jam, maks_hari=MAKS_HARI_USULAN):
-    """(tanggal, shift) tempat batch yang mulai di sini selesai.
+def rentang_batch(machine_id, tanggal, shift, jam, maks_hari=MAKS_HARI_USULAN):
+    """Daftar (tanggal, shift) yang dilalui batch yang mulai di sini.
 
     Satu batch boleh berjalan melewati batas shift - resep nyata di pabrik ini
-    ada yang 12,07 jam per batch sementara 1 shift 8 jam.
+    ada yang 12,07 jam per batch sementara 1 shift 8 jam. Dipakai juga oleh
+    dropdown batch di layar input produksi shift: shift kedua harus bisa
+    memilih batch yang mulainya di shift pertama.
     """
     slot = slot_kerja(machine_id, tanggal, maks_hari, shift)
+    if not slot:
+        return [(tanggal, shift)]
+    lalu = []
     butuh = jam
-    for i, s in enumerate(slot):
+    for s in slot:
+        lalu.append((s['tanggal'], s['shift']))
         butuh -= s['kapasitas_jam']
         if butuh <= 1e-9:
-            return s['tanggal'], s['shift']
-    return (slot[-1]['tanggal'], slot[-1]['shift']) if slot else (tanggal, shift)
+            break
+    return lalu
+
+
+def akhir_batch(machine_id, tanggal, shift, jam, maks_hari=MAKS_HARI_USULAN):
+    """(tanggal, shift) tempat batch yang mulai di sini selesai."""
+    return rentang_batch(machine_id, tanggal, shift, jam, maks_hari)[-1]
 
 
 def resep_terpilih(work_order, recipe_id=None):

@@ -88,6 +88,11 @@ interface ScheduledBatch {
   planned_qty: number | null;
   remaining_qty: number | null;
   status: string;
+  // Satu batch bisa berjalan melewati batas shift, jadi batch yang muncul di
+  // shift ini belum tentu mulai di sini: 'mulai' / 'lanjutan' / 'tertinggal'.
+  peran?: 'mulai' | 'lanjutan' | 'tertinggal';
+  scheduled_date?: string | null;
+  shift_number?: number | null;
 }
 
 // Downtime category limits
@@ -583,10 +588,16 @@ const ProductionInput: React.FC = () => {
                   {scheduledBatches.map((b) => (
                     <option key={b.id} value={b.id}>
                       {b.batch_number} — {b.product_name} (sisa {b.remaining_qty})
+                      {b.peran === 'lanjutan' ? ` · lanjutan dari shift ${b.shift_number}` : ''}
+                      {b.peran === 'tertinggal' ? ` · tertinggal, jadwal ${b.scheduled_date}` : ''}
                     </option>
                   ))}
                 </select>
-                <p className="text-xs text-gray-400 mt-1">Isi kalau produksi ini bagian dari batch yang sudah di-approve PPIC (Batch Scheduling).</p>
+                <p className="text-xs text-gray-400 mt-1">
+                  Isi kalau produksi ini bagian dari batch yang sudah di-approve PPIC.
+                  Batch yang mulainya di shift sebelumnya ikut muncul sebagai "lanjutan" —
+                  satu batch bisa berjalan lebih panjang dari satu shift.
+                </p>
               </div>
             </div>
           </div>

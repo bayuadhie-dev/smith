@@ -719,9 +719,20 @@ def get_batches():
 @jwt_required()
 @require_permission('work_orders.view')
 def get_batches_available_for_shift():
-    """Batch yang bisa dipilih staf saat input ShiftProduction: status approved/in_progress,
-    cocok machine_id + scheduled_date + shift_number dengan konteks input saat itu (§8, §9 R9).
-    Batch completed otomatis tidak muncul lagi (qty sudah terpenuhi)."""
+    """Batch yang bisa dipilih staf saat input ShiftProduction.
+
+    Dulu disaring `scheduled_date == tanggal AND shift_number == shift` - batch
+    hanya muncul di shift tempat dia MULAI. Sejak satu batch boleh berjalan
+    melewati batas shift (resep Octenic 12,07 jam vs shift 8 jam), aturan itu
+    membuat operator shift kedua tidak bisa memilih batch yang sedang dia
+    kerjakan sama sekali. Sekarang yang muncul:
+
+      - mulai      : shift ini memang tempat batch itu dimulai
+      - lanjutan   : batch mulai di shift sebelumnya dan masih berjalan di sini
+      - tertinggal : rentangnya sudah lewat tapi qty-nya belum terpenuhi,
+                     supaya catatan yang terlambat masih bisa dimasukkan
+
+    Batch completed tidak muncul lagi (qty sudah terpenuhi)."""
     try:
         machine_id = request.args.get('machine_id', type=int)
         target_date = _parse_date(request.args.get('date'))
@@ -729,16 +740,40 @@ def get_batches_available_for_shift():
         if not machine_id or not target_date or not shift_number:
             return jsonify({'error': 'machine_id, date, dan shift_number wajib diisi'}), 400
 
-        batches = ProductionBatch.query.filter(
+        from utils.batch_scheduling_algorithm import jam_untuk_qty, rentang_batch
+
+        # Batas 30 hari ke belakang: cukup untuk batch yang menerus beberapa
+        # shift dan untuk catatan yang terlambat, tanpa menyeret batch purba.
+        kandidat = ProductionBatch.query.filter(
             ProductionBatch.machine_id == machine_id,
-            ProductionBatch.scheduled_date == target_date,
-            ProductionBatch.shift_number == shift_number,
+            ProductionBatch.scheduled_date <= target_date,
+            ProductionBatch.scheduled_date >= target_date - timedelta(days=30),
             ProductionBatch.status.in_(['approved', 'in_progress']),
-        ).order_by(ProductionBatch.sequence_in_shift).all()
+        ).order_by(ProductionBatch.scheduled_date, ProductionBatch.shift_number,
+                   ProductionBatch.sequence_in_shift).all()
+
+        batches = []
+        peran = {}
+        for b in kandidat:
+            if not b.scheduled_date or not b.shift_number or not b.recipe:
+                continue
+            jam = jam_untuk_qty(b.recipe, b.planned_qty)
+            lalu = rentang_batch(b.machine_id, b.scheduled_date, b.shift_number, jam)
+            kini = (target_date, shift_number)
+            if kini in lalu:
+                peran[b.id] = 'mulai' if lalu[0] == kini else 'lanjutan'
+            elif lalu[-1] < kini and float(b.realized_qty or 0) < float(b.planned_qty or 0):
+                peran[b.id] = 'tertinggal'
+            else:
+                continue
+            batches.append(b)
 
         return jsonify({
             'batches': [{
                 'id': b.id,
+                'peran': peran[b.id],
+                'scheduled_date': b.scheduled_date.isoformat() if b.scheduled_date else None,
+                'shift_number': b.shift_number,
                 'batch_number': b.batch_number,
                 'work_order_id': b.work_order_id,
                 'wo_number': b.work_order.wo_number if b.work_order else None,
