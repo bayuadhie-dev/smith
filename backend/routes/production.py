@@ -122,13 +122,18 @@ def get_machines():
         try:
             redis_url = os.getenv('REDIS_URL', 'redis://localhost:6379/0')
             r = redis.from_url(redis_url)
-            cached_data = r.get('production_machines')
+            cached_data = r.get('production_machines_v2')
             if cached_data:
                 return jsonify(json.loads(cached_data)), 200
         except Exception as cache_error:
             print(f"Redis cache error (using fallback): {cache_error}")
         
         machines = Machine.query.filter_by(is_active=True).all()
+        from utils.machine_capacity import efisiensi_nyata_banyak
+        from utils.timezone import get_local_today
+        hari_ini = get_local_today()
+        nyata = efisiensi_nyata_banyak([m.id for m in machines],
+                                       hari_ini - timedelta(days=30), hari_ini)
         result = {
             'machines': [{
                 'id': m.id,
@@ -143,8 +148,17 @@ def get_machines():
                 'department': m.department,
                 'capacity_per_hour': float(m.capacity_per_hour) if m.capacity_per_hour else None,
                 'capacity_uom': m.capacity_uom,
-                'efficiency': float(m.efficiency) if m.efficiency else 100,
-                'availability': float(m.availability) if m.availability else 100,
+                # Dulu: float(m.efficiency) if m.efficiency else 100 - dua kolom
+                # tetap yang tidak pernah dihitung dari apa pun, dan karena NULL
+                # untuk semua mesin, API melaporkannya sebagai 100% (2026-12-02).
+                # Sekarang dihitung dari catatan produksi shift 30 hari terakhir,
+                # dan None kalau catatannya belum ada.
+                'efficiency': (nyata.get(m.id) or {}).get('performa'),
+                'availability': (nyata.get(m.id) or {}).get('ketersediaan'),
+                'oee': (nyata.get(m.id) or {}).get('oee'),
+                'mutu': (nyata.get(m.id) or {}).get('mutu'),
+                'jumlah_shift_tercatat': (nyata.get(m.id) or {}).get('jumlah_shift', 0),
+                'efisiensi_sebab': (nyata.get(m.id) or {}).get('sebab'),
                 'last_maintenance': m.last_maintenance.isoformat() if m.last_maintenance else None,
                 'next_maintenance': m.next_maintenance.isoformat() if m.next_maintenance else None,
                 'installation_date': m.installation_date.isoformat() if m.installation_date else None,
@@ -158,7 +172,7 @@ def get_machines():
         try:
             redis_url = os.getenv('REDIS_URL', 'redis://localhost:6379/0')
             r = redis.from_url(redis_url)
-            r.setex('production_machines', 600, json.dumps(result))
+            r.setex('production_machines_v2', 600, json.dumps(result))
         except Exception as cache_error:
             print(f"Redis cache set error (continuing without cache): {cache_error}")
         
@@ -291,7 +305,7 @@ def get_or_update_machine(id):
             try:
                 redis_url = os.getenv('REDIS_URL', 'redis://localhost:6379/0')
                 r = redis.from_url(redis_url)
-                r.delete('production_machines')
+                r.delete('production_machines_v2')
                 r.delete(f'machine_{id}')
             except Exception as cache_error:
                 print(f"Redis cache invalidation error (continuing): {cache_error}")
@@ -342,6 +356,69 @@ def get_or_update_machine(id):
     except Exception as e:
         db.session.rollback()
         return jsonify({'error': str(e)}), 500
+
+# ─────────────────────────────────────────────
+# KAPASITAS & EFISIENSI MESIN
+#
+# Kolom machines.capacity_per_hour/capacity_uom sudah lama ada tapi tidak pernah
+# dibaca siapa pun, sementara daftar mesin memajang machines.efficiency dan
+# availability - dua kolom berisi angka tetap yang tidak dihitung dari apa pun.
+# Dibereskan 2026-12-02: kapasitas jadi isian yang berarti, efisiensinya
+# dihitung dari catatan produksi shift, dan kalau datanya belum ada yang
+# dikembalikan sebabnya - bukan 0, bukan 100.
+# ─────────────────────────────────────────────
+@production_bp.route('/machines/kapasitas', methods=['GET'])
+@jwt_required()
+@require_permission('production.view')
+def daftar_kapasitas_mesin():
+    """Kapasitas terpasang tiap mesin + efisiensi rencana & nyata.
+
+    ?dari=&sampai= membatasi rentang catatan produksi yang dihitung
+    (bawaan: 30 hari terakhir).
+    """
+    from utils.machine_capacity import daftar_kapasitas
+    from utils.timezone import get_local_today
+
+    try:
+        hari_ini = get_local_today()
+        dari = request.args.get('dari')
+        sampai = request.args.get('sampai')
+        dari = datetime.fromisoformat(dari).date() if dari else hari_ini - timedelta(days=30)
+        sampai = datetime.fromisoformat(sampai).date() if sampai else hari_ini
+        if dari > sampai:
+            return jsonify({'error': 'Tanggal "dari" melewati tanggal "sampai".'}), 400
+        return jsonify({
+            'dari': dari.isoformat(), 'sampai': sampai.isoformat(),
+            'machines': daftar_kapasitas(dari, sampai),
+        }), 200
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+
+@production_bp.route('/machines/<int:id>/kapasitas', methods=['PUT'])
+@jwt_required()
+@require_permission('production.edit')
+def simpan_kapasitas_mesin(id):
+    """Isian kapasitas mesin: per jam, satuannya, target efisiensinya."""
+    from utils.machine_capacity import ringkas_mesin, simpan_kapasitas
+    from utils.timezone import get_local_today
+
+    try:
+        machine = Machine.query.get(id)
+        if not machine:
+            return jsonify({'error': 'Mesin tidak ditemukan'}), 404
+        simpan_kapasitas(machine, request.get_json() or {})
+        db.session.commit()
+        hari_ini = get_local_today()
+        return jsonify({'message': f'Kapasitas {machine.code} disimpan.',
+                        'machine': ringkas_mesin(machine, hari_ini - timedelta(days=30), hari_ini)}), 200
+    except ValueError as e:
+        db.session.rollback()
+        return jsonify({'error': str(e)}), 400
+    except Exception as e:
+        db.session.rollback()
+        return jsonify({'error': str(e)}), 500
+
 
 @production_bp.route('/machines', methods=['POST'])
 @jwt_required()

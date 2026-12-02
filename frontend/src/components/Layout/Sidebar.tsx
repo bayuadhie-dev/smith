@@ -376,6 +376,10 @@ function SidebarContent({ collapsed = false, onToggleCollapse }: { collapsed?: b
             {
               name: 'Sumber Daya', icon: CogIcon, isSubMenu: true, subChildren: [
                 { name: 'Data Mesin', href: '/app/production/machines' },
+                // Kapasitas terpasang per mesin + efisiensi rencana/nyata.
+                // Dulu kolomnya ada di basis data tapi tidak ada layarnya dan
+                // tidak dibaca siapa pun (2026-12-02).
+                { name: 'Kapasitas & Efisiensi Mesin', href: '/app/production/machine-capacity' },
                 { name: 'Pusat Kerja (Work Center)', href: '/app/production/work-center' },
               ]
             },

@@ -345,6 +345,17 @@ def hitung_usulan(work_order, recipe=None, mulai=None, shift_mulai=1, maks_hari=
                 f'1 batch memakai {1 / batch_per_shift:.2f} shift dan berjalan melewati '
                 f'batas shift.'
             )
+    # Kecepatan resep dibanding kapasitas terpasang mesin - supaya PPIC melihat
+    # kalau resepnya dijadwalkan jauh di bawah kemampuan mesinnya.
+    from utils.machine_capacity import efisiensi_resep
+    for r in efisiensi_resep(mesin):
+        if r['recipe_id'] == recipe.id and r['efisiensi'] is not None:
+            catatan.append(
+                f'Kecepatan resep ini {r["efisiensi"]:.2f}% dari kapasitas terpasang '
+                f'{mesin.code} ({float(mesin.capacity_per_hour):,.0f} {satuan}/jam).'
+            )
+            break
+
     catatan.append(
         f'Sisa SPK {float(sisa):,.0f} {satuan} ÷ {float(batch_size):,.0f} = {len(ukuran)} batch'
         + (f' (batch terakhir {float(sisa_terakhir):,.0f} {satuan}).' if sisa_terakhir > 0 else '.')

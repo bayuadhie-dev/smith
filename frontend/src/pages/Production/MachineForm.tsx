@@ -48,7 +48,7 @@ const navigate = useNavigate()
       machine_type: 'manufacturing',
       status: 'idle',
       capacity: 0,
-      uom: 'units/hour',
+      uom: '',
       default_speed: 0,
       target_efficiency: 60,
       is_active: true
@@ -272,39 +272,53 @@ const navigate = useNavigate()
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
             <div>
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-2">
+                Kapasitas per Jam
               </label>
               <NumberInput
                 {...register('capacity', { min: 0 })}
                 className="input"
-                placeholder="Production capacity"
+                placeholder="misal 792"
               />
+              <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                Kapasitas terpasang mesin ini. Per shift dan per hari dihitung dari kalender —
+                lihat Kapasitas &amp; Efisiensi Mesin.
+              </p>
             </div>
 
             <div>
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-2">
-                Unit of Measure
+                Satuan Kapasitas
               </label>
               <select
                 {...register('uom')}
                 className="input"
               >
-                <option value="units/hour">Units per Hour</option>
-                <option value="kg/hour">KG per Hour</option>
-                <option value="meters/hour">Meters per Hour</option>
-                <option value="pieces/hour">Pieces per Hour</option>
+                <option value="">— pilih satuan —</option>
+                <option value="PCK/jam">PCK per jam</option>
+                <option value="PCS/jam">PCS per jam</option>
+                <option value="KG/jam">KG per jam</option>
+                <option value="METER/jam">Meter per jam</option>
+                <option value="ROLL/jam">Roll per jam</option>
+                <option value="CTN/jam">Karton per jam</option>
+                {!!watch('uom') && !['PCK/jam', 'PCS/jam', 'KG/jam', 'METER/jam', 'ROLL/jam', 'CTN/jam'].includes(watch('uom') as string) && (
+                  <option value={watch('uom')}>{watch('uom')}</option>
+                )}
               </select>
+              <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                Harus sebanding dengan satuan produknya, kalau tidak efisiensinya tidak bisa dihitung.
+              </p>
             </div>
 
             <div>
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-2">
-                Default Speed (pcs/menit)
+                Kecepatan Bawaan (pcs/menit)
               </label>
               <NumberInput
                 {...register('default_speed', { min: 0 })}
                 className="input"
-                placeholder="Speed mesin untuk perhitungan efisiensi"
+                placeholder="misal 120"
               />
-              <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">Speed default untuk input produksi (pcs per menit)</p>
+              <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">Dipakai mengisi awal layar input produksi shift (pcs per menit)</p>
             </div>
 
             <div>
@@ -314,9 +328,9 @@ const navigate = useNavigate()
               <NumberInput
                 {...register('target_efficiency', { min: 0, max: 100 })}
                 className="input"
-                placeholder="60"
+                placeholder="misal 80"
               />
-              <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">Target efisiensi mesin (default 60%)</p>
+              <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">Dipakai menandai efisiensi yang di bawah target</p>
             </div>
 
             <div>

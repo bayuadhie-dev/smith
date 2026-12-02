@@ -32,8 +32,13 @@ interface Machine {
   department?: string
   capacity_per_hour?: number
   capacity_uom?: string
-  efficiency: number
-  availability: number
+  // null kalau belum ada catatan produksi shift - jangan ditampilkan sebagai 0.
+  efficiency: number | null
+  availability: number | null
+  oee?: number | null
+  mutu?: number | null
+  jumlah_shift_tercatat?: number
+  efisiensi_sebab?: string | null
   last_maintenance?: string
   next_maintenance?: string
   notes?: string
@@ -218,17 +223,31 @@ const [machines, setMachines] = useState<Machine[]>([])
                 )}
               </div>
 
-              {/* Efficiency Metrics */}
-              <div className="grid grid-cols-2 gap-3 mb-4">
-                <div className="text-center">
-                  <div className="text-lg font-bold text-green-600 dark:text-green-400">{machine.efficiency}%</div>
-                  <div className="text-xs text-gray-600 dark:text-gray-300">Efficiency</div>
+              {/* Efisiensi 30 hari terakhir. Dulu dua angka ini diambil dari
+                  kolom machines.efficiency/availability - kolom tetap yang tidak
+                  pernah dihitung, dan karena NULL dilaporkan API sebagai 100%
+                  lalu dipajang hijau tebal (2026-12-02). Sekarang dari catatan
+                  produksi shift, dan kalau belum ada ya dikatakan belum ada. */}
+              {machine.jumlah_shift_tercatat ? (
+                <div className="grid grid-cols-2 gap-3 mb-4">
+                  <div className="text-center">
+                    <div className="text-lg font-bold text-gray-900 dark:text-white">
+                      {machine.efficiency == null ? '—' : `${machine.efficiency}%`}
+                    </div>
+                    <div className="text-xs text-gray-600 dark:text-gray-300">Performa</div>
+                  </div>
+                  <div className="text-center">
+                    <div className="text-lg font-bold text-gray-900 dark:text-white">
+                      {machine.availability == null ? '—' : `${machine.availability}%`}
+                    </div>
+                    <div className="text-xs text-gray-600 dark:text-gray-300">Ketersediaan</div>
+                  </div>
                 </div>
-                <div className="text-center">
-                  <div className="text-lg font-bold text-blue-600 dark:text-blue-400">{machine.availability}%</div>
-                  <div className="text-xs text-gray-600 dark:text-gray-300">Ketersediaan</div>
+              ) : (
+                <div className="mb-4 text-xs text-gray-400 text-center">
+                  Belum ada catatan produksi 30 hari terakhir
                 </div>
-              </div>
+              )}
 
               {/* Maintenance Info */}
               {machine.next_maintenance && (

@@ -38,8 +38,8 @@ interface Machine {
   department?: string;
   capacity_per_hour?: number;
   capacity_uom?: string;
-  efficiency: number;
-  availability: number;
+  efficiency: number | null;
+  availability: number | null;
   installation_date?: string;
   last_maintenance?: string;
   next_maintenance?: string;
@@ -249,9 +249,11 @@ const MachineDetail: React.FC = () => {
     );
   }
 
-  const avgOEE = oeeHistory.length > 0 
+  // Dulu jatuh ke (machine.efficiency || 100): mesin tanpa satu pun catatan
+  // produksi tampil 100% OEE. Sekarang null, dan layarnya menulis "belum ada".
+  const avgOEE = oeeHistory.length > 0
     ? (oeeHistory.reduce((sum, d) => sum + d.oee, 0) / oeeHistory.length).toFixed(1)
-    : (machine.efficiency || 100);
+    : (machine.efficiency == null ? null : machine.efficiency);
 
   const totalDowntime = downtimeRecords.reduce((sum, d) => sum + d.duration_minutes, 0);
 
@@ -373,7 +375,9 @@ const MachineDetail: React.FC = () => {
             <div className="bg-white dark:bg-gray-800 rounded-lg shadow-sm border p-6">
               <h3 className="text-sm font-medium text-gray-500 dark:text-gray-400 mb-2">Rata-rata OEE (30 hari)</h3>
               <div className="flex items-end gap-2">
-                <span className="text-3xl font-bold text-blue-600 dark:text-blue-400">{avgOEE}%</span>
+                <span className="text-3xl font-bold text-gray-900 dark:text-white">
+                  {avgOEE == null ? 'belum ada data' : `${avgOEE}%`}
+                </span>
               </div>
               <div className="mt-4 h-16">
                 <ResponsiveContainer width="100%" height="100%">
@@ -387,7 +391,9 @@ const MachineDetail: React.FC = () => {
             <div className="bg-white dark:bg-gray-800 rounded-lg shadow-sm border p-6">
               <h3 className="text-sm font-medium text-gray-500 dark:text-gray-400 mb-2">Ketersediaan</h3>
               <div className="flex items-end gap-2">
-                <span className="text-3xl font-bold text-green-600 dark:text-green-400">{machine.availability || 100}%</span>
+                <span className="text-3xl font-bold text-gray-900 dark:text-white">
+                  {machine.availability == null ? 'belum ada data' : `${machine.availability}%`}
+                </span>
               </div>
             </div>
 

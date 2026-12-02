@@ -131,6 +131,7 @@ const PurchaseReturnDetail = lazy(() => muat(() => import('./pages/Purchasing/Pu
 const PurchaseReturnForm = lazy(() => muat(() => import('./pages/Purchasing/PurchaseReturnForm')))
 const MachineList = lazy(() => muat(() => import('./pages/Production/MachineList')))
 const MachineForm = lazy(() => muat(() => import('./pages/Production/MachineForm')))
+const MachineCapacity = lazy(() => muat(() => import('./pages/Production/MachineCapacity')))
 const MachineDetail = lazy(() => muat(() => import('./pages/Production/MachineDetail')))
 const WorkCenterDashboard = lazy(() => muat(() => import('./pages/Production/WorkCenterDashboard')))
 const WorkOrderList = lazy(() => muat(() => import('./pages/Production/WorkOrderList')))
@@ -650,6 +651,7 @@ function AppChildRoutes() {
                 <Route path="production" element={<ProductionDashboard />} />
                 <Route path="production/dashboard" element={<ProductionDashboard />} />
                 <Route path="production/machines" element={<MachineList />} />
+                <Route path="production/machine-capacity" element={<MachineCapacity />} />
                 <Route path="production/machines/new" element={<MachineForm />} />
                 <Route path="production/machines/:id" element={<MachineDetail />} />
                 <Route path="production/machines/:id/edit" element={<MachineForm />} />
