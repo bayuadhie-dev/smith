@@ -39,6 +39,7 @@ import {
   WrenchScrewdriverIcon,
   XMarkIcon,
   ClipboardDocumentCheckIcon,
+  LockClosedIcon,
   PresentationChartLineIcon,
   CalendarDaysIcon,
   AcademicCapIcon,
@@ -315,6 +316,10 @@ function SidebarContent({ collapsed = false, onToggleCollapse }: { collapsed?: b
             { name: 'Dashboard', href: '/app/production', icon: PresentationChartLineIcon },
             { name: 'SPK', description: 'Surat Perintah Kerja (Work Order)', href: '/app/production/work-orders', icon: ClipboardDocumentListIcon, permission: 'work_orders' },
             { name: 'Roll Spunlace', href: '/app/production/rolls', icon: ArrowPathIcon },
+            // Tutup Batch dulu hanya bisa dicapai dari tautan di halaman Tutup
+            // SPK, yang sendirinya lewat detail SPK - praktis tersembunyi dari
+            // Admin Closing yang justru memakainya tiap hari (2026-12-02).
+            { name: 'Tutup Batch', href: '/app/production/batch-close', icon: LockClosedIcon },
             { name: 'Laporan Batch', href: '/app/production/batch-records', icon: ClipboardDocumentCheckIcon },
             { name: 'Stok WIP', href: '/app/production/wip-stock', icon: ArchiveBoxIcon },
             { name: 'Persetujuan Produksi', href: '/app/production/approvals', icon: ClipboardDocumentCheckIcon },
