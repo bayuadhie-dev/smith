@@ -83,10 +83,37 @@ def run_generate_replan(user_id):
     # tanpa pernah punya ProductionBatch sama sekali - kalau ikut masuk sini, locked_qty selalu 0
     # sehingga seluruh quantity historisnya salah dianggap "belum dijadwalkan" dan di-generate ulang.
     locked_statuses = ('approved', 'in_progress', 'completed')
-    work_orders = WorkOrder.query.filter(
+    semua_wo = WorkOrder.query.filter(
         WorkOrder.status.notin_(['cancelled', 'completed']),
-        WorkOrder.machine_id.isnot(None),
     ).all()
+    work_orders = [w for w in semua_wo if w.machine_id]
+
+    # SPK tanpa mesin disaring keluar di atas, dan dulu hilang tanpa jejak:
+    # hasilnya nol batch sementara SPK-nya tetap terlihat normal di daftar.
+    # Sebab paling sering: produknya punya resep tapi tidak satu pun ditandai
+    # bawaan, sehingga pembuat SPK tidak punya mesin untuk diisikan
+    # (kejadian nyata 2026-12-02). Dilaporkan beserta sebabnya.
+    spk_tanpa_mesin = []
+    for w in semua_wo:
+        if w.machine_id:
+            continue
+        punya = ProductionRecipe.query.filter_by(product_id=w.product_id, is_active=True).count()
+        bawaan = ProductionRecipe.query.filter_by(product_id=w.product_id, is_active=True,
+                                                 is_default=True).count()
+        if punya and not bawaan:
+            sebab = ('Produk ini punya resep, tapi belum ada yang ditandai bawaan - '
+                     'centang "Jadikan default untuk produk ini" pada salah satu resepnya, '
+                     'lalu isi mesin di SPK ini.')
+        elif not punya:
+            sebab = 'Produk ini belum punya resep produksi sama sekali.'
+        else:
+            sebab = 'SPK ini belum diisi mesinnya.'
+        spk_tanpa_mesin.append({
+            'work_order_id': w.id, 'wo_number': w.wo_number,
+            'product_id': w.product_id,
+            'product_name': (w.product.name if w.product else None),
+            'reason': sebab,
+        })
 
     needs = []  # {work_order, machine_id, recipe, remaining_qty, required_date}
     skipped_no_recipe = []
@@ -232,5 +259,6 @@ def run_generate_replan(user_id):
         'created_batch_ids': [b.id for b in created_batches],
         'unplaceable': unplaceable,
         'skipped_no_recipe': skipped_no_recipe,
+        'spk_tanpa_mesin': spk_tanpa_mesin,
         'over_capacity_warnings': over_capacity_warnings,
     }

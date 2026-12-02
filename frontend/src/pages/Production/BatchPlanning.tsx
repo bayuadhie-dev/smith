@@ -311,6 +311,26 @@ const BatchPlanning: React.FC = () => {
           {replanResult.skipped_no_recipe?.length > 0 && (
             <div className="mt-1 text-amber-600 dark:text-amber-400">{replanResult.skipped_no_recipe.length} SPK dilewati karena belum ada resep produk+mesin.</div>
           )}
+          {/* SPK tanpa mesin disaring keluar sebelum penjadwalan dan dulu hilang
+              tanpa jejak - hasilnya nol batch sementara SPK-nya tetap terlihat
+              normal di daftarnya. Sekarang disebut berikut sebabnya. */}
+          {replanResult.spk_tanpa_mesin?.length > 0 && (
+            <div className="mt-2 rounded-md border border-amber-300 bg-amber-50 p-2 text-amber-900 dark:border-amber-700 dark:bg-amber-900/20 dark:text-amber-100">
+              <div className="font-medium">
+                {replanResult.spk_tanpa_mesin.length} SPK tidak ikut dijadwalkan karena belum punya mesin:
+              </div>
+              <ul className="mt-1 space-y-0.5">
+                {replanResult.spk_tanpa_mesin.slice(0, 6).map((x: any) => (
+                  <li key={x.work_order_id}>
+                    <b>{x.wo_number}</b>{x.product_name ? ` · ${x.product_name}` : ''} — {x.reason}
+                  </li>
+                ))}
+                {replanResult.spk_tanpa_mesin.length > 6 && (
+                  <li>dan {replanResult.spk_tanpa_mesin.length - 6} SPK lainnya.</li>
+                )}
+              </ul>
+            </div>
+          )}
         </div>
       )}
 

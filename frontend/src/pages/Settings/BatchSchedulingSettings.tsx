@@ -126,6 +126,19 @@ const RecipeTab: React.FC = () => {
   /** Satuan produk yang sedang dipilih - dipakai sebagai label kedua angka resep. */
   const satuanProduk = products.find((p) => p.id === form.product_id)?.primary_uom || '';
   /** Lama satu batch = ukuran batch / kecepatan per jam (tidak disimpan, dihitung). */
+  /** Produk yang punya resep tapi tidak satu pun ditandai bawaan. */
+  const produkTanpaBawaan = (() => {
+    const perProduk = new Map<number, { nama: string; adaBawaan: boolean }>();
+    recipes.forEach((r) => {
+      const sebelumnya = perProduk.get(r.product_id);
+      perProduk.set(r.product_id, {
+        nama: `${r.product_code} - ${r.product_name}`,
+        adaBawaan: (sebelumnya?.adaBawaan || false) || !!r.is_default,
+      });
+    });
+    return [...perProduk.values()].filter((p) => !p.adaBawaan).map((p) => p.nama);
+  })();
+
   const lamaBatch = (() => {
     const ukuran = parseFloat(form.batch_size), laju = parseFloat(form.rate_per_hour);
     if (!ukuran || !laju || laju <= 0) return '';
@@ -334,6 +347,25 @@ const RecipeTab: React.FC = () => {
         </div>
       )}
 
+
+      {/* Produk yang punya resep tapi tidak satu pun ditandai bawaan: SPK dari
+          SO lahir tanpa mesin, lalu Perencanaan Batch menyaringnya keluar -
+          hasilnya nol batch tanpa sebab yang kelihatan (kejadian 2026-12-02). */}
+      {produkTanpaBawaan.length > 0 && (
+        <div className="mb-3 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-900/20 dark:text-amber-100">
+          <div className="font-medium">
+            {produkTanpaBawaan.length} produk punya resep tapi belum ada yang ditandai bawaan
+          </div>
+          <p className="mt-1 text-xs">
+            SPK untuk produk ini akan lahir tanpa mesin, dan Perencanaan Batch akan melewatinya
+            tanpa pesan. Centang &ldquo;Jadikan default untuk produk ini&rdquo; pada salah satu resepnya.
+          </p>
+          <ul className="mt-1 list-disc pl-5 text-xs">
+            {produkTanpaBawaan.slice(0, 6).map((p) => <li key={p}>{p}</li>)}
+            {produkTanpaBawaan.length > 6 && <li>dan {produkTanpaBawaan.length - 6} produk lainnya</li>}
+          </ul>
+        </div>
+      )}
       <div className="overflow-x-auto border border-gray-200 dark:border-gray-700 rounded-lg">
         <table className="min-w-full text-sm">
           <thead className="bg-gray-50 dark:bg-gray-800">
@@ -355,7 +387,13 @@ const RecipeTab: React.FC = () => {
                 <td className="px-3 py-2 text-right">{r.batch_size}</td>
                 <td className="px-3 py-2 text-right">{r.rate_per_hour}</td>
                 <td className="px-3 py-2 text-right">{r.duration_hours ? `${r.duration_hours} jam` : '-'}</td>
-                <td className="px-3 py-2 text-center">{r.is_default ? '✓' : ''}</td>
+                <td className="px-3 py-2 text-center">
+                  {r.is_default
+                    ? '✓'
+                    : produkTanpaBawaan.includes(`${r.product_code} - ${r.product_name}`)
+                      ? <span className="text-[11px] font-medium text-amber-700 dark:text-amber-300" title="Produk ini belum punya resep bawaan - SPK-nya akan lahir tanpa mesin">belum ada</span>
+                      : ''}
+                </td>
                 <td className="px-3 py-2 text-right">
                   <div className="flex justify-end gap-2 flex-wrap">
                     <button onClick={() => handleEdit(r)} className="text-blue-500 hover:text-blue-700" title="Edit">
@@ -572,6 +610,7 @@ const ExceptionTab: React.FC = () => {
           </div>
         </div>
       )}
+
 
       <div className="overflow-x-auto border border-gray-200 dark:border-gray-700 rounded-lg">
         <table className="min-w-full text-sm">
