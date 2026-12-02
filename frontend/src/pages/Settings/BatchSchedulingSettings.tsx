@@ -31,6 +31,7 @@ interface Product {
   id: number;
   code: string;
   name: string;
+  primary_uom?: string;
 }
 
 interface Recipe {
@@ -122,6 +123,17 @@ const RecipeTab: React.FC = () => {
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<number | null>(null);
   const [form, setForm] = useState({ product_id: null as number | null, machine_id: null as number | null, batch_size: '', rate_per_hour: '', is_default: false });
+  /** Satuan produk yang sedang dipilih - dipakai sebagai label kedua angka resep. */
+  const satuanProduk = products.find((p) => p.id === form.product_id)?.primary_uom || '';
+  /** Lama satu batch = ukuran batch / kecepatan per jam (tidak disimpan, dihitung). */
+  const lamaBatch = (() => {
+    const ukuran = parseFloat(form.batch_size), laju = parseFloat(form.rate_per_hour);
+    if (!ukuran || !laju || laju <= 0) return '';
+    const jam = ukuran / laju;
+    if (jam >= 1) return `${jam.toFixed(jam < 10 ? 1 : 0)} jam`;
+    return `${Math.round(jam * 60)} menit`;
+  })();
+
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -267,21 +279,40 @@ const RecipeTab: React.FC = () => {
                 />
               )}
             </div>
+            {/* Satuannya TIDAK disimpan di resep - Perencanaan Batch memecah
+                jumlah SPK, jadi kedua angka ini selalu dalam satuan produknya
+                sendiri. Tanpa ditulis, orang gampang mengisinya dalam KG
+                mengikuti ukuran batch di BOM, dan jadwalnya meleset berlipat
+                ganda (2026-12-02). */}
             <div>
-              <label className="block text-xs font-medium text-gray-600 dark:text-gray-300 mb-1">Batch Size</label>
+              <label className="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-300">
+                Ukuran Batch{satuanProduk && <span className="ml-1 font-normal text-gray-400">({satuanProduk})</span>}
+              </label>
               <NumberInput
                 value={form.batch_size}
                 onChange={(e) => setForm({ ...form, batch_size: e.target.value })}
                 className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-900 text-sm"
               />
+              <p className="mt-1 text-[11px] text-gray-400">
+                {satuanProduk
+                  ? `Satu batch menghasilkan berapa ${satuanProduk} produk jadi.`
+                  : 'Pilih produknya dulu - satuannya mengikuti satuan produk itu.'}
+              </p>
             </div>
             <div>
-              <label className="block text-xs font-medium text-gray-600 dark:text-gray-300 mb-1">Rate / Jam</label>
+              <label className="mb-1 block text-xs font-medium text-gray-600 dark:text-gray-300">
+                Kecepatan / Jam{satuanProduk && <span className="ml-1 font-normal text-gray-400">({satuanProduk}/jam)</span>}
+              </label>
               <NumberInput
                 value={form.rate_per_hour}
                 onChange={(e) => setForm({ ...form, rate_per_hour: e.target.value })}
                 className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg bg-white dark:bg-gray-900 text-sm"
               />
+              <p className="mt-1 text-[11px] text-gray-400">
+                {lamaBatch
+                  ? `Satu batch selesai dalam ${lamaBatch}.`
+                  : 'Dipakai menghitung lama satu batch: ukuran batch dibagi kecepatan.'}
+              </p>
             </div>
           </div>
           <div className="flex items-center gap-2 mt-3">

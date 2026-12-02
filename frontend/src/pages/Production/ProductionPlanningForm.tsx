@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
+import toast from 'react-hot-toast';
 import axiosInstance from '../../utils/axiosConfig';
 import SearchableSelect from '../../components/SearchableSelect';
 import {
@@ -100,15 +101,32 @@ const ProductionPlanningForm: React.FC = () => {
       const token = localStorage.getItem('token');
       const config = { headers: { Authorization: `Bearer ${token}` } };
 
-      const [productsRes, machinesRes, forecastsRes] = await Promise.all([
-        axiosInstance.get('/api/production-planning/products'),
+      // Alamatnya harus lengkap: kedua endpoint ini ada di bawah
+      // /production-plans/, dan dua alamat pendek yang dipakai sebelumnya
+      // menjawab 404 (2026-12-02).
+      //
+      // allSettled, bukan all: dengan Promise.all, SATU panggilan gagal membuat
+      // ketiga daftar tetap kosong - jadi 404 pada forecast ikut mengosongkan
+      // dropdown produk dan mesin yang sebenarnya baik-baik saja, dan satu-satunya
+      // jejaknya cuma baris di console. Pola yang sama sudah dipakai form SPK.
+      const [productsRes, machinesRes, forecastsRes] = await Promise.allSettled([
+        axiosInstance.get('/api/production-planning/production-plans/products'),
         axiosInstance.get('/api/production/machines'),
-        axiosInstance.get('/api/production-planning/forecasts')
+        axiosInstance.get('/api/production-planning/production-plans/forecasts')
       ]);
 
-      setProducts(productsRes.data.products || []);
-      setMachines(machinesRes.data.machines || []);
-      setForecasts(forecastsRes.data.forecasts || []);
+      setProducts(productsRes.status === 'fulfilled' ? (productsRes.value.data.products || []) : []);
+      setMachines(machinesRes.status === 'fulfilled' ? (machinesRes.value.data.machines || []) : []);
+      setForecasts(forecastsRes.status === 'fulfilled' ? (forecastsRes.value.data.forecasts || []) : []);
+
+      const gagal = [
+        productsRes.status === 'rejected' && 'daftar produk',
+        machinesRes.status === 'rejected' && 'daftar mesin',
+        forecastsRes.status === 'rejected' && 'daftar forecast',
+      ].filter(Boolean);
+      if (gagal.length) {
+        toast.error(`Gagal memuat ${gagal.join(' dan ')}. Muat ulang halaman atau hubungi admin.`);
+      }
     } catch (err) {
       console.error('Error fetching dropdown data:', err);
     }
