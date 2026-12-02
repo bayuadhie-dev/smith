@@ -65,7 +65,7 @@ interface GridRow {
   machine_id: number;
   machine_code: string;
   machine_name: string;
-  machine_number: number | null;
+  machine_number: string | null;
   cells: GridCell[];
 }
 
@@ -81,8 +81,11 @@ const OverrideGridTab: React.FC = () => {
   const cellKey = (machineId: number, date: string) => `${machineId}|${date}`;
 
   const saveMachineNumber = async (machineId: number, value: string) => {
-    const machine_number = value.trim() === '' ? null : parseInt(value, 10);
-    if (value.trim() !== '' && Number.isNaN(machine_number as number)) return;
+    // Boleh huruf: tidak semua mesin punya angka tunggal ("Folding 200 (1)"
+    // itu jenis 200 unit ke-1). Yang dilarang cuma spasi - nomor batch memakai
+    // spasi sebagai pemisah bagian tanggalnya.
+    const machine_number = value.trim() === '' ? null : value.trim().toUpperCase();
+    if (machine_number && machine_number.includes(' ')) return;
     setSavingNumberFor(machineId);
     try {
       await axiosInstance.patch(`/api/batch-scheduling/machines/${machineId}/machine-number`, { machine_number });
@@ -224,15 +227,15 @@ const OverrideGridTab: React.FC = () => {
                   <div className="text-gray-400 truncate" title={row.machine_name}>{row.machine_name}</div>
                   <input
                     type="text"
-                    inputMode="numeric"
+                    maxLength={10}
                     className="mt-1 w-full px-1 py-0.5 border border-gray-300 dark:border-gray-600 rounded bg-white dark:bg-gray-900 text-[11px]"
                     defaultValue={row.machine_number ?? ''}
-                    placeholder="No. mesin"
-                    title="Nomor mesin (untuk penjadwalan Batch Scheduling)"
+                    placeholder="Penanda"
+                    title="Penanda mesin, dipakai sebagai awalan nomor batch. Boleh huruf, mis. 7, SPL, F200-1. Tanpa spasi."
                     disabled={savingNumberFor === row.machine_id}
                     onBlur={(e) => {
-                      const v = e.target.value;
-                      if (parseInt(v, 10) === row.machine_number || (v.trim() === '' && row.machine_number == null)) return;
+                      const v = e.target.value.trim().toUpperCase();
+                      if (v === (row.machine_number ?? '')) return;
                       saveMachineNumber(row.machine_id, v);
                     }}
                   />

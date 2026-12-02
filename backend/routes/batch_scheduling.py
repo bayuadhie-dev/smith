@@ -451,16 +451,29 @@ def get_machine_override_grid():
 @jwt_required()
 @require_permission('work_orders.edit')
 def update_machine_number(machine_id):
-    """Inline edit of Machine.machine_number from the Override Per Mesin tab."""
+    """Inline edit of Machine.machine_number from the Override Per Mesin tab.
+
+    Boleh huruf: penanda ini cuma dipakai sebagai awalan nomor batch, dan tidak
+    semua mesin punya angka tunggal. Spasi ditolak karena nomor batch memakai
+    spasi sebagai pemisah bagian tanggalnya.
+    """
     try:
         machine = Machine.query.get_or_404(machine_id)
         data = request.get_json() or {}
         raw = data.get('machine_number')
-        machine.machine_number = int(raw) if raw not in (None, '') else None
+        nilai = str(raw).strip().upper() if raw not in (None, '') else None
+        if nilai:
+            if len(nilai) > 10:
+                return jsonify({'error': 'Penanda mesin maksimal 10 karakter'}), 400
+            if ' ' in nilai:
+                return jsonify({'error': 'Penanda mesin tidak boleh mengandung spasi'}), 400
+            bentrok = Machine.query.filter(Machine.machine_number == nilai,
+                                           Machine.id != machine_id).first()
+            if bentrok:
+                return jsonify({'error': f'Penanda "{nilai}" sudah dipakai {bentrok.name}'}), 409
+        machine.machine_number = nilai
         db.session.commit()
         return jsonify({'machine_id': machine.id, 'machine_number': machine.machine_number}), 200
-    except (TypeError, ValueError):
-        return jsonify({'error': 'machine_number harus angka'}), 400
     except Exception as e:
         db.session.rollback()
         return jsonify({'error': str(e)}), 500

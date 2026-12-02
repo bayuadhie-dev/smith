@@ -28,7 +28,13 @@ class Machine(db.Model):
     last_maintenance = db.Column(db.Date, nullable=True)
     next_maintenance = db.Column(db.Date, nullable=True)
     installation_date = db.Column(db.Date, nullable=True)
-    machine_number = db.Column(db.Integer, nullable=True)  # Pure numeric machine identity for Batch Scheduling numbering (R8) - must be filled manually by PPIC, not derived from `code` (code is not guaranteed numeric)
+    # Penanda mesin yang dipakai menyusun nomor batch (R8). Dulu hanya boleh
+    # angka, padahal yang dibutuhkan cuma penanda pendek yang dikenal orang
+    # pabrik: mesin wet wipes memang 1-12, tapi converting dan spunlace tidak
+    # punya angka tunggal - "Folding 200 (1)" itu jenis 200 unit ke-1, bukan
+    # mesin nomor 200 atau 1 (2026-12-02). Teks pendek, bukan diturunkan dari
+    # `code` karena kode tidak dijamin ringkas.
+    machine_number = db.Column(db.String(10), nullable=True)
     is_active = db.Column(db.Boolean, default=True, nullable=False)
     legacy_converting_machine_id = db.Column(db.Integer, nullable=True, index=True)  # bridge to converting_machines.id for machines migrated from that legacy table (audit trail only, no FK constraint since it's cross-table by design)
     specifications = db.Column(db.Text, nullable=True)
