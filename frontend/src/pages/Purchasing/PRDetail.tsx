@@ -144,16 +144,31 @@ export default function PRDetail() {
             Buat PO
           </button>
         )}
-        {pr.status === 'draft' && (
+        {/* Dulu hanya draft. PR yang dibuat otomatis dari kekurangan bahan SO
+            lahir berstatus 'submitted', jadi qty/supplier/harganya tidak bisa
+            dibetulkan sama sekali (2026-12-02). Sekarang backend mengizinkan
+            selama belum ada approval yang disetujui, dan mengembalikannya ke
+            draft begitu diedit - jadi tombolnya ikut aturan itu. */}
+        {pr.bisa_diedit && (
           <Link
             to={`/app/purchasing/requisitions/${id}/edit`}
             className="flex items-center gap-2 px-4 py-2 bg-primary-600 text-white rounded-lg hover:bg-emerald-700 text-sm font-medium"
+            title={pr.edit_mengembalikan_ke_draft
+              ? 'PR akan dikembalikan ke draft dan perlu diajukan ulang untuk approval'
+              : undefined}
           >
             <PencilSquareIcon className="h-4 w-4" /> Edit
           </Link>
         )}
         </div>
       </div>
+
+      {pr.bisa_diedit && pr.edit_mengembalikan_ke_draft && (
+        <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 text-sm text-amber-800 dark:bg-amber-900/20 dark:text-amber-200 dark:border-amber-800">
+          PR ini sudah diajukan tapi belum disetujui. Kalau diedit, statusnya kembali ke draft dan
+          perlu diajukan ulang.
+        </div>
+      )}
 
       {pr.status === 'rejected' && pr.rejection_reason && (
         <div className="bg-red-50 border border-red-200 rounded-lg p-3 text-sm text-red-700 dark:bg-red-900/20 dark:text-red-300 dark:border-red-800">

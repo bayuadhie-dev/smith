@@ -9,6 +9,7 @@ import toast from 'react-hot-toast';
 import { confirmDialog } from '../../components/ui';
 import { format } from 'date-fns/format'
 import DocumentGenerateButton from '../../components/DocumentGenerateButton';
+import JejakProduksi from '../../components/Sales/JejakProduksi';
 import ConfirmAndStartProductionModal from '../../components/Sales/ConfirmAndStartProductionModal';
 import {
   CalendarIcon,
@@ -444,6 +445,11 @@ const SalesOrderDetails: React.FC = () => {
           </div>
         </div>
       </div>
+
+      {/* Jejak ke produksi. PPIC bingung bukan karena rantainya tidak ada, tapi
+          karena tidak ada layar yang memperlihatkannya: SO dikonfirmasi, lalu
+          entah jadi apa dan harus dilanjutkan di mana (2026-12-02). */}
+      <JejakProduksi salesOrderId={order.id} />
 
       {/* Notes */}
       {(order.notes || order.internal_notes) && (

@@ -130,6 +130,12 @@ def format_pr(pr):
             float(i.estimated_total or 0) for i in pr.items
         )),
         'approval_steps': [format_pr_approval_step(s) for s in sorted(pr.approval_steps, key=lambda s: s.approval_level)],
+        # Supaya layarnya tidak menampilkan tombol Edit yang pasti ditolak -
+        # dan sebaliknya tidak menyembunyikannya untuk PR yang sebenarnya
+        # masih boleh dibetulkan (2026-12-02).
+        'bisa_diedit': (pr.status in ('draft', 'submitted')
+                        and not any((st.status or '') == 'approved' for st in (pr.approval_steps or []))),
+        'edit_mengembalikan_ke_draft': pr.status == 'submitted',
     }
 
 
@@ -284,8 +290,23 @@ def update_pr(pr_id):
         pr = db.session.get(PurchaseRequisition, pr_id)
         if not pr:
             return jsonify({'error': 'Purchase Requisition not found'}), 404
-        if pr.status not in ('draft',):
-            return jsonify({'error': 'Hanya PR berstatus draft yang bisa diedit'}), 400
+
+        # Dulu: hanya 'draft'. Akibatnya PR yang dibuat otomatis dari kekurangan
+        # bahan SO - dulu langsung berstatus 'submitted' - sama sekali tidak bisa
+        # dibetulkan qty/supplier/harganya (2026-12-02). PR otomatis sekarang
+        # lahir sebagai draft, tapi yang sudah tersangkut di 'submitted' tetap
+        # harus bisa dibereskan: boleh diedit selama belum ada langkah approval
+        # yang disetujui, dan begitu diedit statusnya dikembalikan ke draft
+        # supaya approval-nya diajukan ulang dari awal, bukan diam-diam lolos.
+        if pr.status not in ('draft', 'submitted'):
+            return jsonify({'error': f'PR berstatus "{pr.status}" tidak bisa diedit. '
+                                     'Hanya draft atau yang belum disetujui.'}), 400
+        sudah_disetujui = [s for s in (pr.approval_steps or []) if (s.status or '') == 'approved']
+        if sudah_disetujui:
+            return jsonify({'error': 'PR ini sudah disetujui di level '
+                                     f'{sudah_disetujui[-1].approval_level}, tidak bisa diedit lagi.'}), 400
+
+        dikembalikan_ke_draft = pr.status == 'submitted'
 
         data = request.get_json()
         if 'department' in data:
@@ -323,8 +344,21 @@ def update_pr(pr_id):
                 )
                 db.session.add(item)
 
+        if dikembalikan_ke_draft:
+            # Langkah approval yang masih menunggu dibuang - akan dibuat ulang
+            # oleh submit_pr() sesuai nilai PR setelah diedit.
+            PRApproval.query.filter_by(pr_id=pr.id).delete()
+            pr.status = 'draft'
+            pr.approved_by = None
+            pr.approved_at = None
+            pr.rejection_reason = None
+
         db.session.commit()
-        return jsonify(format_pr(pr)), 200
+        hasil = format_pr(pr)
+        if dikembalikan_ke_draft:
+            hasil['pesan'] = ('PR dikembalikan ke draft karena diedit - ajukan ulang untuk '
+                              'approval.')
+        return jsonify(hasil), 200
 
     except Exception as e:
         db.session.rollback()

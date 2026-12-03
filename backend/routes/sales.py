@@ -708,6 +708,27 @@ def create_order():
         db.session.rollback()
         return jsonify({'error': str(e)}), 500
 
+@sales_bp.route('/orders/<int:id>/jejak-produksi', methods=['GET'])
+@jwt_required()
+@require_permission('sales_orders.view')
+def jejak_produksi_order(id):
+    """Jejak SO ini ke produksi: Rencana Produksi -> SPK -> Batch, beserta
+    langkah berikutnya tiap SPK.
+
+    Ditanya PPIC 2026-12-02: "SO yg turun otomatis ke produksi itu jalannya dari
+    mana kemana". Rantainya sudah ada, tapi tidak ada layar yang memperlihatkannya.
+    """
+    from utils.jejak_produksi import jejak_so
+
+    try:
+        order = db.session.get(SalesOrder, id)
+        if not order:
+            return jsonify({'error': 'Sales Order tidak ditemukan'}), 404
+        return jsonify(jejak_so(order)), 200
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+
 @sales_bp.route('/orders/<int:id>', methods=['GET'])
 @jwt_required()
 @require_permission('sales_orders.view')

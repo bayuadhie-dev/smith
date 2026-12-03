@@ -226,8 +226,7 @@ def _check_and_create_shortage_pr(order, user_id):
     item's BOM (utils.auto_reserve._get_bom_requirements, the same BOM
     explosion already used for auto-reserve staging) and compare against
     real available Inventory. Any shortfall gets rolled into ONE new
-    PurchaseRequisition (status='submitted', so purchasing sees it right
-    away) linked back to this SO. Returns a list of warning dicts (same
+    PurchaseRequisition linked back to this SO. Returns a list of warning dicts (same
     shape style as the ATP ones) for the caller to fold into
     inventory_warnings. Never raises past the caller's own try/except -
     this is advisory, must not block SO confirmation."""
@@ -276,7 +275,17 @@ def _check_and_create_shortage_pr(order, user_id):
         department='Production (auto, kekurangan bahan baku SO)',
         request_date=get_local_today(),
         purpose=f'Kekurangan bahan baku untuk memenuhi {order.order_number} - dibuat otomatis saat SO dikonfirmasi.',
-        status='submitted',
+        # 'draft', bukan 'submitted'. Dulu dibuat langsung submitted supaya
+        # purchasing melihatnya segera, tapi akibatnya dua hal (2026-12-02):
+        # (1) PR-nya TIDAK BISA DIEDIT - update_pr() hanya menerima draft, jadi
+        #     qty/supplier/harga hasil hitungan otomatis tidak bisa dibetulkan;
+        # (2) approval berjenjangnya DILOMPATI - PRApproval cuma dibuat di
+        #     submit_pr(), jadi PR ini masuk 'submitted' tanpa satu pun langkah
+        #     approval, dan approve_pr() yang lama meloloskannya sekali klik
+        #     berapa pun nilainya.
+        # Draft tetap kelihatan di daftar PR (daftarnya tidak menyaring status)
+        # dan purchasing tetap diberi tahu di bawah.
+        status='draft',
         priority='high',
         sales_order_id=order.id,
     )
@@ -295,9 +304,31 @@ def _check_and_create_shortage_pr(order, user_id):
         note_lines.append(f"{v['name']}: kurang {v['shortage']:.2f} {v['uom']}")
 
     order.material_shortage_note = (
-        f"Bahan baku kurang, PR {pr.pr_number} otomatis dibuat (menunggu diproses purchasing): "
-        + '; '.join(note_lines)
+        f"Bahan baku kurang, PR {pr.pr_number} otomatis dibuat sebagai draft "
+        f"(purchasing perlu memeriksa lalu mengajukannya): " + '; '.join(note_lines)
     )
+
+    # Draft tidak memaksa purchasing membuka daftar PR, jadi dikabari.
+    try:
+        from utils.send_notification import notify_users_by_role
+
+        # notify_users_by_role menerima SATU nama peran, bukan daftar.
+        for peran in ('Purchasing', 'Admin Purchasing'):
+            notify_users_by_role(
+                peran,
+                title=f'PR otomatis dari {order.order_number}',
+                message=(f'{pr.pr_number} dibuat otomatis karena bahan baku kurang untuk '
+                         f'{order.order_number}. Masih draft - periksa qty dan supplier-nya, '
+                         'lalu ajukan untuk approval.'),
+                category='purchasing',
+                priority='high',
+                action_url=f'/app/purchasing/requisitions/{pr.id}',
+                reference_type='purchase_requisition',
+                reference_id=pr.id,
+            )
+    except Exception:
+        # Kabar gagal tidak boleh membatalkan konfirmasi SO.
+        pass
 
     return [{
         'type': 'material_shortage',

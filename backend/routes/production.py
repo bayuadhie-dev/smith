@@ -1113,6 +1113,18 @@ def get_work_order(id):
             'product_material_type': wo.product.material_type if wo.product else None,
             'bom_id': wo.bom_id,
             'bom_number': wo.bom.bom_number if wo.bom else None,
+            # Asal SPK ini. Dulu tidak dikirim sama sekali, jadi SPK yang turun
+            # otomatis dari SO tampil sama saja dengan yang dibuat tangan -
+            # PPIC tidak bisa tahu dari mana (2026-12-02).
+            'sales_order_id': wo.sales_order_id,
+            'sales_order_number': wo.sales_order.order_number if wo.sales_order else None,
+            'production_plan_id': wo.production_plan_id,
+            'production_plan_number': (wo.production_plan.plan_number
+                                       if getattr(wo, 'production_plan', None) else None),
+            'parent_wo_id': wo.parent_wo_id,
+            'parent_wo_number': (db.session.get(WorkOrder, wo.parent_wo_id).wo_number
+                                 if wo.parent_wo_id else None),
+            'package_role': wo.package_role,
             'quantity': float(wo.quantity) if wo.quantity else 0,
             'quantity_produced': float(wo.quantity_produced) if wo.quantity_produced else 0,
             'quantity_good': float(wo.quantity_good) if wo.quantity_good else 0,

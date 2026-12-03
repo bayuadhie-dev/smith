@@ -282,6 +282,29 @@ export default function WorkOrderDetail() {
             <div className="fn-label mb-1.5">PRODUKSI · SPK</div>
             <h1 className="text-[28px] font-semibold text-gray-900 dark:text-white tracking-tight leading-tight">Detail SPK</h1>
             <p className="text-gray-600 dark:text-gray-300">{workOrder.wo_number}</p>
+            {/* Asal SPK ini. SPK yang turun otomatis dari SO dulu tampil sama
+                saja dengan yang dibuat tangan (2026-12-02). */}
+            {(workOrder.sales_order_number || workOrder.production_plan_number || workOrder.parent_wo_number) && (
+              <p className="text-xs text-gray-500 dark:text-gray-400 mt-1">
+                Asal:{' '}
+                {workOrder.sales_order_number && (
+                  <Link to={`/app/sales/orders/${workOrder.sales_order_id}`} className="text-primary-600 hover:underline dark:text-primary-400">
+                    {workOrder.sales_order_number}
+                  </Link>
+                )}
+                {workOrder.production_plan_number && (
+                  <> {workOrder.sales_order_number ? '· ' : ''}rencana {workOrder.production_plan_number}</>
+                )}
+                {workOrder.parent_wo_number && (
+                  <> · turunan dari{' '}
+                    <Link to={`/app/production/work-orders/${workOrder.parent_wo_id}`} className="text-primary-600 hover:underline dark:text-primary-400">
+                      {workOrder.parent_wo_number}
+                    </Link>
+                    {workOrder.package_role ? ` (${workOrder.package_role})` : ''}
+                  </>
+                )}
+              </p>
+            )}
           </div>
         </div>
         <div className="flex items-center gap-3">
