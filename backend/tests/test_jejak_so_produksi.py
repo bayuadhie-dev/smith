@@ -264,3 +264,46 @@ def test_jejak_so_ikut_menyebut_pr_otomatisnya(client, auth_headers, db_session,
     assert len(j['purchase_requisition']) == 1
     assert j['purchase_requisition'][0]['pr_number'] == pr.pr_number
     assert j['purchase_requisition'][0]['bisa_diedit'] is True
+
+
+# ── Sebab harus selalu ada ───────────────────────────────────────────────────
+
+def test_so_dibatalkan_sebabnya_disebut(client, auth_headers, db_session, so):
+    """Keadaan nyata di VPS 2026-12-02: SO dibatalkan, SPK-nya ikut hilang,
+    Rencana Produksi-nya tertinggal. Panel tidak boleh diam di situ."""
+    so.status = 'cancelled'
+    db.session.commit()
+
+    b = _jejak(client, auth_headers, so.id)['belum_jadi_spk'][0]
+    assert 'dibatalkan' in b['sebab']
+
+
+def test_so_belum_dikonfirmasi_sebabnya_disebut(client, auth_headers, db_session, so):
+    so.status = 'draft'
+    db.session.commit()
+
+    b = _jejak(client, auth_headers, so.id)['belum_jadi_spk'][0]
+    assert 'belum dikonfirmasi' in b['sebab']
+
+
+def test_bom_ada_tapi_produksi_belum_dijalankan_sebabnya_disebut(client, auth_headers, db_session,
+                                                                 so, test_product):
+    """Jangan diam hanya karena gerbang BOM-nya lolos."""
+    from models.product import Material
+    from models.production import BillOfMaterials, BOMItem
+
+    bahan = Material(code='RM-JJK2', name='Rayon Uji 2', material_type='raw_materials',
+                     category='fiber', primary_uom='KG', is_active=True)
+    db_session.add(bahan)
+    db_session.commit()
+    bom = BillOfMaterials(bom_number='BOM-JJK2', product_id=test_product.id, version='1',
+                          bom_level='finished_goods', is_active=True, batch_size=1,
+                          batch_uom='KG')
+    db_session.add(bom)
+    db_session.commit()
+    db_session.add(BOMItem(bom_id=bom.id, line_number=1, material_id=bahan.id, quantity=2,
+                           uom='KG'))
+    db.session.commit()
+
+    b = _jejak(client, auth_headers, so.id)['belum_jadi_spk'][0]
+    assert 'Mulai Produksi' in b['sebab']

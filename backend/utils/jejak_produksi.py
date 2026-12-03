@@ -137,6 +137,30 @@ def _spk_dict(wo):
     }
 
 
+def _sebab_belum_spk(order, product_id):
+    """Kenapa qty pesanan ini belum turun jadi SPK.
+
+    Selalu memberi sebab. Versi pertama modul ini hanya menyebut gerbang BOM dan
+    mengembalikan None untuk sisanya - padahal justru keadaan nyata di VPS
+    (2026-12-02) jatuh di luar gerbang itu: SO dibatalkan, SPK-nya ikut hilang,
+    tapi Rencana Produksi-nya tertinggal. Panel yang diam di situ sama
+    membingungkannya dengan keadaan sebelumnya.
+    """
+    from models.production import BillOfMaterials
+
+    if order.status == 'cancelled':
+        return 'SO ini dibatalkan, jadi produksinya tidak dilanjutkan.'
+    if order.status in ('draft', 'pending'):
+        return 'SO ini belum dikonfirmasi — produksi baru turun setelah SO dikonfirmasi.'
+
+    if not BillOfMaterials.query.filter_by(product_id=product_id, is_active=True).count():
+        return ('Produk ini belum punya BOM aktif — tanpa BOM, SPK tidak bisa dibuat dari SO '
+                'sama sekali.')
+
+    return ('SO sudah dikonfirmasi tapi produksinya belum dijalankan untuk barang ini — '
+            'pakai tombol "Mulai Produksi" di halaman SO ini.')
+
+
 def jejak_so(order):
     """Jejak lengkap satu SO ke produksi."""
     rencana = ProductionPlan.query.filter_by(sales_order_id=order.id).order_by(
@@ -170,15 +194,10 @@ def jejak_so(order):
     for p in per_produk.values():
         kurang = p['qty_pesan'] - p['qty_spk']
         if kurang > 0.01:
-            from models.production import BillOfMaterials
-            punya_bom = BillOfMaterials.query.filter_by(
-                product_id=p['product_id'], is_active=True).count()
             tanpa_spk.append({
                 **p,
                 'qty_belum_spk': round(kurang, 2),
-                'sebab': (None if punya_bom else
-                          'Produk ini belum punya BOM aktif — tanpa BOM, SPK tidak bisa dibuat '
-                          'dari SO sama sekali.'),
+                'sebab': _sebab_belum_spk(order, p['product_id']),
             })
 
     return {
