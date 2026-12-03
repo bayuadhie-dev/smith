@@ -431,3 +431,87 @@ def trigger_production_from_so_core(sales_order, user_id):
         )
 
     return created, failed
+
+
+# ─────────────────────────────────────────────
+# PEMBATALAN SO: IKUT MEMBATALKAN TURUNAN PRODUKSINYA
+#
+# Sampai 2026-12-02 membatalkan SO hanya mengubah SalesOrder.status, dan
+# turunannya ditinggal hidup: ProductionPlan dan WorkOrder tetap aktif, batch
+# draft tetap antre kapasitas mesin. Keadaan nyata di VPS: SO-202612-00001
+# 'cancelled' tapi Rencana Produksi-nya masih menunjuk ke situ.
+# ─────────────────────────────────────────────
+def _produksi_terkunci(order):
+    """Turunan yang TIDAK boleh dibatalkan ikut SO - produksinya sudah jalan.
+
+    Terkunci = SPK 'completed', atau sudah ada hasil produksi, atau bahannya
+    sudah benar-benar keluar gudang, atau SPK batch-nya sudah terbit (batch
+    approved/in_progress/completed). Pakai patokan yang sama dengan
+    _find_locked_wo_conflicts() supaya dua tempat tidak berbeda penilaian.
+    """
+    from models.batch_scheduling import ProductionBatch
+    from models.material_issue import MaterialIssue, MaterialIssueItem
+    from models.production import WorkOrder
+
+    terkunci = []
+    for wo in WorkOrder.query.filter_by(sales_order_id=order.id).all():
+        if wo.status == 'cancelled':
+            continue
+        sebab = None
+        if wo.status == 'completed':
+            sebab = 'SPK sudah selesai'
+        elif float(wo.quantity_produced or 0) > 0:
+            sebab = f'sudah ada hasil produksi {float(wo.quantity_produced):,.0f}'
+        elif MaterialIssueItem.query.join(
+            MaterialIssue, MaterialIssueItem.material_issue_id == MaterialIssue.id
+        ).filter(MaterialIssue.work_order_id == wo.id,
+                 MaterialIssueItem.status == 'issued').first():
+            sebab = 'bahan baku sudah keluar gudang'
+        else:
+            batch = ProductionBatch.query.filter(
+                ProductionBatch.work_order_id == wo.id,
+                ProductionBatch.status.in_(['approved', 'in_progress', 'completed']),
+            ).count()
+            if batch:
+                sebab = f'{batch} batch sudah di-approve (SPK batch sudah terbit)'
+        if sebab:
+            terkunci.append({'work_order_id': wo.id, 'wo_number': wo.wo_number,
+                             'status': wo.status, 'sebab': sebab})
+    return terkunci
+
+
+def batalkan_turunan_produksi(order, user_id=None):
+    """Batalkan Rencana Produksi, SPK, dan batch draft milik SO ini.
+
+    Hanya yang masih berupa rencana. Yang produksinya sudah jalan tidak
+    disentuh - pemanggil wajib memeriksa _produksi_terkunci() lebih dulu dan
+    menolak pembatalan, seperti pengiriman aktif sudah menolaknya.
+
+    Mengembalikan ringkasan apa saja yang dibatalkan.
+    """
+    from models.batch_scheduling import ProductionBatch
+    from models.production import ProductionPlan, WorkOrder
+
+    rencana = []
+    for p in ProductionPlan.query.filter_by(sales_order_id=order.id).all():
+        if p.status in ('completed', 'cancelled'):
+            continue
+        p.status = 'cancelled'
+        rencana.append(p.plan_number)
+
+    spk = []
+    batch = []
+    for wo in WorkOrder.query.filter_by(sales_order_id=order.id).all():
+        if wo.status in ('cancelled', 'completed'):
+            continue
+        # Batch draft ikut dibatalkan - draft menahan kapasitas shift mesin
+        # (lihat STATUS_MEMESAN di batch_scheduling_algorithm), jadi kalau
+        # ditinggal, kapasitasnya tetap dianggap terpakai untuk SO yang batal.
+        for b in ProductionBatch.query.filter_by(work_order_id=wo.id, status='draft').all():
+            b.status = 'cancelled'
+            batch.append(b.batch_number)
+        wo.status = 'cancelled'
+        spk.append(wo.wo_number)
+
+    db.session.flush()
+    return {'rencana': rencana, 'spk': spk, 'batch': batch}

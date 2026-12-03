@@ -189,7 +189,10 @@ def jejak_so(order):
         })
         per_produk[item.product_id]['qty_pesan'] += _angka(item.quantity)
     for w in spk:
-        if w.product_id in per_produk:
+        # SPK yang dibatalkan TIDAK menutupi qty pesanan - kalau dihitung ikut,
+        # qty-nya terlihat sudah turun padahal tidak ada yang mengerjakannya
+        # (ketemu saat membuat pembatalan berantai, 2026-12-02).
+        if w.status != 'cancelled' and w.product_id in per_produk:
             per_produk[w.product_id]['qty_spk'] += _angka(w.quantity)
 
     # Realisasi per produk, diambil dari batch SPK-nya - dipakai menghitung

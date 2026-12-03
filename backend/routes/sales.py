@@ -1274,7 +1274,24 @@ def update_order(id):
                     'error': f'Cannot change status from {current_status} to {new_status}'
                 }), 400
 
-            order.status = new_status
+            # Pintu kedua ke 'cancelled' (selain PUT .../cancel). Dulu pintu ini
+            # cuma mengubah status dan meninggalkan turunan produksinya hidup.
+            if new_status == 'cancelled':
+                from utils.sales_order_workflow import (_produksi_terkunci,
+                                                        batalkan_turunan_produksi)
+
+                terkunci = _produksi_terkunci(order)
+                if terkunci:
+                    rinci = '; '.join(f"{t['wo_number']} ({t['sebab']})" for t in terkunci)
+                    return jsonify({
+                        'error': (f'Tidak bisa dibatalkan karena produksinya sudah jalan: '
+                                  f'{rinci}. Tutup atau batalkan SPK itu dulu.'),
+                        'terkunci': terkunci,
+                    }), 409
+                order.status = new_status
+                batalkan_turunan_produksi(order, user_id)
+            else:
+                order.status = new_status
 
         # Update other fields if provided
         if 'priority' in data:
@@ -1450,11 +1467,39 @@ def cancel_order(id):
                 'error': f'Order sudah memiliki pengiriman aktif ({existing_shipment.shipping_number}) - tidak bisa dibatalkan'
             }), 400
 
+        # Produksi yang sudah benar-benar jalan menghalangi pembatalan, sama
+        # seperti pengiriman aktif di atas - kalau dibiarkan lolos, SPK yang
+        # sudah terbit tertinggal hidup di lantai produksi tanpa SO di
+        # belakangnya (2026-12-02).
+        from utils.sales_order_workflow import _produksi_terkunci, batalkan_turunan_produksi
+
+        terkunci = _produksi_terkunci(order)
+        if terkunci:
+            rinci = '; '.join(f"{t['wo_number']} ({t['sebab']})" for t in terkunci)
+            return jsonify({
+                'error': (f'Tidak bisa dibatalkan karena produksinya sudah jalan: {rinci}. '
+                          'Tutup atau batalkan SPK itu dulu.'),
+                'terkunci': terkunci,
+            }), 409
+
         order.status = 'cancelled'
+        dibatalkan = batalkan_turunan_produksi(order, get_jwt_identity())
         db.session.commit()
-        
+
+        pesan = 'Order cancelled successfully'
+        if dibatalkan['rencana'] or dibatalkan['spk'] or dibatalkan['batch']:
+            bagian = []
+            if dibatalkan['rencana']:
+                bagian.append(f"{len(dibatalkan['rencana'])} rencana produksi")
+            if dibatalkan['spk']:
+                bagian.append(f"{len(dibatalkan['spk'])} SPK")
+            if dibatalkan['batch']:
+                bagian.append(f"{len(dibatalkan['batch'])} batch draft")
+            pesan = f"SO dibatalkan beserta {', '.join(bagian)}."
+
         return jsonify({
-            'message': 'Order cancelled successfully',
+            'message': pesan,
+            'dibatalkan': dibatalkan,
             'order': {
                 'id': order.id,
                 'order_number': order.order_number,
