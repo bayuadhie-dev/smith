@@ -358,6 +358,52 @@ def get_or_update_machine(id):
         return jsonify({'error': str(e)}), 500
 
 # ─────────────────────────────────────────────
+# JEJAK PRODUKSI (dari sisi produksi)
+#
+# PPIC bingung "SO yg turun otomatis ke produksi itu jalannya dari mana kemana"
+# (2026-12-02). Panel di halaman SO menjawab satu SO; layar ini menjawab
+# semuanya sekaligus, dan ADA DI MENU PRODUKSI - PPIC tidak perlu lewat modul
+# Penjualan. Izinnya work_orders.view, bukan sales_orders.view, dan TIDAK ada
+# satu pun nilai harga di jawabannya.
+# ─────────────────────────────────────────────
+@production_bp.route('/jejak-so', methods=['GET'])
+@jwt_required()
+@require_permission('work_orders.view')
+def jejak_so_daftar():
+    """Semua SO + kemajuan produksinya + pembagian kartonnya. Tanpa harga."""
+    from utils.jejak_produksi import daftar_jejak
+
+    try:
+        dari = request.args.get('dari')
+        sampai = request.args.get('sampai')
+        return jsonify({'orders': daftar_jejak(
+            status=request.args.get('status') or None,
+            dari=datetime.fromisoformat(dari).date() if dari else None,
+            sampai=datetime.fromisoformat(sampai).date() if sampai else None,
+            batas=min(request.args.get('batas', 300, type=int), 1000),
+        )}), 200
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+
+@production_bp.route('/jejak-so/<int:id>', methods=['GET'])
+@jwt_required()
+@require_permission('work_orders.view')
+def jejak_so_satu(id):
+    """Jejak satu SO untuk layar produksi. Tanpa harga."""
+    from models.sales import SalesOrder
+    from utils.jejak_produksi import jejak_so
+
+    try:
+        order = db.session.get(SalesOrder, id)
+        if not order:
+            return jsonify({'error': 'Sales Order tidak ditemukan'}), 404
+        return jsonify(jejak_so(order)), 200
+    except Exception as e:
+        return jsonify({'error': str(e)}), 500
+
+
+# ─────────────────────────────────────────────
 # KAPASITAS & EFISIENSI MESIN
 #
 # Kolom machines.capacity_per_hour/capacity_uom sudah lama ada tapi tidak pernah

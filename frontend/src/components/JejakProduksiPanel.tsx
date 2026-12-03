@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import axiosInstance from '../../utils/axiosConfig';
+import axiosInstance from '../utils/axiosConfig';
 import ArrowRight from 'lucide-react/dist/esm/icons/arrow-right'
 import AlertTriangle from 'lucide-react/dist/esm/icons/alert-triangle'
-import { Skeleton } from '../ui/Skeleton';
+import { Skeleton } from './ui/Skeleton';
 
 interface LangkahBerikut {
   judul: string;
@@ -45,9 +45,31 @@ interface Spk {
   anak: Anak[];
 }
 
+interface Karton {
+  isi_karton: number | null;
+  sumber_isi_karton: string | null;
+  sebab: string | null;
+  karton_pesan: number | null;
+  sisa_pack_pesan: number | null;
+  karton_jadi: number | null;
+  sisa_pack_jadi: number | null;
+}
+
+interface Barang {
+  product_id: number;
+  product_code: string | null;
+  product_name: string | null;
+  uom: string | null;
+  qty_pesan: number;
+  qty_spk: number;
+  qty_jadi: number;
+  karton: Karton;
+}
+
 interface Jejak {
   order_number: string;
   status: string;
+  barang: Barang[];
   rencana: {
     production_plan_id: number;
     plan_number: string;
@@ -85,19 +107,27 @@ const STATUS_SPK: Record<string, string> = {
 /** Jejak SO -> produksi. PPIC bingung bukan karena rantainya tidak ada, tapi
  *  karena tidak ada satu layar pun yang memperlihatkannya: SO dikonfirmasi,
  *  lalu entah jadi apa dan harus dilanjutkan di layar mana (2026-12-02). */
-const JejakProduksi: React.FC<{ salesOrderId: number }> = ({ salesOrderId }) => {
+const JejakProduksiPanel: React.FC<{
+  salesOrderId: number;
+  /** 'sales' (bawaan) atau 'produksi' - jalur produksi dipakai layar Jejak
+   *  Produksi supaya PPIC tidak butuh izin penjualan. Dua-duanya tanpa harga. */
+  jalur?: 'sales' | 'produksi';
+}> = ({ salesOrderId, jalur = 'sales' }) => {
   const [data, setData] = useState<Jejak | null>(null);
   const [memuat, setMemuat] = useState(true);
 
   useEffect(() => {
     let batal = false;
     setMemuat(true);
-    axiosInstance.get(`/api/sales/orders/${salesOrderId}/jejak-produksi`)
+    const alamat = jalur === 'produksi'
+      ? `/api/production/jejak-so/${salesOrderId}`
+      : `/api/sales/orders/${salesOrderId}/jejak-produksi`;
+    axiosInstance.get(alamat)
       .then((r) => !batal && setData(r.data))
       .catch(() => !batal && setData(null))
       .finally(() => !batal && setMemuat(false));
     return () => { batal = true; };
-  }, [salesOrderId]);
+  }, [salesOrderId, jalur]);
 
   if (memuat) {
     return (
@@ -109,7 +139,7 @@ const JejakProduksi: React.FC<{ salesOrderId: number }> = ({ salesOrderId }) => 
   }
   if (!data) return null;
 
-  const adaApaApa = data.spk.length > 0 || data.rencana.length > 0
+  const adaApaApa = (data.barang?.length || 0) > 0 || data.spk.length > 0 || data.rencana.length > 0
     || data.belum_jadi_spk.length > 0 || data.purchase_requisition.length > 0;
   if (!adaApaApa) return null;
 
@@ -131,6 +161,60 @@ const JejakProduksi: React.FC<{ salesOrderId: number }> = ({ salesOrderId }) => 
           </React.Fragment>
         ))}
       </div>
+
+      {data.barang?.length > 0 && (
+        <div>
+          <div className="fn-label mb-1.5">BARANG & PEMBAGIAN KARTON</div>
+          <div className="overflow-x-auto border border-gray-200 dark:border-gray-700 rounded-lg">
+            <table className="min-w-full text-sm">
+              <thead className="bg-gray-50 dark:bg-gray-800">
+                <tr>
+                  <th className="px-3 py-2 text-left font-medium text-gray-500 dark:text-gray-400">Barang</th>
+                  <th className="px-3 py-2 text-right font-medium text-gray-500 dark:text-gray-400">Dipesan</th>
+                  <th className="px-3 py-2 text-right font-medium text-gray-500 dark:text-gray-400">Isi/karton</th>
+                  <th className="px-3 py-2 text-right font-medium text-gray-500 dark:text-gray-400">Jadi karton</th>
+                  <th className="px-3 py-2 text-right font-medium text-gray-500 dark:text-gray-400">Sisa pack</th>
+                  <th className="px-3 py-2 text-right font-medium text-gray-500 dark:text-gray-400">Sudah jadi</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
+                {data.barang.map((b) => (
+                  <tr key={b.product_id}>
+                    <td className="px-3 py-2">
+                      <div>{b.product_code}</div>
+                      <div className="text-xs text-gray-400">{b.product_name}</div>
+                    </td>
+                    <td className="px-3 py-2 text-right tabular-nums">{angka(b.qty_pesan)} {b.uom}</td>
+                    <td className="px-3 py-2 text-right tabular-nums">
+                      {b.karton.isi_karton ?? '—'}
+                      {b.karton.sumber_isi_karton && (
+                        <div className="text-[11px] text-gray-400">{b.karton.sumber_isi_karton}</div>
+                      )}
+                    </td>
+                    <td className="px-3 py-2 text-right tabular-nums font-semibold">
+                      {b.karton.karton_pesan == null ? '—' : angka(b.karton.karton_pesan)}
+                    </td>
+                    <td className="px-3 py-2 text-right tabular-nums">
+                      {b.karton.sisa_pack_pesan == null ? '—' : `${angka(b.karton.sisa_pack_pesan)} ${b.uom || ''}`}
+                    </td>
+                    <td className="px-3 py-2 text-right tabular-nums">
+                      {angka(b.qty_jadi)} {b.uom}
+                      {b.karton.karton_jadi != null && b.karton.karton_jadi > 0 && (
+                        <div className="text-[11px] text-gray-400">{angka(b.karton.karton_jadi)} karton</div>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          {data.barang.some((b) => b.karton.sebab) && (
+            <p className="mt-1.5 text-xs text-amber-700 dark:text-amber-300">
+              {data.barang.find((b) => b.karton.sebab)?.karton.sebab}
+            </p>
+          )}
+        </div>
+      )}
 
       {data.belum_jadi_spk.length > 0 && (
         <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm dark:border-amber-700 dark:bg-amber-900/20">
@@ -257,4 +341,4 @@ const JejakProduksi: React.FC<{ salesOrderId: number }> = ({ salesOrderId }) => 
   );
 };
 
-export default JejakProduksi;
+export default JejakProduksiPanel;

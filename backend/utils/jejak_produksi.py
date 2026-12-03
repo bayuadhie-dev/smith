@@ -17,6 +17,8 @@ Modul ini menyusun jejak itu untuk satu SO, dan untuk tiap SPK menyebut langkah
 berikutnya beserta penghalangnya kalau ada - memakai periksa_kesiapan() yang
 sama dengan layar Rencana Batch, supaya dua layar tidak pernah bilang beda.
 """
+import re
+
 from models import db
 from models.batch_scheduling import ProductionBatch
 from models.production import ProductionPlan, WorkOrder
@@ -190,6 +192,20 @@ def jejak_so(order):
         if w.product_id in per_produk:
             per_produk[w.product_id]['qty_spk'] += _angka(w.quantity)
 
+    # Realisasi per produk, diambil dari batch SPK-nya - dipakai menghitung
+    # karton yang sudah jadi di samping karton yang dipesan.
+    realisasi_produk = {}
+    for w in spk:
+        realisasi_produk[w.product_id] = realisasi_produk.get(w.product_id, 0.0) + \
+            _ringkas_batch(w.id)['qty_realisasi']
+
+    for pid, p in per_produk.items():
+        from models.product import Product
+
+        produk = db.session.get(Product, pid)
+        p['karton'] = rincian_karton(produk, p['qty_pesan'], realisasi_produk.get(pid, 0.0))
+        p['qty_jadi'] = round(realisasi_produk.get(pid, 0.0), 2)
+
     tanpa_spk = []
     for p in per_produk.values():
         kurang = p['qty_pesan'] - p['qty_spk']
@@ -203,6 +219,10 @@ def jejak_so(order):
     return {
         'sales_order_id': order.id,
         'order_number': order.order_number,
+        # Rincian per barang: qty pesan, qty jadi, dan pembagian kartonnya.
+        # TIDAK ada satu pun nilai harga di sini - layar produksi memakai jejak
+        # ini, dan orang produksi tidak boleh melihat harga.
+        'barang': sorted(per_produk.values(), key=lambda x: (x['product_code'] or '')),
         'status': order.status,
         'customer_name': order.customer.company_name if order.customer else None,
         'required_date': order.required_date.isoformat() if order.required_date else None,
@@ -240,3 +260,180 @@ def _pr_so(order):
         'bisa_diedit': p.status in ('draft', 'submitted') and not any(
             (s.status or '') == 'approved' for s in (p.approval_steps or [])),
     } for p in pr]
+
+
+# ─────────────────────────────────────────────
+# ISI KARTON
+#
+# Diminta PPIC 2026-12-02: dari qty SO, berapa karton jadinya dan sisa pack
+# berapa setelah semuanya dikartonkan. Isi karton tersebar di tiga tempat
+# (keadaan VPS: 18 BOM aktif mengisinya, 135 produk punya baris packaging, dan
+# nama produk memuat "@108" / "@12X9"), jadi sumbernya ikut dilaporkan supaya
+# angkanya bisa ditelusuri dan tidak terbaca seperti hasil karangan.
+# ─────────────────────────────────────────────
+RE_ISI_NAMA = re.compile(r'@\s*(\d+)\s*(?:[Xx]\s*(\d+))?')
+
+
+def isi_karton(product):
+    """(isi_per_karton, sumber) - berapa pack per karton untuk produk ini."""
+    if not product:
+        return None, None
+
+    from models.production import BillOfMaterials
+
+    bom = BillOfMaterials.query.filter_by(product_id=product.id, is_active=True).order_by(
+        BillOfMaterials.id.desc()).first()
+    if bom and bom.pack_per_carton and int(bom.pack_per_carton) > 1:
+        return int(bom.pack_per_carton), 'BOM aktif'
+
+    kemasan = getattr(product, 'packaging', None)
+    if kemasan and kemasan.packs_per_karton and int(kemasan.packs_per_karton) > 0:
+        return int(kemasan.packs_per_karton), 'data kemasan produk'
+
+    cocok = RE_ISI_NAMA.search(product.name or '')
+    if cocok:
+        a = int(cocok.group(1))
+        b = int(cocok.group(2)) if cocok.group(2) else 1
+        if a * b > 1:
+            return a * b, f'nama produk ({cocok.group(0).strip()})'
+
+    return None, None
+
+
+def hitung_karton(qty, isi):
+    """Pembagian qty jadi karton penuh + sisa pack."""
+    if not isi or isi <= 0 or qty is None:
+        return {'isi_karton': isi, 'karton_penuh': None, 'sisa_pack': None}
+    karton = int(qty // isi)
+    return {
+        'isi_karton': isi,
+        'karton_penuh': karton,
+        'sisa_pack': round(qty - karton * isi, 2),
+    }
+
+
+def rincian_karton(product, qty_pesan, qty_jadi=0.0):
+    """Rincian karton satu baris pesanan: dipesan vs yang sudah jadi."""
+    isi, sumber = isi_karton(product)
+    pesan = hitung_karton(qty_pesan, isi)
+    jadi = hitung_karton(qty_jadi, isi)
+    return {
+        'isi_karton': isi,
+        'sumber_isi_karton': sumber,
+        'sebab': (None if isi else
+                  'Isi per karton belum diketahui — belum ada di BOM aktif maupun data kemasan '
+                  'produk, dan tidak terbaca dari namanya.'),
+        'karton_pesan': pesan['karton_penuh'],
+        'sisa_pack_pesan': pesan['sisa_pack'],
+        'karton_jadi': jadi['karton_penuh'],
+        'sisa_pack_jadi': jadi['sisa_pack'],
+    }
+
+
+# ─────────────────────────────────────────────
+# DAFTAR SO UNTUK LAYAR PRODUKSI
+#
+# TANPA satu pun nilai harga: kolom harga tidak diikutkan, bukan disembunyikan
+# di layar. Pola yang sama dengan cetak SO untuk produksi (2026-12-02).
+# ─────────────────────────────────────────────
+def daftar_jejak(status=None, dari=None, sampai=None, batas=300):
+    """Semua SO beserta kemajuan produksinya, untuk layar Jejak Produksi."""
+    from models.sales import SalesOrder
+
+    q = SalesOrder.query
+    if status:
+        q = q.filter(SalesOrder.status == status)
+    if dari:
+        q = q.filter(SalesOrder.order_date >= dari)
+    if sampai:
+        q = q.filter(SalesOrder.order_date <= sampai)
+    pesanan = q.order_by(SalesOrder.order_date.desc().nullslast(),
+                         SalesOrder.id.desc()).limit(batas).all()
+
+    hasil = []
+    for o in pesanan:
+        spk = WorkOrder.query.filter(
+            WorkOrder.sales_order_id == o.id,
+            WorkOrder.parent_wo_id.is_(None),
+        ).all()
+        batch_total = batch_draft = batch_jalan = batch_tutup = 0
+        qty_batch = qty_realisasi = 0.0
+        for w in spk:
+            b = _ringkas_batch(w.id)
+            batch_total += b['total']
+            batch_draft += b['per_status'].get('draft', 0)
+            batch_jalan += b['per_status'].get('approved', 0) + b['per_status'].get('in_progress', 0)
+            batch_tutup += b['sudah_ditutup']
+            qty_batch += b['qty_dibatch']
+            qty_realisasi += b['qty_realisasi']
+
+        qty_pesan = 0.0
+        karton_pesan = 0
+        karton_jadi = 0
+        isi_belum_tahu = 0
+        barang = []
+        for item in o.items:
+            qty_pesan += _angka(item.quantity)
+            r = rincian_karton(item.product, _angka(item.quantity), 0.0)
+            if r['isi_karton']:
+                karton_pesan += r['karton_pesan'] or 0
+            else:
+                isi_belum_tahu += 1
+            barang.append({
+                'product_code': item.product.code if item.product else None,
+                'product_name': item.product.name if item.product else None,
+                'quantity': _angka(item.quantity),
+                'uom': item.uom,
+                'isi_karton': r['isi_karton'],
+                'karton_pesan': r['karton_pesan'],
+                'sisa_pack_pesan': r['sisa_pack_pesan'],
+            })
+
+        # Karton yang sudah jadi dihitung dari realisasi batch tiap SPK, bukan
+        # dibagi rata - tiap SPK punya produk dan isi kartonnya sendiri.
+        for w in spk:
+            r = rincian_karton(w.product, 0.0, _ringkas_batch(w.id)['qty_realisasi'])
+            if r['karton_jadi']:
+                karton_jadi += r['karton_jadi']
+
+        hasil.append({
+            'sales_order_id': o.id,
+            'order_number': o.order_number,
+            'customer_name': o.customer.company_name if o.customer else None,
+            'order_date': o.order_date.isoformat() if o.order_date else None,
+            'required_date': o.required_date.isoformat() if o.required_date else None,
+            'status': o.status,
+            'jumlah_barang': len(o.items),
+            'qty_pesan': round(qty_pesan, 2),
+            'qty_dibatch': round(qty_batch, 2),
+            'qty_realisasi': round(qty_realisasi, 2),
+            'karton_pesan': karton_pesan,
+            'karton_jadi': karton_jadi,
+            'isi_karton_belum_tahu': isi_belum_tahu,
+            'jumlah_spk': len(spk),
+            'batch': {'total': batch_total, 'draft': batch_draft, 'jalan': batch_jalan,
+                      'ditutup': batch_tutup},
+            'barang': barang,
+            'langkah_berikut': _langkah_so(o, spk),
+        })
+    return hasil
+
+
+def _langkah_so(order, spk):
+    """Satu langkah berikutnya untuk SO ini secara keseluruhan."""
+    if order.status in ('cancelled', 'draft', 'pending'):
+        return {'judul': ('SO dibatalkan' if order.status == 'cancelled'
+                          else 'SO belum dikonfirmasi'),
+                'tautan': None, 'siapa': None}
+    if not spk:
+        return {'judul': 'Belum turun jadi SPK', 'tautan': f'/app/sales/orders/{order.id}',
+                'siapa': 'Sales/PPIC'}
+
+    # Ambil langkah SPK pertama yang masih punya langkah nyata - itu yang
+    # paling mendesak, dan PPIC cukup melihat satu.
+    for w in spk:
+        b = _ringkas_batch(w.id)
+        judul, _, tautan, siapa = _langkah_berikut(w, b)
+        if tautan:
+            return {'judul': judul, 'tautan': tautan, 'siapa': siapa}
+    return {'judul': 'Semua SPK selesai', 'tautan': None, 'siapa': None}

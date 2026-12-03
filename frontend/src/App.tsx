@@ -353,6 +353,7 @@ const WorkOrderBOMEdit = lazy(() => muat(() => import('./pages/Production/WorkOr
 const CloseWorkOrder = lazy(() => muat(() => import('./pages/Production/CloseWorkOrder')))
 const BatchClose = lazy(() => muat(() => import('./pages/Production/BatchClose')))
 const BatchCloseList = lazy(() => muat(() => import('./pages/Production/BatchCloseList')))
+const JejakProduksiPage = lazy(() => muat(() => import('./pages/Production/JejakProduksi')))
 const BatchRecord = lazy(() => muat(() => import('./pages/Production/BatchRecord')))
 const BatchRecordList = lazy(() => muat(() => import('./pages/Production/BatchRecordList')))
 const BatchRecordWeeklyReport = lazy(() => muat(() => import('./pages/Production/BatchRecordWeeklyReport')))
@@ -680,6 +681,7 @@ function AppChildRoutes() {
                 <Route path="production/work-orders/:id/bom-edit" element={<WorkOrderBOMEdit />} />
                 <Route path="production/work-orders/:id/close" element={<CloseWorkOrder />} />
                 <Route path="production/batch-close" element={<BatchCloseList />} />
+                <Route path="production/jejak-so" element={<JejakProduksiPage />} />
                 <Route path="production/batches/:id/close" element={<BatchClose />} />
                 <Route path="production/batch-records" element={<BatchRecordList />} />
                 <Route path="production/batches/weekly-report" element={<BatchRecordWeeklyReport />} />

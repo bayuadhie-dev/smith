@@ -336,6 +336,9 @@ function SidebarContent({ collapsed = false, onToggleCollapse }: { collapsed?: b
               // punya menu sama sekali walau halamannya berfungsi. Urutannya
               // mengikuti alur kerjanya, dari rencana sampai penjadwalan mesin.
               name: 'Perencanaan Produksi', icon: CalendarDaysIcon, isSubMenu: true, subChildren: [
+                // Pintu masuk PPIC: semua SO dari sisi produksi, tanpa harga,
+                // beserta langkah berikutnya tiap pesanan (2026-12-02).
+                { name: 'Jejak Produksi (dari SO)', href: '/app/production/jejak-so' },
                 { name: 'Rencana Produksi', href: '/app/production/planning' },
                 { name: 'Jadwal Bulanan', href: '/app/production/monthly-schedule' },
                 { name: 'Jadwal Mingguan', href: '/app/production/scheduling' },
