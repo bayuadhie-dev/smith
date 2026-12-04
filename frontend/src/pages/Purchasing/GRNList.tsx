@@ -27,6 +27,9 @@ const COLUMNS: ListColumn<any>[] = [
   { key: 'receipt_date', label: 'Tgl Terima', value: (g) => g.receipt_date, type: 'date' },
   { key: 'status', label: 'Status', value: (g) => g.status, exportValue: (g) => STATUS_CONFIG[g.status]?.label || g.status },
   { key: 'quality_status', label: 'QC', value: (g) => g.quality_status, exportValue: (g) => (g.quality_status ? QC_CONFIG[g.quality_status]?.label || g.quality_status : 'Belum inspeksi') },
+  // Catatan dulu hanya terbaca kalau dokumennya dibuka satu per satu, padahal
+  // di situlah keterangan dari gudang ditulis (Giwa, 2026-12-02).
+  { key: 'notes', label: 'Catatan', value: (g) => g.notes },
 ];
 
 export default function GRNList() {
@@ -99,6 +102,7 @@ export default function GRNList() {
                   <SortTh tools={tools} col="receipt_date" className="px-4 py-3 text-left font-medium text-gray-600 dark:text-gray-300">Tgl Terima</SortTh>
                   <SortTh tools={tools} col="status" className="px-4 py-3 text-left font-medium text-gray-600 dark:text-gray-300">Status</SortTh>
                   <SortTh tools={tools} col="quality_status" className="px-4 py-3 text-left font-medium text-gray-600 dark:text-gray-300">QC</SortTh>
+                  <SortTh tools={tools} col="notes" className="px-4 py-3 text-left font-medium text-gray-600 dark:text-gray-300">Catatan</SortTh>
                   <th className="px-4 py-3 text-left font-medium text-gray-600 dark:text-gray-300">Aksi</th>
                 </tr>
               </thead>
@@ -133,6 +137,9 @@ export default function GRNList() {
                         ) : (
                           <span className="text-xs text-gray-400">Belum inspeksi</span>
                         )}
+                      </td>
+                      <td className="px-4 py-3 text-gray-600 dark:text-gray-400 max-w-[20rem] truncate" title={grn.notes || ''}>
+                        {grn.notes || <span className="text-gray-300 dark:text-gray-600">—</span>}
                       </td>
                       <td className="px-4 py-3" onClick={(e) => e.stopPropagation()}>
                         <Link

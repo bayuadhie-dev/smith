@@ -183,8 +183,36 @@ export default function PurchaseInvoiceForm() {
     }).catch(() => showError('Gagal memuat faktur yang akan diubah'))
   }, [editId])
 
+  // Faktur pembelian TANPA PO: barisnya dibangun dari faktur itu sendiri.
+  // Dulu seluruh pembangunan baris ada di dalam pengambilan PO, jadi faktur
+  // tanpa PO terbuka dengan daftar barang KOSONG - padahal 11 dari 22 faktur
+  // pembelian di produksi memang tidak punya PO (Giwa, 2026-12-02:
+  // "mau revisi lampiran, edit faktur tp itemnya ga muncul mas. PI/26/11/018").
   useEffect(() => {
-    if (!poId) { setPo(null); if (!restoredLines.current) setLines([]); return }
+    // Faktur dari GRN punya jalurnya sendiri di atas - jangan ditimpa.
+    if (!editId || !editInv || poId || editInv.grn_id) return
+    if (restoredLines.current) { restoredLines.current = false; return }
+    const rateCode = (pct: number) => (pct >= 11.5 ? 'L' : pct >= 10 ? 'Y' : pct >= 1.15 ? 'B' : pct > 0 ? 'A' : '')
+    setLines((editInv.items || []).map((x: any) => ({
+      po_item_id: null,
+      extra: true,
+      material_id: x.material_id ?? null,
+      product_id: x.product_id ?? null,
+      account_id: x.account_id ? String(x.account_id) : '',
+      name: x.material_name || x.product_name || '',
+      uom: x.uom || '',
+      ordered: 0,
+      received: 0,
+      invoiced: 0,
+      qty: Number(x.quantity),
+      price: Number(x.unit_price),
+      ppn_code: rateCode(Number(x.tax_percent || 0)),
+      description: x.description || '',
+    } as Line)))
+  }, [editId, editInv, poId])
+
+  useEffect(() => {
+    if (!poId) { setPo(null); if (!editId && !restoredLines.current) setLines([]); return }
     if (editId && !editInv) return
     axiosInstance.get(`/api/purchasing/purchase-orders/${poId}`)
       .then((r) => {

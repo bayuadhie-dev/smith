@@ -4,7 +4,7 @@ from flask_jwt_extended import jwt_required, get_jwt_identity
 from utils.auth_decorators import require_permission
 from models import db, Invoice, InvoiceItem, PurchaseOrder, PurchaseOrderItem, Supplier, User, Payment, Account
 from utils.i18n import success_response, error_response, get_message
-from utils import generate_number, generate_number_v2
+from utils import generate_number, generate_number_v2, tanggal_dokumen
 from datetime import datetime, date
 from utils.timezone import get_local_now, get_local_today
 from utils.invoice_errors import InvoiceInputError
@@ -59,6 +59,10 @@ def _serialize_invoice_list_item(inv):
         'po_number': inv.purchase_order.po_number if inv.purchase_order else None,
         'supplier_id': inv.supplier_id,
         'supplier_name': inv.supplier.company_name if inv.supplier else None,
+        'supplier_code': inv.supplier.code if inv.supplier else None,
+        # Catatan ikut di daftar dan di ekspor - dulu hanya terbaca kalau
+        # fakturnya dibuka satu per satu (Giwa, 2026-12-02).
+        'notes': inv.notes,
         'invoice_date': inv.invoice_date.isoformat() if inv.invoice_date else None,
         'due_date': inv.due_date.isoformat() if inv.due_date else None,
         'supplier_invoice_number': inv.supplier_invoice_number,
@@ -536,7 +540,10 @@ def create_purchase_invoice_core(data, user_id, commit=True):
                 raise InvoiceInputError(f'Nomor faktur {manual} sudah dipakai')
             invoice_number = manual
         else:
-            invoice_number = generate_number_v2('purchase_invoice', 'PI', Invoice, 'invoice_number', style='slashed')
+            # Nomor mengikuti tanggal faktur, bukan bulan berjalan (Giwa, 2026-12-02).
+            invoice_number = generate_number_v2('purchase_invoice', 'PI', Invoice, 'invoice_number',
+                                                style='slashed',
+                                                tanggal=tanggal_dokumen(data.get('invoice_date')))
 
     # Multi-currency (2026-10-19, po_multicurrency_plan.md): currency and
     # exchange_rate come strictly from the PO (single source of truth).

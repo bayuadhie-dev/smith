@@ -797,6 +797,29 @@ def get_payments():
 
         if request.args.get('include_cancelled') not in ('1', 'true'):
             query = query.filter(Payment.status != 'cancelled')
+
+        # Berapa yang TERSARING KELUAR oleh periodenya. Tanpa angka ini, sebuah
+        # pembayaran yang tanggalnya di luar periode hilang tanpa jejak dan
+        # terbaca seperti tidak pernah dicatat - PP/26/11/007 bertanggal 24 Des
+        # tidak muncul sama sekali di daftar (Giwa, 2026-12-02).
+        di_luar_periode = 0
+        if date_from or date_to:
+            tanpa_tanggal = Payment.query
+            if payment_type in ('receipt', 'payment'):
+                tanpa_tanggal = tanpa_tanggal.filter(Payment.payment_type == payment_type)
+            if source == 'invoice':
+                tanpa_tanggal = tanpa_tanggal.filter(db.or_(Payment.invoice_id.isnot(None),
+                                                            Payment.allocations.any()))
+            elif source == 'kas':
+                tanpa_tanggal = tanpa_tanggal.filter(Payment.invoice_id.is_(None),
+                                                     ~Payment.allocations.any())
+            if request.args.get('bank_account_id', type=int):
+                tanpa_tanggal = tanpa_tanggal.filter(
+                    Payment.bank_account_id == request.args.get('bank_account_id', type=int))
+            if request.args.get('include_cancelled') not in ('1', 'true'):
+                tanpa_tanggal = tanpa_tanggal.filter(Payment.status != 'cancelled')
+            di_luar_periode = tanpa_tanggal.count() - query.count()
+
         payments = query.order_by(Payment.payment_date.desc(), Payment.id.desc()).all()
 
         def party_name(p):
@@ -834,7 +857,8 @@ def get_payments():
                 'notes': p.notes,
                 'reference_number': p.reference_number,
                 'status': p.status,
-            } for p in payments]
+            } for p in payments],
+            'di_luar_periode': di_luar_periode,
         }), 200
     except Exception as e:
         return jsonify({'error': str(e)}), 500
@@ -1119,11 +1143,17 @@ def create_payment_core(data, user_id, commit=True):
             for inv in invoices:
                 db.session.refresh(inv)
 
-        # RCP- for Penerimaan, PAY- for Pembayaran (separate number series)
+        # RCP- for Penerimaan, PAY- for Pembayaran (separate number series).
+        # Periodenya mengikuti TANGGAL pembayaran, bukan bulan berjalan: dulu
+        # pembayaran yang dibackdate ke bulan lalu tetap bernomor bulan ini
+        # (masukan Giwa, 2026-12-02).
         if not manual_number and invoices and payment_type == 'payment':
-            payment_number = generate_number('PP', Payment, 'payment_number', style='slashed')   # Pembayaran Pembelian (utang)
+            payment_number = generate_number('PP', Payment, 'payment_number', style='slashed',
+                                             tanggal=payment_date_parsed)   # Pembayaran Pembelian (utang)
         else:
-            payment_number = manual_number or generate_number('RCP' if payment_type == 'receipt' else 'PAY', Payment, 'payment_number')
+            payment_number = manual_number or generate_number(
+                'RCP' if payment_type == 'receipt' else 'PAY', Payment, 'payment_number',
+                tanggal=payment_date_parsed)
 
         bank_acc = db.session.get(Account, data.get('bank_account_id')) if data.get('bank_account_id') else None
         bank_ccy = ((bank_acc.currency if bank_acc else None) or 'IDR').upper()

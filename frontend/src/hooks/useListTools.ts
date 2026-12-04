@@ -69,7 +69,12 @@ export function useListPeriod(paramPrefix = '', defaultAll = false) {
   const today = new Date()
   return {
     from: pFrom || isoDay(new Date(today.getFullYear(), today.getMonth(), 1)),
-    to: pTo || isoDay(today),
+    // Akhir BULAN, bukan hari ini. Dulu 'to' = hari ini, jadi transaksi yang
+    // tanggalnya di depan (pembayaran bertanggal mundur, cek mundur, dokumen
+    // yang sengaja ditulis tanggal akhir bulan) hilang total dari daftar tanpa
+    // petunjuk apa pun - PP/26/11/007 bertanggal 24 Des tidak muncul sama
+    // sekali (Giwa, 2026-12-02).
+    to: pTo || isoDay(new Date(today.getFullYear(), today.getMonth() + 1, 0)),
     all: pAll === 'all',
   }
 }
@@ -89,7 +94,8 @@ export function useListTools<T>(
   const [pAll] = useUrlState<string>(`${pp}period`, opts.defaultAll ? 'all' : '')
   const today = new Date()
   const defFrom = isoDay(new Date(today.getFullYear(), today.getMonth(), 1))
-  const defTo = isoDay(today)
+  // Akhir bulan - lihat alasannya di useListPeriod di atas.
+  const defTo = isoDay(new Date(today.getFullYear(), today.getMonth() + 1, 0))
   const allPeriod = pAll === 'all'
   const periodFrom = pFrom || defFrom
   const periodTo = pTo || defTo

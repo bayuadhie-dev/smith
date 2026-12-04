@@ -144,14 +144,18 @@ def sales_invoices(date_from, date_to):
 
 @exporter('purchase_invoice')
 def purchase_invoices(date_from, date_to):
-    from models.purchasing import PurchaseOrder
+    from models.purchasing import PurchaseOrder, Supplier
     q = Invoice.query.options(selectinload(Invoice.items)).filter(Invoice.invoice_type == 'purchase', Invoice.status != 'cancelled')
     pos = {o.id: o.po_number for o in PurchaseOrder.query.with_entities(PurchaseOrder.id, PurchaseOrder.po_number)}
+    # Pemasok dulu tidak ikut sama sekali di berkas ekspor faktur pembelian -
+    # pembacanya harus menebak dari nomor PO (Giwa, 2026-12-02).
+    suppliers = {sp.id: sp.code for sp in Supplier.query.with_entities(Supplier.id, Supplier.code)}
     rows = []
     for inv in _between(Invoice.invoice_date, date_from, date_to, q).order_by(Invoice.invoice_date, Invoice.invoice_number):
         for i in inv.items:
             rows.append([inv.supplier_invoice_number or inv.invoice_number, _d(inv.invoice_date), _d(inv.supplier_invoice_date),
-                         pos.get(inv.purchase_order_id, ''), _d(inv.due_date), _item_code(i), _f(i.quantity), _f(i.unit_price),
+                         pos.get(inv.purchase_order_id, ''), suppliers.get(inv.supplier_id, ''),
+                         _d(inv.due_date), _item_code(i), _f(i.quantity), _f(i.unit_price),
                          _tax_code(i.tax_percent), i.notes or inv.notes or ''])
     return rows
 

@@ -4,12 +4,19 @@ Utility helper functions
 import random
 import re
 import string
-from datetime import datetime
+from datetime import date, datetime
 
 
-def generate_number(prefix, model=None, field_name='number', style='compact'):
+def generate_number(prefix, model=None, field_name='number', style='compact', tanggal=None):
     """Generate sequential number for entities.
-    style='compact': PREFIX-YYYYMM-00001 (bawaan). style='dashed': PREFIX-YYYY-MM-0001 (PI-2026-11-001); style='slash': PREFIX-YY/MM/0001 (BPB-26/11/001)."""
+    style='compact': PREFIX-YYYYMM-00001 (bawaan). style='dashed': PREFIX-YYYY-MM-0001 (PI-2026-11-001); style='slash': PREFIX-YY/MM/0001 (BPB-26/11/001).
+
+    `tanggal` = tanggal dokumennya. Dulu periode nomor SELALU diambil dari
+    datetime.now(), jadi transaksi yang dibackdate ke bulan lalu tetap mendapat
+    nomor bulan berjalan - nomornya bertentangan dengan tanggalnya sendiri
+    (masukan Giwa, 2026-12-02: "harusnya otomatisnya setelah pilih tanggal mas,
+    buat semua transaksi"). Kosong = hari ini, seperti sebelumnya.
+    """
     if model is None:
         # Fallback to old behavior for backward compatibility
         length = field_name if isinstance(field_name, int) else 6
@@ -25,8 +32,9 @@ def generate_number(prefix, model=None, field_name='number', style='compact'):
     from models import db
     from models.finance import NumberSequenceCounter
     from sqlalchemy.exc import IntegrityError
-    year = datetime.now().strftime('%Y')
-    month = datetime.now().strftime('%m')
+    acuan = tanggal or datetime.now()
+    year = acuan.strftime('%Y')
+    month = acuan.strftime('%m')
     period = f"{year}{month}"
 
     # Concurrency-safe counter (2026-10-16): a plain SELECT-max-then-INSERT
@@ -84,12 +92,34 @@ def generate_number(prefix, model=None, field_name='number', style='compact'):
     return f"{prefix}-{period}-{new_seq:05d}"
 
 
-def peek_number(prefix, model, field_name, style='compact'):
+def tanggal_dokumen(nilai):
+    """Baca tanggal dokumen dari isian form, untuk dipakai menomori.
+
+    Menerima 'YYYY-MM-DD', ISO lengkap, date, atau datetime. Yang tidak terbaca
+    mengembalikan None - pemanggil akan jatuh ke hari ini, bukan ke tanggal
+    tebakan.
+    """
+    if not nilai:
+        return None
+    if isinstance(nilai, datetime):
+        return nilai
+    if isinstance(nilai, date):
+        return datetime(nilai.year, nilai.month, nilai.day)
+    try:
+        return datetime.strptime(str(nilai)[:10], '%Y-%m-%d')
+    except (ValueError, TypeError):
+        return None
+
+
+def peek_number(prefix, model, field_name, style='compact', tanggal=None):
     """Next number generate_number() WOULD return, without consuming it
-    (for form previews; the real number is only assigned on save)."""
+    (for form previews; the real number is only assigned on save).
+
+    `tanggal` = tanggal dokumennya, supaya pratinjau nomor di formulir ikut
+    berubah begitu tanggalnya diubah ke bulan lain."""
     from models import db
     from models.finance import NumberSequenceCounter
-    period = datetime.now().strftime('%Y%m')
+    period = (tanggal or datetime.now()).strftime('%Y%m')
     counter = NumberSequenceCounter.query.filter_by(prefix=prefix, period=period).first()
     last = counter.last_seq if counter else 0
     if last == 0:
@@ -237,7 +267,7 @@ def peek_from_format(sequence_key, fmt, reset_period, model, field_name, now=Non
     return render_number_format(fmt, last + 1, now)
 
 
-def generate_number_v2(sequence_key, default_prefix, model=None, field_name='number', style='compact'):
+def generate_number_v2(sequence_key, default_prefix, model=None, field_name='number', style='compact', tanggal=None):
     """
     Same numbering scheme as generate_number() ({prefix}-{year}{month}-{seq}),
     but the prefix can be overridden via the NumberSequence table (editable
@@ -268,13 +298,13 @@ def generate_number_v2(sequence_key, default_prefix, model=None, field_name='num
     fmt = (getattr(seq_config, 'number_format', None) or '').strip() if seq_config else ''
     if fmt and model is not None:
         return generate_from_format(sequence_key, fmt, getattr(seq_config, 'reset_period', 'month') or 'month',
-                                    model, field_name)
+                                    model, field_name, now=tanggal)
     prefix = seq_config.prefix if seq_config else default_prefix
 
-    return generate_number(prefix, model=model, field_name=field_name, style=style)
+    return generate_number(prefix, model=model, field_name=field_name, style=style, tanggal=tanggal)
 
 
-def peek_number_v2(sequence_key, default_prefix, model, field_name='number', style='compact'):
+def peek_number_v2(sequence_key, default_prefix, model, field_name='number', style='compact', tanggal=None):
     """Preview of the next number for a sequence that may use a template."""
     from models.finance import NumberSequence
 
@@ -282,8 +312,9 @@ def peek_number_v2(sequence_key, default_prefix, model, field_name='number', sty
     fmt = (getattr(seq_config, 'number_format', None) or '').strip() if seq_config else ''
     if fmt:
         return peek_from_format(sequence_key, fmt, getattr(seq_config, 'reset_period', 'month') or 'month',
-                                model, field_name)
-    return peek_number(seq_config.prefix if seq_config else default_prefix, model, field_name, style=style)
+                                model, field_name, now=tanggal)
+    return peek_number(seq_config.prefix if seq_config else default_prefix, model, field_name,
+                       style=style, tanggal=tanggal)
 
 
 def generate_code(prefix: str = "", length: int = 8) -> str:

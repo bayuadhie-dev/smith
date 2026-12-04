@@ -196,10 +196,29 @@ export default function GRNForm() {
         setPo(poData)
         const byId: Record<number, any> = {}
         ;(poData?.items || []).forEach((it: any) => { byId[it.id] = it })
+        // Pengelompokan ini ADA supaya satu baris penerimaan yang dipecah per
+        // BATCH kembali tampil sebagai satu baris (lihat group/group0 dan
+        // penyunting batch di bawah). Tapi kuncinya dulu cuma barang + nama,
+        // jadi tiga baris yang memang berbeda ikut tergabung jadi satu dan
+        // qty-nya dijumlahkan - keterangan, gudang, lot, dan tanggalnya hilang
+        // (Giwa, 2026-12-02: "di grn item ada 3 pas edit jadi nge gabung,
+        // memang kode sama tp keterangan berbeda-beda").
+        //
+        // Nomor batch sengaja TIDAK masuk kunci - itu justru dimensi yang
+        // digabung. Sisanya masuk, supaya yang digabung hanya baris yang
+        // benar-benar sama selain batch-nya.
+        const kunciBaris = (it: any) => [
+          it.po_item_id ? `po-${it.po_item_id}` : `m-${it.material_id ?? ''}-${it.product_id ?? ''}-${it.item_name ?? ''}`,
+          (it.notes || '').trim(),
+          it.location_id ?? '',
+          (it.lot_number || '').trim(),
+          String(it.production_date || '').split('T')[0],
+          String(it.expiry_date || '').split('T')[0],
+          it.display_uom || '',
+        ].join('|')
         const grouped: Record<string, any[]> = {}
         ;(g.items || []).forEach((it: any) => {
-          const k = it.po_item_id ? `po-${it.po_item_id}` : `m-${it.material_id ?? ''}-${it.product_id ?? ''}-${it.item_name ?? ''}`
-          ;(grouped[k] = grouped[k] || []).push(it)
+          ;(grouped[kunciBaris(it)] = grouped[kunciBaris(it)] || []).push(it)
         })
         setRows(Object.values(grouped).map((list: any[]): Row => {
           const it = list[0]

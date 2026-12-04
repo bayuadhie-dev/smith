@@ -79,7 +79,11 @@ def test_confirm_with_insufficient_material_creates_pr_and_does_not_block(client
 
     pr = PurchaseRequisition.query.filter_by(sales_order_id=so.id).first()
     assert pr is not None
-    assert pr.status == 'submitted'
+    # Sejak 2026-12-02 PR otomatis lahir sebagai DRAFT, bukan 'submitted':
+    # status submitted membuatnya tidak bisa diedit (update_pr hanya menerima
+    # draft) DAN melompati approval berjenjang, karena PRApproval cuma dibuat
+    # di submit_pr(). Purchasing memeriksa lalu mengajukannya sendiri.
+    assert pr.status == 'draft'
     assert len(pr.items) == 1
     assert float(pr.items[0].quantity) == 200.0  # 100 pcs * 2 kg/pcs, 0 stock
 
@@ -124,3 +128,29 @@ def test_purchasing_admin_can_fill_material_eta_date(client, auth_headers, db_se
 
     db_session.refresh(so)
     assert so.material_eta_date.isoformat() == '2026-11-01'
+
+
+def test_notifikasi_konfirmasi_tidak_hilang_saat_bahan_baku_kurang():
+    """Dua bentuk peringatan masuk ke daftar yang sama.
+
+    Dulu blok notifikasi membaca keduanya sebagai bentuk ATP (w['product_name']),
+    jadi begitu ada kekurangan BAHAN BAKU ia melempar KeyError dan seluruh
+    notifikasi konfirmasi SO hilang diam-diam di balik satu print - termasuk
+    peringatan ATP yang justru paling perlu dibaca (ketahuan 2026-12-02).
+    """
+    from routes.sales import _ringkas_kekurangan
+
+    atp = {'product_id': 1, 'product_name': 'OCTENIC BWG', 'shortage': 500, 'required': 1000}
+    bahan = {'type': 'material_shortage', 'purchase_requisition_id': 7,
+             'purchase_requisition_number': 'PR-202612-00007',
+             'shortages': [{'material_id': 2, 'material_name': 'Rayon', 'shortage': 250.0,
+                            'uom': 'KG'}]}
+
+    assert 'OCTENIC BWG' in _ringkas_kekurangan(atp)
+    teks = _ringkas_kekurangan(bahan)
+    assert 'PR-202612-00007' in teks
+    assert 'Rayon' in teks and 'kurang 250 KG' in teks
+
+    # Dan tidak satu pun bentuk yang melempar - itu inti perbaikannya.
+    for w in (atp, bahan, {}, {'type': 'material_shortage'}):
+        assert isinstance(_ringkas_kekurangan(w), str)

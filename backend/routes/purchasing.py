@@ -13,7 +13,7 @@ from models.purchasing import (
 )
 from models.user import User
 from models.product import Product, Material
-from utils import generate_number, generate_number_v2
+from utils import generate_number, generate_number_v2, tanggal_dokumen
 from utils.business_rules import BusinessRules, ValidationError, PURCHASE_ORDER_TRANSITIONS
 from datetime import datetime, date, timedelta
 from sqlalchemy import and_, or_, desc, asc, func
@@ -569,7 +569,9 @@ def create_purchase_order_core(data, user_id, po_number=None):
         if PurchaseOrder.query.filter(db.func.lower(PurchaseOrder.po_number) == custom_number.lower()).first():
             raise ValueError(f'Nomor PO {custom_number} sudah dipakai')
         po_number = custom_number
-    po_number = po_number or generate_number_v2('purchase_order', 'PO', PurchaseOrder, 'po_number')
+    # Nomor mengikuti tanggal PO-nya, bukan bulan berjalan (Giwa, 2026-12-02).
+    po_number = po_number or generate_number_v2('purchase_order', 'PO', PurchaseOrder, 'po_number',
+                                                tanggal=tanggal_dokumen(data.get('order_date')))
 
     currency = _validate_po_currency(data.get('currency'))
     manual_rate = _parse_manual_rate(data.get('manual_exchange_rate')) if currency != 'IDR' else None
@@ -991,7 +993,14 @@ def get_grns():
                 'grn_number': g.grn_number,
                 'po_number': g.purchase_order.po_number if g.purchase_order else None,
                 'supplier_name': g.supplier.company_name,
+                'supplier_code': g.supplier.code if g.supplier else None,
                 'receipt_date': g.receipt_date.isoformat(),
+                # Catatan ikut tampil di daftar dan ikut terbawa ke ekspor -
+                # dulu hanya terbaca kalau dokumennya dibuka satu per satu
+                # (Giwa, 2026-12-02).
+                'notes': g.notes,
+                'delivery_note_number': g.delivery_note_number,
+                'quality_status': g.quality_status,
                 'status': g.status
             } for g in grns]
         }), 200
@@ -1016,8 +1025,16 @@ def po_next_number():
 @jwt_required()
 @require_permission('purchasing.view', 'warehouse.view')
 def grn_next_number():
+    """Pratinjau nomor penerimaan berikutnya.
+
+    ?tanggal=YYYY-MM-DD supaya pratinjaunya ikut berubah saat tanggal
+    penerimaan diubah ke bulan lain - nomornya memang mengikuti tanggal itu,
+    jadi pratinjau bulan berjalan akan menyesatkan (Giwa, 2026-12-02).
+    """
     from utils.helpers import peek_number
-    return jsonify({'next_number': peek_number('BPB', GoodsReceivedNote, 'grn_number', style='slash')}), 200
+    return jsonify({'next_number': peek_number(
+        'BPB', GoodsReceivedNote, 'grn_number', style='slash',
+        tanggal=tanggal_dokumen(request.args.get('tanggal')))}), 200
 
 
 @purchasing_bp.route('/grn', methods=['POST'])
@@ -1034,13 +1051,25 @@ def create_grn():
                 if v and len(str(v)) > 100:
                     return jsonify({'error': f'{label} terlalu panjang (maksimal 100 karakter). Kalau ada beberapa batch, isi per batch (satu baris per batch) atau pisahkan dengan koma di form.'}), 400
 
+        # Tanggal penerimaan dibaca DULU: nomornya mengikuti bulan tanggal itu,
+        # bukan bulan berjalan. Penerimaan yang dibackdate ke bulan lalu dulu
+        # tetap mendapat nomor bulan ini, jadi nomornya bertentangan dengan
+        # tanggalnya sendiri (masukan Giwa, 2026-12-02).
+        receipt_dt = get_local_now()
+        if data.get('receipt_date'):
+            try:
+                receipt_dt = datetime.strptime(str(data['receipt_date'])[:10], '%Y-%m-%d')
+            except ValueError:
+                return jsonify({'error': 'Tanggal penerimaan tidak valid'}), 400
+
         manual_grn = (data.get('grn_number') or '').strip()
         if manual_grn:
             if GoodsReceivedNote.query.filter_by(grn_number=manual_grn).first():
                 return jsonify({'error': f'Nomor penerimaan {manual_grn} sudah dipakai'}), 400
             grn_number = manual_grn
         else:
-            grn_number = generate_number_v2('grn', 'BPB', GoodsReceivedNote, 'grn_number', style='slash')
+            grn_number = generate_number_v2('grn', 'BPB', GoodsReceivedNote, 'grn_number',
+                                            style='slash', tanggal=receipt_dt)
 
         # Multi-currency (2026-10-19): PO prices are in po.currency; stock
         # cost and the GR/IR journal must be IDR, using the rate locked at
@@ -1066,12 +1095,6 @@ def create_grn():
         if not data.get('items'):
             return jsonify({'error': 'Tambahkan minimal satu baris barang'}), 400
         po_rate = float(grn_po.exchange_rate or 1) if grn_po else 1.0
-        receipt_dt = get_local_now()
-        if data.get('receipt_date'):
-            try:
-                receipt_dt = datetime.strptime(str(data['receipt_date'])[:10], '%Y-%m-%d')
-            except ValueError:
-                return jsonify({'error': 'Tanggal penerimaan tidak valid'}), 400
 
         # Gerbang QC penerimaan sedang dimatikan? Penerimaan lahir langsung
         # disetujui. Alasannya TIDAK lagi dititipkan ke kolom Catatan (diminta

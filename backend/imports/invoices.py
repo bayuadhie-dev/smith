@@ -191,6 +191,11 @@ class PurchaseInvoiceImport(ImportKind):
         Col('tanggal', 'Tanggal', required=True, aliases=['tgl']),
         Col('tanggal_faktur', 'Tanggal Faktur Pemasok', aliases=['tgl faktur pemasok']),
         Col('no_po', 'No. PO', required=True, aliases=['no po', 'nomor po', 'purchase order']),
+        # Pemasok mengikuti PO-nya, jadi kolom ini TIDAK menentukan apa pun saat
+        # impor - gunanya dua: ikut terbawa di berkas ekspor (dulu pemasok sama
+        # sekali tidak kelihatan di situ, Giwa 2026-12-02), dan kalau diisi,
+        # dipakai memeriksa silang bahwa barisnya memang untuk pemasok itu.
+        Col('pemasok', 'Pemasok', aliases=['kode pemasok', 'supplier', 'vendor']),
         Col('jatuh_tempo', 'Jatuh Tempo', aliases=['jatuh tempo', 'due date']),
         Col('kode_barang', 'Kode Barang', required=True, aliases=['kode', 'kode bahan']),
         Col('qty', 'Qty', required=True, aliases=['kuantitas', 'jumlah']),
@@ -199,12 +204,14 @@ class PurchaseInvoiceImport(ImportKind):
         Col('keterangan', 'Keterangan', aliases=['catatan']),
     ]
     sample_rows = [
-        ['SUP-INV-001', '2026-10-05', '2026-10-04', 'PO-202610-00001', '', '2012500005', 10, 250000, 'Y', 'Contoh dua barang satu faktur'],
-        ['SUP-INV-001', '2026-10-05', '2026-10-04', 'PO-202610-00001', '', '2011600005', 5, '', '', 'Harga kosong = harga di PO'],
+        ['SUP-INV-001', '2026-10-05', '2026-10-04', 'PO-202610-00001', 'SUP-001', '', '2012500005', 10, 250000, 'Y', 'Contoh dua barang satu faktur'],
+        ['SUP-INV-001', '2026-10-05', '2026-10-04', 'PO-202610-00001', 'SUP-001', '', '2011600005', 5, '', '', 'Harga kosong = harga di PO'],
     ]
     guide = [
         'Setiap baris harus menunjuk ke barang di sebuah Purchase Order (sama seperti form faktur pembelian). Pemasok mengikuti PO.',
         'No. PO: nomor PO yang ditagih. Satu faktur hanya boleh untuk satu PO.',
+        'Pemasok: boleh dikosongkan - pemasok selalu mengikuti PO. Kalau diisi dan berbeda '
+        'dengan pemasok PO-nya, barisnya ditolak supaya salah tempel tidak lolos.',
         'Kode Barang: kode produk atau bahan yang ada di baris PO. Qty tidak boleh melebihi sisa yang belum ditagih di PO.',
         'Harga Satuan: kosong = harga di PO. Selisih harga memicu pencocokan 3 arah (faktur bisa ditahan untuk ditinjau).',
         'Kode Pajak: Y/A/B/L = PPN, TIDAK = tanpa PPN, kosong = ikut master barang.',
@@ -222,6 +229,15 @@ class PurchaseInvoiceImport(ImportKind):
         inv_date = parse_date(_same(rows, 'tanggal', 'Tanggal'))
         sup_date = _same(rows, 'tanggal_faktur', 'Tanggal Faktur Pemasok')
         supplier = db.session.get(Supplier, po.supplier_id)
+
+        # Kolom Pemasok tidak menentukan apa pun - pemasok mengikuti PO - tapi
+        # kalau diisi dan berbeda, barisnya ditolak: itu tanda salah tempel
+        # baris antar faktur, yang paling sulit ketahuan sesudah tersimpan.
+        kode_pemasok = text(_same(rows, 'pemasok', 'Pemasok') or '')
+        if kode_pemasok and supplier and kode_pemasok.lower() not in (
+                (supplier.code or '').lower(), (supplier.company_name or '').lower()):
+            raise ValueError(f'Pemasok "{kode_pemasok}" tidak cocok dengan pemasok PO {po_no} '
+                             f'({supplier.code} - {supplier.company_name})')
         po_items = list(po.items)
         used = {}
         items, total = [], 0.0

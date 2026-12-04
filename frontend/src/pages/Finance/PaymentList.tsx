@@ -43,6 +43,10 @@ const PaymentList: React.FC<PaymentListProps> = ({ type, source }) => {
   // daftar yang menentukan data yang diminta ke server.
   const { from: periodFrom, to: periodTo, all: periodAll } = useListPeriod();
   const [rows, setRows] = useState<PaymentRow[]>([]);
+  // Berapa transaksi yang tersaring keluar oleh periodenya. Tanpa ini sebuah
+  // pembayaran yang tanggalnya di luar periode hilang tanpa jejak dan terbaca
+  // seperti tidak pernah dicatat (Giwa, 2026-12-02).
+  const [diLuarPeriode, setDiLuarPeriode] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [bankId, setBankId] = useState('');
@@ -70,6 +74,7 @@ const PaymentList: React.FC<PaymentListProps> = ({ type, source }) => {
         `/api/finance/payments?type=${type}&source=${source}${periode}${bankId ? `&bank_account_id=${bankId}` : ''}`
       );
       setRows(res.data.payments || []);
+      setDiLuarPeriode(res.data.di_luar_periode || 0);
     } catch (e: any) {
       setError(e?.response?.data?.error || 'Gagal memuat data');
     } finally {
@@ -148,6 +153,19 @@ const PaymentList: React.FC<PaymentListProps> = ({ type, source }) => {
       </div>
 
       <ListToolbar tools={tools} placeholder="No. bukti, pihak, kas/bank, faktur, keterangan, nominal" />
+
+      {!loading && diLuarPeriode > 0 && !periodAll && (
+        <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-900/20 dark:text-amber-100">
+          {diLuarPeriode} transaksi tidak ditampilkan karena tanggalnya di luar periode{' '}
+          {periodFrom} s/d {periodTo}.{' '}
+          {/* Pakai setter yang sama dengan tombol "di luar periode" bawaan di
+              ListToolbar - daftar ini menyaring di SERVER, jadi tombol bawaan
+              itu tidak bisa melihat baris yang tidak pernah terkirim. */}
+          <button type="button" className="underline hover:no-underline" onClick={tools.setPeriodAll}>
+            Tampilkan semua periode
+          </button>
+        </div>
+      )}
 
       {loading && <LoadingSpinner />}
       {error && <div className="bg-red-50 text-red-700 p-3 rounded dark:bg-red-900/20 dark:text-red-300">{error}</div>}

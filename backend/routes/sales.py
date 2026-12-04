@@ -8,7 +8,7 @@ from models.sales import (
     Quotation, QuotationItem, SalesActivity, SalesTask, SalesMetrics
 )
 from models.user import User
-from utils import generate_number, generate_number_v2
+from utils import generate_number, generate_number_v2, tanggal_dokumen
 from utils.business_rules import BusinessRules, ValidationError, SALES_ORDER_TRANSITIONS
 from utils.tax_helpers import resolve_item_tax_percent, ppn_rate_for_code
 from datetime import datetime, date
@@ -549,9 +549,31 @@ def get_orders():
         traceback.print_exc()
         return jsonify({'error': str(e)}), 500
 
+def _ringkas_kekurangan(w):
+    """Satu baris ringkasan untuk notifikasi kekurangan saat SO dikonfirmasi.
+
+    Dua bentuk peringatan masuk ke daftar yang sama: kekurangan BARANG JADI
+    (ATP - punya product_name + shortage) dan kekurangan BAHAN BAKU
+    (material_shortage - isinya nomor PR + daftar bahannya). Dulu keduanya
+    dibaca sebagai bentuk pertama, jadi begitu ada kekurangan bahan baku blok
+    notifikasinya melempar KeyError dan SELURUH notifikasi konfirmasi SO hilang
+    diam-diam di balik satu print - termasuk peringatan ATP-nya sendiri
+    (ketahuan 2026-12-02).
+    """
+    if w.get('type') == 'material_shortage':
+        bahan = ', '.join(
+            f"{x.get('material_name')} (kurang {float(x.get('shortage') or 0):,.0f} {x.get('uom') or ''})".strip()
+            for x in (w.get('shortages') or [])[:3])
+        return (f"bahan baku kurang - PR {w.get('purchase_requisition_number', '')} dibuat "
+                f"otomatis: {bahan}")
+    return f"{w.get('product_name', 'Barang')} (shortage: {w.get('shortage', '?')})"
+
+
 def create_sales_order_core(data, user_id, order_number=None):
     """Buat SalesOrder draft + item + total, TANPA commit (dipakai endpoint dan Pusat Impor). Return order."""
-    order_number = order_number or generate_number_v2('sales_order', 'SO', SalesOrder, 'order_number')
+    # Nomor mengikuti tanggal pesanannya, bukan bulan berjalan (Giwa, 2026-12-02).
+    order_number = order_number or generate_number_v2('sales_order', 'SO', SalesOrder, 'order_number',
+                                                      tanggal=tanggal_dokumen(data.get('order_date')))
     
     order_number = (data.get('order_number') or '').strip() or order_number
     order = SalesOrder(
@@ -877,7 +899,7 @@ def confirm_order(id):
                 # If inventory warnings, create alert notification for all users
                 if inventory_warnings:
                     warning_msg = f"Sales Order {order.order_number} confirmed with inventory shortages: "
-                    warning_msg += ", ".join([f"{w['product_name']} (shortage: {w['shortage']})" for w in inventory_warnings[:3]])
+                    warning_msg += ", ".join(_ringkas_kekurangan(w) for w in inventory_warnings[:3])
                     
                     alert_notification = Notification(
                         user_id=u.id,
@@ -1064,7 +1086,7 @@ def confirm_and_start_production(id):
                 ))
                 if inventory_warnings:
                     warning_msg = f"Sales Order {order.order_number} confirmed with inventory shortages: "
-                    warning_msg += ", ".join([f"{w['product_name']} (shortage: {w['shortage']})" for w in inventory_warnings[:3]])
+                    warning_msg += ", ".join(_ringkas_kekurangan(w) for w in inventory_warnings[:3])
                     db.session.add(Notification(
                         user_id=u.id,
                         notification_type='warning',

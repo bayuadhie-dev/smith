@@ -39,6 +39,9 @@ const COLUMNS: ListColumn<any>[] = [
   { key: 'grn_count', label: 'Jumlah GRN', value: (i) => i.grn_count || 0, type: 'number' },
   { key: 'status', label: 'Status', value: (i) => i.status, exportValue: (i) => (STATUS_CONFIG[i.status]?.label || i.status) + (i.on_hold ? ' (On Hold)' : '') },
   { key: 'payment_status', label: 'Pembayaran', value: (i) => i.payment_status, exportValue: (i) => PAY_CONFIG[i.payment_status]?.label || i.payment_status },
+  // Catatan dulu hanya terbaca kalau fakturnya dibuka satu per satu
+  // (Giwa, 2026-12-02).
+  { key: 'notes', label: 'Catatan', value: (i) => i.notes },
 ];
 
 export default function InvoiceList() {
@@ -136,6 +139,7 @@ export default function InvoiceList() {
                   <SortTh tools={tools} col="grn_count" align="center" className="px-4 py-3 text-center font-medium text-gray-600 dark:text-gray-300">GRN</SortTh>
                   <SortTh tools={tools} col="status" className="px-4 py-3 text-left font-medium text-gray-600 dark:text-gray-300">Status</SortTh>
                   <SortTh tools={tools} col="payment_status" className="px-4 py-3 text-left font-medium text-gray-600 dark:text-gray-300">Pembayaran</SortTh>
+                  <SortTh tools={tools} col="notes" className="px-4 py-3 text-left font-medium text-gray-600 dark:text-gray-300">Catatan</SortTh>
                   <th className="px-4 py-3 text-left font-medium text-gray-600 dark:text-gray-300">Aksi</th>
                 </tr>
               </thead>
@@ -181,6 +185,9 @@ export default function InvoiceList() {
                       </td>
                       <td className="px-4 py-3">
                         <span className={`px-2 py-0.5 rounded text-xs font-medium ${pay.color}`}>{pay.label}</span>
+                      </td>
+                      <td className="px-4 py-3 text-gray-600 dark:text-gray-400 max-w-[20rem] truncate" title={inv.notes || ''}>
+                        {inv.notes || <span className="text-gray-300 dark:text-gray-600">—</span>}
                       </td>
                       <td className="px-4 py-3 flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
                         <Link
