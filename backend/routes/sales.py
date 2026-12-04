@@ -593,6 +593,9 @@ def create_sales_order_core(data, user_id, order_number=None):
             description=item_data.get('description'),
             quantity=item_data['quantity'],
             uom=item_data.get('uom', 'PCS'),  # Default to PCS if not provided
+            # PO pelanggan asal baris ini - satu SO boleh melayani beberapa PO,
+            # dan qty-nya dirinci per PO (Pak Hizkia / MBF, 2026-12-02).
+            customer_po_number=((item_data.get('customer_po_number') or '').strip() or None),
             unit_price=item_data['unit_price'],
             discount_percent=discount_percent,
             discount_tiers=discount_tiers,
@@ -708,6 +711,35 @@ def create_order():
         db.session.rollback()
         return jsonify({'error': str(e)}), 500
 
+def _rekap_per_po(order):
+    """Qty tiap PO pelanggan di SO ini, urut nomor PO.
+
+    Baris tanpa nomor PO dikumpulkan sebagai "tanpa PO" - jangan dibagi rata ke
+    PO mana pun, karena asalnya memang tidak diketahui.
+    """
+    rekap = {}
+    for it in order.items:
+        kunci = (it.customer_po_number or '').strip() or None
+        r = rekap.setdefault(kunci, {'po_number': kunci, 'baris': 0, 'qty': 0.0, 'produk': set()})
+        r['baris'] += 1
+        r['qty'] += float(it.quantity or 0)
+        if it.product_id:
+            r['produk'].add(it.product_id)
+    tanggal = {p.po_number: p for p in order.customer_pos}
+    keluar = []
+    for kunci, r in sorted(rekap.items(), key=lambda x: (x[0] is None, x[0] or '')):
+        po = tanggal.get(kunci)
+        keluar.append({
+            'po_number': kunci,
+            'po_date': po.po_date.isoformat() if po and po.po_date else None,
+            'required_date': po.required_date.isoformat() if po and po.required_date else None,
+            'jumlah_baris': r['baris'],
+            'jumlah_produk': len(r['produk']),
+            'qty': round(r['qty'], 2),
+        })
+    return keluar
+
+
 @sales_bp.route('/orders/<int:id>/jejak-produksi', methods=['GET'])
 @jwt_required()
 @require_permission('sales_orders.view')
@@ -756,6 +788,9 @@ def get_order(id):
             # Satu SO bisa melayani beberapa PO pelanggan; kolom lama hanya
             # memuat yang pertama, jadi daftar lengkapnya dikirim terpisah.
             'customer_po_numbers': [p.po_number for p in sorted(order.customer_pos, key=lambda x: x.po_number)] or ([order.customer_po_number] if order.customer_po_number else []),
+            # Rekap qty per PO - yang diminta MBF: dirinci ke bawah, bukan satu
+            # baris gabungan dengan nomor PO di pojok kanan atas.
+            'qty_per_po': _rekap_per_po(order),
             'expired_date': order.expired_date.isoformat() if order.expired_date else None,
             'payment_terms': order.payment_terms,
             'delivery_address': order.delivery_address,
@@ -781,6 +816,7 @@ def get_order(id):
                 'quantity': float(i.quantity),
                 'quantity_shipped': float(i.quantity_shipped or 0),
                 'uom': i.uom,
+                'customer_po_number': i.customer_po_number,
                 'unit_price': float(i.unit_price),
                 'discount_percent': float(i.discount_percent or 0),
                 'discount_tiers': i.discount_tiers,
@@ -1366,6 +1402,10 @@ def update_order(id):
                     description=item_data.get('description'),
                     quantity=item_data['quantity'],
                     uom=item_data.get('uom', 'PCS'),
+                    # Jalur ini MENGHAPUS lalu membuat ulang seluruh barisnya,
+                    # jadi nomor PO per baris harus ikut dibawa - kalau tidak,
+                    # satu kali edit SO menghapus rincian per PO-nya.
+                    customer_po_number=((item_data.get('customer_po_number') or '').strip() or None),
                     unit_price=item_data['unit_price'],
                     discount_percent=discount_percent,
                     discount_tiers=discount_tiers,
@@ -4240,8 +4280,11 @@ def import_po_create():
             'payment_terms': (f"Net {d['terms_days']}" if d.get('terms_days')
                               else ((d.get('terms_text') or '').strip()[:100] or None)),
             'notes': d.get('notes') or ('\n'.join(x for x in (bawaan, catatan) if x) or None),
+            # Baris TIDAK digabung antar-PO: satu baris per (PO, barang), supaya
+            # qty tiap PO terbaca sendiri-sendiri di SO dan di cetakannya.
             'items': [{'product_id': i['product_id'], 'quantity': float(i['quantity']), 'unit_price': float(i['unit_price']),
                        'discount_percent': float(i.get('discount_percent') or 0), 'uom': i.get('uom') or 'PCS',
+                       'customer_po_number': i.get('customer_po_number') or (po_no if len(daftar_po) == 1 else None),
                        'description': i.get('description')} for i in items],
         }
         order = create_sales_order_core(data, user_id)

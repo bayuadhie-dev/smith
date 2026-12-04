@@ -255,6 +255,29 @@ const SalesOrderDetails: React.FC = () => {
                   ? order.customer_po_numbers.join(', ')
                   : (order.customer_po_number || '-')}
               </p>
+              {/* Qty per PO, dirinci ke bawah. Nomor di pojok saja tidak cukup:
+                  yang ditanya MBF adalah berapa qty milik PO yang mana
+                  (Pak Hizkia, 2026-12-02). */}
+              {(order.qty_per_po?.length ?? 0) > 1 && (
+                <table className="mt-2 text-xs">
+                  <tbody>
+                    {order.qty_per_po.map((p: any) => (
+                      <tr key={p.po_number || 'tanpa'}>
+                        <td className="pr-3 text-gray-500 dark:text-gray-400">
+                          {p.po_number || 'tanpa nomor PO'}
+                        </td>
+                        <td className="pr-3 text-right tabular-nums text-gray-900 dark:text-white">
+                          {Number(p.qty).toLocaleString('id-ID')}
+                        </td>
+                        <td className="text-gray-400">
+                          {p.jumlah_baris} baris
+                          {p.required_date ? ` · ${p.required_date}` : ''}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
             </div>
             <div>
               <label className="text-sm font-medium text-gray-500 dark:text-gray-400">Required Date</label>
@@ -329,6 +352,11 @@ const SalesOrderDetails: React.FC = () => {
               <tr>
                 <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
                 </th>
+                {/* Satu SO bisa melayani beberapa PO pelanggan; MBF minta qty
+                    dirinci per PO, bukan satu baris gabungan (2026-12-02). */}
+                {order.items?.some((i: any) => i.customer_po_number) && (
+                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">No. PO</th>
+                )}
                 <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">{t('production.product')}</th>
                 <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">{t('common.description')}</th>
                 <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">{t('common.quantity')}</th>
@@ -351,6 +379,11 @@ const SalesOrderDetails: React.FC = () => {
                   <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900 dark:text-white">
                     {item.line_number || index + 1}
                   </td>
+                  {order.items?.some((i: any) => i.customer_po_number) && (
+                    <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500 dark:text-gray-400">
+                      {item.customer_po_number || '—'}
+                    </td>
+                  )}
                   <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900 dark:text-white">
                     {item.product_name || item.description}
                   </td>

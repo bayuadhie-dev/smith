@@ -466,6 +466,11 @@ class SalesOrderItem(db.Model):
     quantity_shipped = db.Column(db.Numeric(15, 2), default=0)
     quantity_invoiced = db.Column(db.Numeric(15, 2), default=0)
     required_date = db.Column(db.Date, nullable=True)
+    # PO pelanggan asal baris ini. Satu SO boleh melayani beberapa PO (pelanggan
+    # memecah pesanan karena batas nilai per dokumen), dan MBF/Octenic minta
+    # qty-nya dirinci per PO ke bawah, bukan satu baris gabungan dengan
+    # nomor-nomor PO di pojok kanan atas (Pak Hizkia, 2026-12-02).
+    customer_po_number = db.Column(db.String(100), nullable=True, index=True)
     notes = db.Column(db.Text, nullable=True)
     created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)

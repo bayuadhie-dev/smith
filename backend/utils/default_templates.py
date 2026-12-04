@@ -15,7 +15,7 @@ from datetime import datetime
 from models import db
 from models.document_management import DocumentTemplate, TemplateVersion
 
-LAYOUT = 'v2-2026-11k'
+LAYOUT = 'v2-2026-12a'
 AUTO_NOTE_PREFIX = 'Auto-generated'
 AUTO_NOTE_PREFIXES = ('Auto-generated', 'Migrasi otomatis')  # the font-unit migration only rescales values of auto-generated layouts
 
@@ -252,10 +252,14 @@ def build_sales_order():
     o += [BOX(14, 66, 34, 9, fill=CELL), BOX(48, 66, 148, 9),
           L('Kirim Ke', 15.5, 68.5, 32, 4, fs=9),
           F('delivery_address', 49.5, 66.8, 145, 8, fs=8)]
+    # Kolom "No. PO" dan baris yang diurut per PO: MBF/Octenic memecah satu
+    # pesanan jadi beberapa PO dan minta qty-nya dirinci ke bawah per PO
+    # (Pak Hizkia, 2026-12-02). Nomornya tetap diringkas di kanan atas juga.
     o.append(TABLE('line_items', 14, 77, 182, [
-        C('no', 'No.', 9, 'center'), C('code', 'Kode', 24), C('item_name', 'Deskripsi', 54),
-        C('quantity', 'Qty', 18, 'right', 'num'), C('uom', 'Satuan', 15),
-        C('unit_price_text', 'Harga', 30, 'right'), C('subtotal_text', 'Jumlah', 32, 'right'),
+        C('no', 'No.', 8, 'center'), C('po_number', 'No. PO', 24), C('code', 'Kode', 20),
+        C('item_name', 'Deskripsi', 41),
+        C('quantity', 'Qty', 17, 'right', 'num'), C('uom', 'Satuan', 13),
+        C('unit_price_text', 'Harga', 28, 'right'), C('subtotal_text', 'Jumlah', 31, 'right'),
     ], min_rows=0, row_h=6.5, height=30, fs=9))
     o += flow(po_totals(116, 112))
     o += flow(notes_side(14, 112, 98, 26))
@@ -285,9 +289,9 @@ def build_sales_order_produksi():
           L('Kirim Ke', 15.5, 62.5, 32, 4, fs=9),
           F('delivery_address', 49.5, 60.8, 145, 8, fs=8)]
     o.append(TABLE('line_items', 14, 71, 182, [
-        C('no', 'No.', 10, 'center'), C('code', 'Kode', 34),
-        C('item_name', 'Deskripsi', 88), C('quantity', 'Qty', 26, 'right', 'num'),
-        C('uom', 'Satuan', 24),
+        C('no', 'No.', 10, 'center'), C('po_number', 'No. PO', 30), C('code', 'Kode', 28),
+        C('item_name', 'Deskripsi', 66), C('quantity', 'Qty', 26, 'right', 'num'),
+        C('uom', 'Satuan', 22),
     ], min_rows=0, row_h=6.5, height=60, fs=9))
     o += flow(notes_side(14, 136, 182, 26))
     o += flow([L('Dokumen ini tidak memuat harga. Untuk nilai pesanan, lihat cetakan Pesanan '

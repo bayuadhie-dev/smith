@@ -1061,18 +1061,30 @@ def build_so_document_data(so, printed_by=None, dengan_harga=True):
     def tgl(d):
         return d.strftime('%d-%m-%Y') if d else ''
 
+    # Diurutkan per PO pelanggan dulu, baru nomor baris: MBF/Octenic memecah
+    # satu pesanan jadi beberapa PO dan minta qty-nya dirinci ke bawah per PO,
+    # bukan satu baris gabungan dengan nomor-nomor PO di pojok kanan atas
+    # (Pak Hizkia, 2026-12-02). Baris tanpa nomor PO ditaruh paling akhir.
     baris = []
-    for it in sorted(so.items, key=lambda x: x.line_number or 0):
+    urut = sorted(so.items, key=lambda x: ((x.customer_po_number or '') == '',
+                                           x.customer_po_number or '', x.line_number or 0))
+    po_sebelumnya = object()
+    for it in urut:
         nama = (it.product.name if it.product else '') or (it.description or '')
         if (it.notes or '').strip():
             nama += '\n' + it.notes.strip()
+        po_ini = it.customer_po_number or ''
         satu = {
             'no': len(baris) + 1,
             'code': it.product.code if it.product else '',
             'item_name': nama,
             'quantity': float(it.quantity or 0),
             'uom': it.uom or '',
+            # Nomornya hanya dicetak di baris pertama tiap PO - baris berikutnya
+            # dikosongkan supaya kelompoknya terbaca sebagai satu blok.
+            'po_number': '' if po_ini == po_sebelumnya else po_ini,
         }
+        po_sebelumnya = po_ini
         if dengan_harga:
             satu['unit_price_text'] = rp(it.unit_price)
             satu['subtotal_text'] = rp(it.total_price)

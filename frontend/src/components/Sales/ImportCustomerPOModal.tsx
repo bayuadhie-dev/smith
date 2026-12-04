@@ -144,17 +144,22 @@ export default function ImportCustomerPOModal({ onClose }: { onClose: () => void
     return hint.size > 1
   }, [dokumen])
 
-  /** Baris dari semua PO yang digabung. Jumlah dijumlahkan hanya kalau produk,
-   *  harga, DAN diskonnya sama - harga yang berbeda tetap jadi baris sendiri
-   *  supaya tidak ada harga yang diam-diam dirata-rata. */
+  /** Baris dari semua PO yang ikut, TIDAK digabung antar-PO.
+   *
+   *  Dulu qty dijumlahkan lintas PO kalau produk+harga+diskonnya sama, jadi
+   *  tiga PO 200rb jadi satu baris dan nomor PO-nya cuma diringkas di pojok
+   *  kanan atas cetakan. MBF/Octenic minta qty-nya dirinci ke bawah per PO
+   *  (Pak Hizkia, 2026-12-02), jadi penjumlahan hanya DI DALAM satu PO -
+   *  satu PO memang bisa menyebut produk yang sama dua kali. */
   const barisGabungan = () => {
-    const keluar: { plu: string; name: string; product_id: number; quantity: number; unit_price: number; discount_percent: number; uom?: string }[] = []
+    const keluar: { plu: string; name: string; product_id: number; quantity: number; unit_price: number; discount_percent: number; uom?: string; customer_po_number: string }[] = []
     dokumen.filter(bisaDibuat).forEach((d) => d.rows.forEach((b) => {
       const l = keSO(b)
       if (!l.produk) return
-      const sama = keluar.find((x) => x.product_id === l.produk!.id && x.unit_price === l.price && x.discount_percent === b.discount_percent && x.uom === l.uom)
+      const po = d.po.po_number || ''
+      const sama = keluar.find((x) => x.customer_po_number === po && x.product_id === l.produk!.id && x.unit_price === l.price && x.discount_percent === b.discount_percent && x.uom === l.uom)
       if (sama) sama.quantity += l.qty
-      else keluar.push({ plu: b.plu, name: b.name, product_id: l.produk.id, quantity: l.qty, unit_price: l.price, discount_percent: b.discount_percent, uom: l.uom })
+      else keluar.push({ plu: b.plu, name: b.name, product_id: l.produk.id, quantity: l.qty, unit_price: l.price, discount_percent: b.discount_percent, uom: l.uom, customer_po_number: po })
     }))
     return keluar
   }
@@ -171,7 +176,7 @@ export default function ImportCustomerPOModal({ onClose }: { onClose: () => void
         terms_days: ikut[0].po.terms_days, terms_text: ikut[0].po.terms_text || null,
         required_date: tanggal[0] || null,        // yang paling awal mengikat
         delivery_address: ikut[0].po.ship_to || null, catatan: ikut[0].po.catatan || null,
-        items: barisGabungan().map((b) => ({ plu: b.plu, product_id: b.product_id, quantity: b.quantity, unit_price: b.unit_price, discount_percent: b.discount_percent, uom: b.uom, description: b.name })),
+        items: barisGabungan().map((b) => ({ plu: b.plu, product_id: b.product_id, quantity: b.quantity, unit_price: b.unit_price, discount_percent: b.discount_percent, uom: b.uom, customer_po_number: b.customer_po_number, description: b.name })),
       })
       const hasil = { nomor: res.data.order_number, id: res.data.order_id }
       setDokumen((ds) => ds.map((x) => (bisaDibuat(x) ? { ...x, hasil, gagal: undefined } : x)))
@@ -378,7 +383,10 @@ export default function ImportCustomerPOModal({ onClose }: { onClose: () => void
               </div>
             </div>
 
-            <p className="text-xs text-gray-500 dark:text-gray-400">PPN di SO mengikuti pengaturan produk. Kode PLU disimpan sebagai kode barang pelanggan supaya PO berikutnya cocok otomatis.</p>
+            <p className="text-xs text-gray-500 dark:text-gray-400">
+              PPN di SO mengikuti pengaturan produk. Kode PLU disimpan sebagai kode barang pelanggan supaya PO berikutnya cocok otomatis.
+              {gabung && ' Barisnya dirinci per PO di SO — qty tiap PO tetap terbaca sendiri, tidak dijumlahkan jadi satu baris.'}
+            </p>
 
             <div className="flex flex-wrap justify-end gap-2">
               {sudahDibuat.length > 0 && (
