@@ -137,8 +137,30 @@ def _baris_stok(roll, buat=False):
     return inv
 
 
+def _biaya_per_kg(data):
+    """Biaya per kg yang diisi di formulir roll. Kosong/0 = None (ikut hitungan)."""
+    nilai = data.get('unit_cost')
+    if nilai in (None, '', 0, '0'):
+        return None
+    try:
+        angka = float(nilai)
+    except (TypeError, ValueError):
+        raise RollError('Biaya per kg tidak terbaca sebagai angka')
+    if angka < 0:
+        raise RollError('Biaya per kg tidak boleh negatif')
+    return angka or None
+
+
 def _harga_satuan(roll):
-    """Biaya per kg untuk roll ini: dari BOM SPK kalau ada, kalau tidak dari master produk."""
+    """Biaya per kg untuk roll ini.
+
+    Urutan: biaya yang diisi di roll -> hitungan BOM SPK -> harga pokok master
+    produk. Isian di roll ditaruh paling depan karena roll TRIAL tidak punya
+    SPK dan produk kainnya belum punya harga pokok - tanpa itu seluruh kain
+    hasil trial masuk stok bernilai nol (Giwa, 2026-12-07).
+    """
+    if roll.unit_cost is not None and float(roll.unit_cost) > 0:
+        return float(roll.unit_cost)
     if roll.work_order_id:
         try:
             from models.production import WorkOrderBOMItem
@@ -518,6 +540,7 @@ def _simpan_roll_baru(data, v, kembar, user_id):
         shift=(data.get('shift') or '').strip()[:20] or None,
         gross_weight_kg=v['gross'],
         net_weight_kg=v['net'],
+        unit_cost=_biaya_per_kg(data),
         grade=v['grade'],
         notes=(data.get('notes') or '').strip() or None,
         created_by=user_id,
@@ -575,8 +598,14 @@ def update_roll(rid):
     # masuk ikut dikoreksi: baris lama ditarik lalu dimasukkan ulang dengan nilai
     # baru. Kalau stoknya sudah dipakai, perubahan ditolak - bukan diam-diam beda.
     user_id = int(get_jwt_identity())
+    biaya_baru = _biaya_per_kg(data) if 'unit_cost' in data else roll.unit_cost
+    biaya_berubah = (float(biaya_baru or 0) != float(roll.unit_cost or 0))
     stok_berubah = (v['roll_number'] != roll.roll_number or v['product'].id != roll.product_id
-                    or abs(float(v['net']) - float(roll.net_weight_kg)) > 0.001)
+                    or abs(float(v['net']) - float(roll.net_weight_kg)) > 0.001
+                    # Nilai stok ikut ditulis ulang kalau biayanya dikoreksi -
+                    # kalau tidak, kain yang sudah telanjur masuk Rp 0 akan
+                    # tetap Rp 0 selamanya (Giwa, 2026-12-07).
+                    or biaya_berubah)
     if stok_berubah:
         _keluarkan_stok(roll, user_id, f'Koreksi roll {roll.batch_number}')
 
@@ -585,6 +614,7 @@ def update_roll(rid):
     roll.produced_at = v['tanggal']
     roll.gross_weight_kg = v['gross']
     roll.net_weight_kg = v['net']
+    roll.unit_cost = biaya_baru
     roll.grade = v['grade']
     if stok_berubah:
         roll.batch_number = _nomor_batch(roll.roll_number, roll.cycle)

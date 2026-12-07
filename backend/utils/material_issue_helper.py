@@ -143,24 +143,42 @@ def _jurnal_pemakaian(mi, rincian, user_id):
     from utils.finance_helpers import post_pending_journal, resolve_account
 
     wip = GlobalAccountDefault.query.filter_by(transaction_key='wip_persediaan').first()
-    try:
-        akun_persediaan = resolve_account('akun_persediaan_id', product_id=None, category_id=None)
-    except ValueError:
-        akun_persediaan = None
-    if not (wip and akun_persediaan):
+    if not wip:
         return
+
+    # Sisi kredit dipecah per AKUN BARANGNYA. Dulu seluruh nilai dikreditkan ke
+    # satu akun persediaan bawaan (`product_id=None` = langsung jatuh ke global
+    # default), jadi pemakaian kemasan dan bahan kimia pun tercatat keluar dari
+    # Persediaan Bahan Baku (Giwa, 2026-12-07).
+    per_akun = {}
+    for d in rincian:
+        nilai = float(d.get('total_cost') or 0)
+        if nilai <= 0:
+            continue
+        try:
+            akun = resolve_account('akun_persediaan_id', product_id=None,
+                                   material_id=d.get('material_id'), category_id=None)
+        except ValueError:
+            akun = None
+        if not akun:
+            return      # satu bahan tanpa akun = jurnalnya tidak seimbang; jangan dipaksa
+        per_akun[akun] = per_akun.get(akun, 0.0) + nilai
+
+    if not per_akun:
+        return
+
+    baris = [{'account_id': wip.account_id, 'debit': total, 'credit': 0,
+              'description': f'Bahan baku masuk WIP - {mi.issue_number}'}]
+    baris += [{'account_id': akun, 'debit': 0, 'credit': round(nilai, 2),
+               'description': f'Pemakaian persediaan - {mi.issue_number}'}
+              for akun, nilai in sorted(per_akun.items())]
 
     pending = PendingJournalEntry(
         workflow_id=None,
         entry_date=get_local_now().date(),
         description=f'Pemakaian bahan baku - {mi.issue_number}',
         reference=mi.issue_number,
-        lines=[
-            {'account_id': wip.account_id, 'debit': total, 'credit': 0,
-             'description': f'Bahan baku masuk WIP - {mi.issue_number}'},
-            {'account_id': akun_persediaan, 'debit': 0, 'credit': total,
-             'description': f'Pemakaian persediaan bahan baku - {mi.issue_number}'},
-        ],
+        lines=baris,
         total_debit=total,
         total_credit=total,
         created_by=user_id,

@@ -1290,7 +1290,14 @@ def create_grn():
                     if line_amount > 0:
                         debit_slot = 'akun_persediaan_id'
                         try:
-                            debit_account_id = resolve_account(debit_slot, product_id=product_id, category_id=None)
+                            # material_id ikut dikirim: penerimaan BAHAN dulu
+                            # selalu jatuh ke akun persediaan bawaan (Bahan
+                            # Baku) karena akun di master bahannya tidak pernah
+                            # dibaca - kemasan dan kimia pun ikut ke situ
+                            # (Giwa, 2026-12-07).
+                            debit_account_id = resolve_account(debit_slot, product_id=product_id,
+                                                               material_id=material_id,
+                                                               category_id=None)
                             journal_lines.append({
                                 'account_id': debit_account_id,
                                 'debit': line_amount,

@@ -12,6 +12,11 @@ interface PaymentRow {
   payment_number: string;
   payment_date: string;
   amount: number;
+  /** Transaksi USD dulu tampil seolah rupiah karena mata uangnya tidak pernah
+   *  ikut dikirim (Giwa, 2026-12-07). */
+  currency?: string;
+  exchange_rate?: number | null;
+  amount_idr?: number;
   payment_method: string;
   bank_account: { code: string; name: string } | null;
   party_name: string | null;
@@ -93,7 +98,9 @@ const PaymentList: React.FC<PaymentListProps> = ({ type, source }) => {
     { key: 'party_name', label: partyLabel, value: (r) => r.party_name },
     { key: 'description', label: 'Keterangan', value: (r) => [r.invoice_numbers?.length ? `Pelunasan: ${r.invoice_numbers.join(', ')}` : '', r.notes || r.reference_number].filter(Boolean).join(' ') },
     { key: 'reference_number', label: 'No. Referensi', value: (r) => r.reference_number },
+    { key: 'currency', label: 'Mata Uang', value: (r) => r.currency || 'IDR' },
     { key: 'amount', label: 'Nilai', value: (r) => r.amount, type: 'number' },
+    { key: 'amount_idr', label: 'Nilai (Rp)', value: (r) => r.amount_idr ?? r.amount, type: 'number' },
     { key: 'status', label: 'Status', value: (r) => r.status, exportValue: (r) => statusLabel[r.status] || r.status },
   ], [partyLabel]);
   const tools = useListTools<PaymentRow>(rows, columns, {
@@ -103,7 +110,7 @@ const PaymentList: React.FC<PaymentListProps> = ({ type, source }) => {
 
   const total = tools.rows
     .filter((r) => r.status !== 'cancelled')
-    .reduce((sum, r) => sum + r.amount, 0);
+    .reduce((sum, r) => sum + (r.amount_idr ?? r.amount), 0);
 
   return (
     <div className="p-6 space-y-6">
@@ -215,7 +222,19 @@ const PaymentList: React.FC<PaymentListProps> = ({ type, source }) => {
                     {r.notes || r.reference_number || (r.invoice_numbers?.length ? '' : '-')}
                   </td>
                   <td className="px-4 py-2">{r.reference_number || '-'}</td>
-                  <td className="px-4 py-2 text-right">{formatRupiah(r.amount)}</td>
+                  <td className="px-4 py-2 text-right">
+                    {(r.currency || 'IDR') === 'IDR'
+                      ? formatRupiah(r.amount)
+                      : (
+                        <>
+                          <div>{r.currency} {r.amount.toLocaleString('id-ID', { minimumFractionDigits: 2 })}</div>
+                          <div className="text-[11px] text-gray-500 dark:text-gray-400">
+                            {formatRupiah(r.amount_idr ?? r.amount)}
+                            {r.exchange_rate ? ` · kurs ${r.exchange_rate.toLocaleString('id-ID')}` : ''}
+                          </div>
+                        </>
+                      )}
+                  </td>
                   <td className="px-4 py-2 text-center">
                     <span
                       className={`text-xs px-2 py-1 rounded ${

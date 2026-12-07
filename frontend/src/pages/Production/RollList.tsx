@@ -27,6 +27,10 @@ interface Roll {
   shift: string | null
   gross_weight_kg: number
   net_weight_kg: number
+  /** Biaya per kg kain roll ini. Kosong = ikut BOM SPK lalu harga pokok
+   *  master; roll trial tidak punya keduanya, jadi tanpa ini kainnya masuk
+   *  stok bernilai nol (Giwa, 2026-12-07). */
+  unit_cost?: number | null
   length_m: number | null
   width_cm: number | null
   gramasi_gsm?: number | null
@@ -75,6 +79,8 @@ const COLUMNS: ListColumn<Roll>[] = [
   { key: 'shift', label: 'Shift', value: (r) => r.shift || '' },
   { key: 'gross_weight_kg', label: 'Berat Kotor (kg)', type: 'number', value: (r) => r.gross_weight_kg },
   { key: 'net_weight_kg', label: 'Berat Bersih (kg)', type: 'number', value: (r) => r.net_weight_kg },
+  { key: 'unit_cost', label: 'Biaya/kg', type: 'number', value: (r) => r.unit_cost ?? null },
+  { key: 'nilai', label: 'Nilai', type: 'number', value: (r) => (r.unit_cost ? Number(r.unit_cost) * Number(r.net_weight_kg || 0) : null) },
   { key: 'length_m', label: 'Panjang (m)', type: 'number', value: (r) => r.length_m ?? '' },
   { key: 'width_cm', label: 'Lebar (cm)', type: 'number', value: (r) => r.width_cm ?? '' },
   { key: 'gramasi_gsm', label: 'Gramasi (g/m2)', type: 'number', value: (r) => r.gramasi_gsm ?? '' },
@@ -395,6 +401,18 @@ function RollDetail({ id, onClose, onBuka, onUbah, onPotong }: {
             <Baris label="Berat kotor" nilai={kg(d.gross_weight_kg)} />
             <Baris label="Berat bersih" nilai={kg(d.net_weight_kg)} />
             <Baris label="Berat cone" nilai={kg(Math.max(Number(d.gross_weight_kg || 0) - Number(d.net_weight_kg || 0), 0))} />
+            <Baris label="Biaya per kg" nilai={
+              d.unit_cost != null && d.unit_cost > 0
+                ? `Rp ${angka(d.unit_cost)}`
+                : <span className="text-amber-700 dark:text-amber-300">
+                    belum diisi — kain ini masuk stok tanpa nilai
+                  </span>
+            } />
+            <Baris label="Nilai kain" nilai={
+              d.unit_cost != null && d.unit_cost > 0
+                ? `Rp ${angka(Number(d.unit_cost) * Number(d.net_weight_kg || 0))}`
+                : '-'
+            } />
             <Baris label="Panjang" nilai={d.length_m != null ? `${angka(d.length_m)} m` : '-'} />
             <Baris label="Lebar" nilai={d.width_cm != null ? `${angka(d.width_cm)} cm` : '-'} />
             <Baris label="Gramasi" nilai={d.gramasi_gsm != null ? `${angka(d.gramasi_gsm)} g/m2` : '-'} />

@@ -202,10 +202,20 @@ class PurchaseInvoiceImport(ImportKind):
         Col('harga', 'Harga Satuan', aliases=['harga']),
         Col('kode_pajak', 'Kode Pajak', aliases=['pajak', 'ppn']),
         Col('keterangan', 'Keterangan', aliases=['catatan']),
+        # Enam kolom berikut INFORMASI SAJA - diisi berkas ekspor, diabaikan
+        # saat impor (nomor internal, GRN, dan nilainya lahir dari sistem).
+        # Diminta Giwa 2026-12-07 supaya berkas ekspor pembelian bisa dibaca
+        # tanpa membuka ERP-nya satu per satu.
+        Col('no_faktur_internal', 'No. Faktur Internal (PI)', aliases=['no faktur internal', 'pi']),
+        Col('no_grn', 'Nomor GRN', aliases=['no grn', 'no. grn', 'bpb']),
+        Col('nama_pemasok', 'Nama Pemasok', aliases=['nama supplier']),
+        Col('nama_barang', 'Nama Barang', aliases=['nama barang default', 'deskripsi barang']),
+        Col('nilai_sebelum_pajak', 'Nilai Sebelum Pajak', aliases=['dpp', 'nilai sebelum pajak']),
+        Col('nilai_setelah_pajak', 'Nilai Setelah Pajak', aliases=['nilai setelah pajak', 'total']),
     ]
     sample_rows = [
-        ['SUP-INV-001', '2026-10-05', '2026-10-04', 'PO-202610-00001', 'SUP-001', '', '2012500005', 10, 250000, 'Y', 'Contoh dua barang satu faktur'],
-        ['SUP-INV-001', '2026-10-05', '2026-10-04', 'PO-202610-00001', 'SUP-001', '', '2011600005', 5, '', '', 'Harga kosong = harga di PO'],
+        ['SUP-INV-001', '2026-10-05', '2026-10-04', 'PO-202610-00001', 'SUP-001', '', '2012500005', 10, 250000, 'Y', 'Contoh dua barang satu faktur', 'PI/26/10/001', 'BPB-26/10/001', 'PT Contoh Pemasok', 'Rayon 1.5D', 2500000, 2775000],
+        ['SUP-INV-001', '2026-10-05', '2026-10-04', 'PO-202610-00001', 'SUP-001', '', '2011600005', 5, '', '', 'Harga kosong = harga di PO', 'PI/26/10/001', 'BPB-26/10/001', 'PT Contoh Pemasok', 'Polyester 1.5D', '', ''],
     ]
     guide = [
         'Setiap baris harus menunjuk ke barang di sebuah Purchase Order (sama seperti form faktur pembelian). Pemasok mengikuti PO.',
@@ -217,6 +227,9 @@ class PurchaseInvoiceImport(ImportKind):
         'Kode Pajak: Y/A/B/L = PPN, TIDAK = tanpa PPN, kosong = ikut master barang.',
         'Jatuh Tempo: kosong = tanggal faktur + syarat bayar pemasok. Nomor faktur sistem (PI-...) dibuat otomatis.',
         'Faktur dari PO bermata uang asing mengikuti kurs yang sudah dikunci di PO.',
+        'Enam kolom terakhir (No. Faktur Internal, Nomor GRN, Nama Pemasok, Nama Barang, '
+        'Nilai Sebelum/Setelah Pajak) INFORMASI SAJA - diisi berkas ekspor, diabaikan saat '
+        'impor karena nomor internal dan nilainya dihitung sistem.',
     ]
 
     def build(self, key, rows):

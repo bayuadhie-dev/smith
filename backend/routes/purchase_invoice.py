@@ -753,7 +753,10 @@ def create_purchase_invoice_core(data, user_id, commit=True):
             debit_account_id = gr_ir_default.account_id
         else:
             slot = 'akun_persediaan_id' if is_inventory_item else 'akun_beban_id'
-            debit_account_id = resolve_account(slot, product_id=product_id, category_id=None)
+            # material_id ikut: ini pasangan jurnal GRN, kalau akunnya beda
+            # GR/IR-nya tidak pernah bersih (Giwa, 2026-12-07).
+            debit_account_id = resolve_account(slot, product_id=product_id,
+                                               material_id=material_id, category_id=None)
 
         # PPN Masukan dipisah dari nilai barang (kalau akunnya sudah diatur) supaya persediaan/GR-IR
         # hanya berisi nilai barang dan PPN bisa dikreditkan.

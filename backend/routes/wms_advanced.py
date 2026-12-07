@@ -2120,7 +2120,8 @@ def submit_adjustment_for_approval(id):
         # Resolve the item's inventory account (same slot used elsewhere for
         # GL posting, e.g. purchasing/material issue).
         try:
-            akun_persediaan_id = resolve_account('akun_persediaan_id', product_id=adj.product_id)
+            akun_persediaan_id = resolve_account('akun_persediaan_id', product_id=adj.product_id,
+                                                material_id=getattr(adj, 'material_id', None))
         except ValueError as e:
             return jsonify({'error': str(e)}), 400
 

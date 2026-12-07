@@ -58,6 +58,18 @@ def _item_code(item):
         return item.product.code
     if getattr(item, 'material', None):
         return item.material.code
+    # Baris biaya/jasa tidak menunjuk barang - dulu kolom kodenya kosong dan
+    # barisnya terbaca seperti data rusak. Kode AKUN-nya dipakai sebagai
+    # gantinya (Giwa, 2026-12-07: "ada kode barang yg tidak muncul mungkin
+    # karena kodenya biaya tolong munculin juga").
+    akun = getattr(item, 'account', None)
+    if akun is not None and getattr(akun, 'account_code', None):
+        return akun.account_code
+    if getattr(item, 'account_id', None):
+        from models.finance import Account
+        a = db.session.get(Account, item.account_id)
+        if a:
+            return a.account_code
     return ''
 
 
@@ -151,13 +163,39 @@ def purchase_invoices(date_from, date_to):
     # pembacanya harus menebak dari nomor PO (Giwa, 2026-12-02).
     suppliers = {sp.id: sp.code for sp in Supplier.query.with_entities(Supplier.id, Supplier.code)}
     rows = []
+    nama_pemasok = {sp.id: sp.company_name for sp in Supplier.query.with_entities(Supplier.id, Supplier.company_name)}
+    # Nomor GRN per faktur: satu faktur bisa menagih beberapa penerimaan.
+    from models.purchasing import GoodsReceivedNote
+    grn_per_faktur = {}
+    for g in GoodsReceivedNote.query.with_entities(GoodsReceivedNote.id, GoodsReceivedNote.grn_number,
+                                                   GoodsReceivedNote.po_id):
+        grn_per_faktur.setdefault(g.po_id, []).append(g.grn_number)
+
     for inv in _between(Invoice.invoice_date, date_from, date_to, q).order_by(Invoice.invoice_date, Invoice.invoice_number):
+        grn = ', '.join(grn_per_faktur.get(inv.purchase_order_id, [])) if inv.purchase_order_id else ''
+        if getattr(inv, 'grn_id', None):
+            satu = db.session.get(GoodsReceivedNote, inv.grn_id)
+            if satu:
+                grn = satu.grn_number
         for i in inv.items:
+            dpp = float(i.total_amount or 0) - float(i.tax_amount or 0)
             rows.append([inv.supplier_invoice_number or inv.invoice_number, _d(inv.invoice_date), _d(inv.supplier_invoice_date),
                          pos.get(inv.purchase_order_id, ''), suppliers.get(inv.supplier_id, ''),
                          _d(inv.due_date), _item_code(i), _f(i.quantity), _f(i.unit_price),
-                         _tax_code(i.tax_percent), i.notes or inv.notes or ''])
+                         _tax_code(i.tax_percent), i.notes or inv.notes or '',
+                         # Enam kolom informasi (Giwa, 2026-12-07).
+                         inv.invoice_number, grn, nama_pemasok.get(inv.supplier_id, ''),
+                         _nama_barang(i), round(dpp, 2), _f(i.total_amount)])
     return rows
+
+
+def _nama_barang(item):
+    """Nama barang bawaan dari masternya; kalau baris biaya, keterangannya."""
+    if getattr(item, 'product', None):
+        return item.product.name
+    if getattr(item, 'material', None):
+        return item.material.name
+    return (item.description or '').strip()
 
 
 # ---------------------------------------------------------------- kas & bank

@@ -38,6 +38,12 @@ class ProductionRoll(db.Model):
 
     gross_weight_kg = db.Column(db.Numeric(12, 2), nullable=False)       # berat total termasuk cone
     net_weight_kg = db.Column(db.Numeric(12, 2), nullable=False)         # berat kain, diisi sendiri (bukan hitungan sistem)
+    # Biaya per kg kain roll ini. Kosong = ikut hitungan BOM SPK, lalu harga
+    # pokok master produk. Diperlukan karena roll TRIAL tidak punya SPK dan
+    # produk kainnya belum punya harga pokok, jadi seluruh kain hasil trial
+    # masuk stok bernilai NOL - 408,9 kg kain tercatat Rp 0 di Nilai Persediaan
+    # dan Finance menghitungnya manual di Excel (Giwa, 2026-12-07).
+    unit_cost = db.Column(db.Numeric(15, 2), nullable=True)
     length_m = db.Column(db.Numeric(12, 2), nullable=True)
     width_cm = db.Column(db.Numeric(10, 2), nullable=True)
     # Setelan mesin saat roll ini jalan. Diminta produksi 2026-11-24: lembar
@@ -90,6 +96,7 @@ class ProductionRoll(db.Model):
             'shift': self.shift,
             'gross_weight_kg': float(self.gross_weight_kg or 0),
             'net_weight_kg': float(self.net_weight_kg or 0),
+            'unit_cost': float(self.unit_cost) if self.unit_cost is not None else None,
             'length_m': float(self.length_m) if self.length_m is not None else None,
             'width_cm': float(self.width_cm) if self.width_cm is not None else None,
             'gramasi_gsm': float(self.gramasi_gsm) if self.gramasi_gsm is not None else None,

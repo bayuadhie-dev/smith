@@ -5,10 +5,15 @@ import { useListTools, type ListColumn } from '../../hooks/useListTools'
 import { ListToolbar, SortTh } from '../../components/ui/ListTools'
 import { Skeleton } from '../../components/ui/Skeleton'
 
-interface Entry { payment_id: number; payment_number: string; date: string | null; amount: number; description?: string }
+interface Entry { payment_id: number; payment_number: string; date: string | null; amount: number; amount_idr?: number; currency?: string; description?: string }
 interface Adv {
   party_type: string; party_id: number; party_name: string | null; account_code: string; account_name: string
   direction: string; given: number; settled: number; outstanding: number; status: string; last_date: string | null; entries: Entry[]
+  /** Uang muka USD dan rupiah dulu menyatu dan dijumlahkan jadi satu angka
+   *  tanpa arti (Giwa, 2026-12-07). Sekarang terpisah per mata uang, dengan
+   *  nilai rupiahnya di sampingnya. */
+  currency?: string; exchange_rate?: number | null; outstanding_idr?: number
+  given_idr?: number; settled_idr?: number
 }
 
 const COLUMNS: ListColumn<Adv>[] = [
@@ -16,13 +21,18 @@ const COLUMNS: ListColumn<Adv>[] = [
   { key: 'party_type', label: 'Jenis Pihak', value: (r) => r.party_type, exportValue: (r) => (r.party_type === 'customer' ? 'Pelanggan' : 'Pemasok') },
   { key: 'account', label: 'Akun', value: (r) => `${r.account_code} ${r.account_name}` },
   { key: 'last_date', label: 'Terakhir', value: (r) => r.last_date, type: 'date' },
-  { key: 'given', label: 'Diberikan (Rp)', value: (r) => r.given, type: 'number' },
-  { key: 'settled', label: 'Diselesaikan (Rp)', value: (r) => r.settled, type: 'number' },
-  { key: 'outstanding', label: 'Sisa (Rp)', value: (r) => r.outstanding, type: 'number' },
+  { key: 'currency', label: 'Mata Uang', value: (r) => r.currency || 'IDR' },
+  { key: 'given', label: 'Diberikan', value: (r) => r.given, type: 'number' },
+  { key: 'settled', label: 'Diselesaikan', value: (r) => r.settled, type: 'number' },
+  { key: 'outstanding', label: 'Sisa', value: (r) => r.outstanding, type: 'number' },
+  { key: 'outstanding_idr', label: 'Sisa (Rp)', value: (r) => r.outstanding_idr ?? r.outstanding, type: 'number' },
   { key: 'status', label: 'Status', value: (r) => r.status, exportValue: (r) => (r.status === 'lunas' ? 'Selesai' : 'Menggantung') },
 ]
 
 const rp = (n: number) => `Rp ${n.toLocaleString('id-ID')}`
+/** Nilai dalam mata uang transaksinya; rupiah tetap pakai awalan Rp. */
+const nilai = (n: number, mataUang?: string) =>
+  (mataUang || 'IDR') === 'IDR' ? rp(n) : `${mataUang} ${n.toLocaleString('id-ID', { minimumFractionDigits: 2 })}`
 
 export default function AdvanceRecap() {
   const [rows, setRows] = useState<Adv[]>([])
@@ -32,7 +42,7 @@ export default function AdvanceRecap() {
   const [open, setOpen] = useState<string | null>(null)
 
   useEffect(() => {
-    axiosInstance.get('/api/finance/advances-summary').then((r) => { setRows(r.data.advances || []); setTotal(r.data.total_outstanding || 0) })
+    axiosInstance.get('/api/finance/advances-summary').then((r) => { setRows(r.data.advances || []); setTotal(r.data.total_outstanding_idr ?? r.data.total_outstanding ?? 0) })
       .catch(() => setRows([])).finally(() => setLoading(false))
   }, [])
 
@@ -78,9 +88,17 @@ export default function AdvanceRecap() {
                     <td className="px-3 py-2 font-medium">{r.party_name || `#${r.party_id}`}<span className="ml-2 text-xs text-gray-400">{r.party_type === 'customer' ? 'Pelanggan' : 'Pemasok'}</span></td>
                     <td className="px-3 py-2">{r.account_code} {r.account_name}</td>
                     <td className="px-3 py-2">{r.last_date || '-'}</td>
-                    <td className="px-3 py-2 text-right tabular-nums">{rp(r.given)}</td>
-                    <td className="px-3 py-2 text-right tabular-nums">{rp(r.settled)}</td>
-                    <td className="px-3 py-2 text-right font-semibold tabular-nums">{rp(r.outstanding)}</td>
+                    <td className="px-3 py-2 text-right tabular-nums">{nilai(r.given, r.currency)}</td>
+                    <td className="px-3 py-2 text-right tabular-nums">{nilai(r.settled, r.currency)}</td>
+                    <td className="px-3 py-2 text-right font-semibold tabular-nums">
+                      {nilai(r.outstanding, r.currency)}
+                      {(r.currency || 'IDR') !== 'IDR' && (
+                        <div className="text-[11px] font-normal text-gray-500 dark:text-gray-400">
+                          {rp(r.outstanding_idr ?? 0)}
+                          {r.exchange_rate ? ` · kurs ${r.exchange_rate.toLocaleString('id-ID')}` : ''}
+                        </div>
+                      )}
+                    </td>
                     <td className="px-3 py-2"><span className={`rounded px-2 py-0.5 text-xs ${r.status === 'lunas' ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-300' : 'bg-amber-100 text-amber-800 dark:bg-amber-900/30 dark:text-amber-300'}`}>{r.status === 'lunas' ? 'Selesai' : 'Menggantung'}</span></td>
                   </tr>
                   {open === k && (

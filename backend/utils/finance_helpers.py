@@ -345,7 +345,7 @@ def non_inventory_expense_account(material_id):
     return m.akun_beban_id if m and m.akun_beban_id else resolve_account('akun_beban_id')
 
 
-def resolve_account(slot_name, product_id=None, category_id=None):
+def resolve_account(slot_name, product_id=None, category_id=None, material_id=None):
     """
     Resolve an account_id for a given "slot" (e.g. 'akun_hpp_id') using the
     3-level fallback: item override (Product) -> category default
@@ -355,6 +355,13 @@ def resolve_account(slot_name, product_id=None, category_id=None):
         slot_name (str): one of the 9 slot column names, e.g. 'akun_hpp_id',
             'akun_persediaan_id', 'akun_penjualan_id', etc.
         product_id (int, optional): Product.id to check for an item-level override.
+        material_id (int, optional): Material.id to check for an item-level
+            override. Material carries its own `akun_persediaan_id` and had
+            done for a long time, but nothing ever read it: every caller passed
+            product_id only, so a raw-material/packaging/chemical receipt fell
+            straight through to the global default - Persediaan Bahan Baku -
+            no matter what the item said. Account 100503 Persediaan Bahan
+            Pembantu had zero journal activity as a result (Giwa, 2026-12-07).
         category_id (int, optional): product_categories.id to check for a
             category-level default. If not given but product_id is, the
             product's own category_id is used automatically.
@@ -366,7 +373,7 @@ def resolve_account(slot_name, product_id=None, category_id=None):
         ValueError: if slot_name is invalid, or no account can be resolved
             at any of the 3 levels (item, category, global).
     """
-    from models.product import Product
+    from models.product import Material, Product
     from models.finance import CategoryAccountDefault, GlobalAccountDefault
 
     valid_slots = {
@@ -377,7 +384,8 @@ def resolve_account(slot_name, product_id=None, category_id=None):
     if slot_name not in valid_slots:
         raise ValueError(f"resolve_account: unknown slot_name '{slot_name}'")
 
-    # Level 1: item override
+    # Level 1: item override - produk ATAU bahan. Satu baris transaksi hanya
+    # pernah salah satunya, jadi urutannya tidak bersaing.
     if product_id:
         product = Product.query.get(product_id)
         if product:
@@ -388,6 +396,14 @@ def resolve_account(slot_name, product_id=None, category_id=None):
             # product's own category for level 2.
             if category_id is None:
                 category_id = product.category_id
+    elif material_id:
+        material = Material.query.get(material_id)
+        if material:
+            account_id = getattr(material, slot_name, None)
+            if account_id:
+                return account_id
+            if category_id is None:
+                category_id = getattr(material, 'category_id', None)
 
     # Level 2: category default
     if category_id:
@@ -406,7 +422,7 @@ def resolve_account(slot_name, product_id=None, category_id=None):
 
     raise ValueError(
         f"resolve_account: could not resolve '{slot_name}' for "
-        f"product_id={product_id}, category_id={category_id} - "
+        f"product_id={product_id}, material_id={material_id}, category_id={category_id} - "
         f"no item override, category default, or global default found"
     )
 

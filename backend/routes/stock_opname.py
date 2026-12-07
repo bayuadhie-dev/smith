@@ -427,7 +427,9 @@ def apply_stock_opname_adjustments(order, user_id, create_adjustments=True):
                             from utils.finance_helpers import resolve_account
                             from models.finance import InventoryAccountSettings
 
-                            persediaan_account_id = resolve_account('akun_persediaan_id', product_id=inventory.product_id, category_id=None)
+                            persediaan_account_id = resolve_account(
+                                'akun_persediaan_id', product_id=inventory.product_id,
+                                material_id=getattr(inventory, 'material_id', None), category_id=None)
                             settings = InventoryAccountSettings.query.first()
                             selisih_account_id = settings.akun_penyesuaian_id if settings else None
 

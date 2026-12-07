@@ -844,6 +844,18 @@ def get_payments():
                 'payment_type': p.payment_type,
                 'payment_date': p.payment_date.isoformat(),
                 'amount': float(p.amount),
+                # Mata uang tidak pernah ikut dikirim, jadi transaksi USD
+                # tampil seolah rupiah padahal datanya sudah USD - "muncul mata
+                # uangnya masih Rp. Tp secara transaksi sudah USD"
+                # (Giwa, 2026-12-07). Nilai rupiahnya ikut supaya dua-duanya
+                # bisa ditampilkan berdampingan.
+                'currency': (p.currency or 'IDR').upper(),
+                # Kurs hanya berarti untuk transaksi non-rupiah; untuk rupiah
+                # kolomnya memang berisi 1 dan menampilkannya cuma membingungkan.
+                'exchange_rate': (float(p.exchange_rate)
+                                  if p.exchange_rate and (p.currency or 'IDR').upper() != 'IDR'
+                                  else None),
+                'amount_idr': round(float(p.amount) * float(p.exchange_rate or 1), 2),
                 'payment_method': p.payment_method,
                 'bank_account': {
                     'code': bank_accounts_by_id[p.bank_account_id].account_code,
@@ -1540,28 +1552,59 @@ def advances_summary():
     rows = db.session.query(PaymentLine, Payment, Account).join(Payment, Payment.id == PaymentLine.payment_id) \
         .join(Account, Account.id == PaymentLine.account_id) \
         .filter(Payment.status != 'cancelled', PaymentLine.party_id.isnot(None)).all()
+    # Mata uang masuk ke kunci kelompok, dan tiap nilai dibawa dua kali: dalam
+    # mata uang transaksinya DAN dalam rupiah. Dulu PaymentLine.amount
+    # dijumlahkan apa adanya, jadi uang muka USD dan rupiah ke pihak yang sama
+    # menyatu dan total_outstanding menjumlahkan dua mata uang jadi satu angka
+    # yang tidak berarti apa-apa (Giwa, 2026-12-07: "di laporan sisa uang muka
+    # munculnya USD, klo bisa muncul rupiah sama USDnya ya").
     groups = {}
     for l, p, a in rows:
         if not rx.search(a.account_name or ''):
             continue
-        k = (l.party_type, l.party_id, a.id)
+        mata_uang = (p.currency or 'IDR').upper()
+        kurs = float(p.exchange_rate) if p.exchange_rate else 1.0
+        k = (l.party_type, l.party_id, a.id, mata_uang)
         g = groups.setdefault(k, {'party_type': l.party_type, 'party_id': l.party_id, 'party_name': _line_party_name(l),
                                   'account_id': a.id, 'account_code': a.account_code, 'account_name': a.account_name,
                                   'direction': 'dibayar' if p.payment_type == 'payment' else 'diterima',
-                                  'given': 0.0, 'settled': 0.0, 'last_date': None, 'entries': []})
+                                  'currency': mata_uang, 'exchange_rate': None if mata_uang == 'IDR' else kurs,
+                                  'given': 0.0, 'settled': 0.0,
+                                  'given_idr': 0.0, 'settled_idr': 0.0,
+                                  'last_date': None, 'entries': []})
         amt = float(l.amount)
-        if amt > 0: g['given'] += amt
-        else: g['settled'] += -amt
+        amt_idr = amt * kurs
+        if amt > 0:
+            g['given'] += amt
+            g['given_idr'] += amt_idr
+        else:
+            g['settled'] += -amt
+            g['settled_idr'] += -amt_idr
         d = (p.payment_date.date() if hasattr(p.payment_date, 'date') else p.payment_date).isoformat() if p.payment_date else None
         if d and (not g['last_date'] or d > g['last_date']): g['last_date'] = d
-        g['entries'].append({'payment_id': p.id, 'payment_number': p.payment_number, 'date': d, 'amount': amt, 'description': l.description})
+        g['entries'].append({'payment_id': p.id, 'payment_number': p.payment_number, 'date': d,
+                             'amount': amt, 'amount_idr': round(amt_idr, 2), 'currency': mata_uang,
+                             'description': l.description})
     out = []
     for g in groups.values():
         g['outstanding'] = round(g['given'] - g['settled'], 2)
+        g['outstanding_idr'] = round(g['given_idr'] - g['settled_idr'], 2)
         g['status'] = 'lunas' if abs(g['outstanding']) < 0.005 else 'menggantung'
         out.append(g)
-    out.sort(key=lambda x: (x['status'] != 'menggantung', -abs(x['outstanding'])))
-    return jsonify({'advances': out, 'total_outstanding': round(sum(x['outstanding'] for x in out), 2)}), 200
+    out.sort(key=lambda x: (x['status'] != 'menggantung', -abs(x['outstanding_idr'])))
+    # Total hanya dalam rupiah - satu-satunya penjumlahan yang berarti kalau
+    # mata uangnya campur. Rinciannya tetap per mata uang.
+    per_mata_uang = {}
+    for x in out:
+        per_mata_uang[x['currency']] = round(per_mata_uang.get(x['currency'], 0.0) + x['outstanding'], 2)
+    return jsonify({
+        'advances': out,
+        'total_outstanding_idr': round(sum(x['outstanding_idr'] for x in out), 2),
+        'total_per_mata_uang': per_mata_uang,
+        # Nama lama dipertahankan supaya layar lama tidak kosong; isinya
+        # sekarang nilai rupiah, bukan campuran mata uang.
+        'total_outstanding': round(sum(x['outstanding_idr'] for x in out), 2),
+    }), 200
 
 
 @finance_bp.route('/payments/<int:id>/void', methods=['POST'])
