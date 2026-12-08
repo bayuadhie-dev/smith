@@ -127,6 +127,8 @@ const DownPaymentDetail = lazy(() => muat(() => import('./pages/Purchasing/DownP
 const PurchaseInvoiceList = lazy(() => muat(() => import('./pages/Purchasing/InvoiceList')))
 const InvoiceMatching = lazy(() => muat(() => import('./pages/Purchasing/InvoiceMatching')))
 const PurchaseReturnList = lazy(() => muat(() => import('./pages/Purchasing/PurchaseReturnList')))
+const PurchaseVoucherList = lazy(() => muat(() => import('./pages/Purchasing/PurchaseVoucherList')))
+const PurchaseVoucherForm = lazy(() => muat(() => import('./pages/Purchasing/PurchaseVoucherForm')))
 const PurchaseReturnDetail = lazy(() => muat(() => import('./pages/Purchasing/PurchaseReturnDetail')))
 const PurchaseReturnForm = lazy(() => muat(() => import('./pages/Purchasing/PurchaseReturnForm')))
 const MachineList = lazy(() => muat(() => import('./pages/Production/MachineList')))
@@ -624,6 +626,8 @@ function AppChildRoutes() {
                 <Route path="purchasing/grn/new" element={<GRNForm />} />
                 <Route path="purchasing/grn/:id" element={<GRNDetail />} />
                 <Route path="purchasing/grn/:id/edit" element={<GRNForm />} />
+                <Route path="purchasing/bon-pembelian" element={<PurchaseVoucherList />} />
+                <Route path="purchasing/bon-pembelian/new" element={<PurchaseVoucherForm />} />
                 <Route path="purchasing/returns" element={<PurchaseReturnList />} />
                 <Route path="purchasing/returns/new" element={<PurchaseReturnForm />} />
                 <Route path="purchasing/returns/:id" element={<PurchaseReturnDetail />} />

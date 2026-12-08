@@ -901,6 +901,11 @@ def create_app(config_class=Config):
     app.register_blueprint(expense_bp, url_prefix='/api/expenses')
     from routes.petty_cash import petty_cash_bp
     app.register_blueprint(petty_cash_bp, url_prefix='/api/petty-cash')
+
+    # Bon Pembelian Barang: belanja di luar jalur PO -> Penerimaan -> Faktur,
+    # dirinci per barang, boleh ketik bebas atau pilih dari daftar (2026-12-08).
+    from routes.purchase_voucher import purchase_voucher_bp
+    app.register_blueprint(purchase_voucher_bp, url_prefix='/api/purchase-vouchers')
     from routes.bank_transfer import bank_transfer_bp
     app.register_blueprint(bank_transfer_bp, url_prefix='/api/finance/bank-transfers')
     from routes.production_roll import production_roll_bp

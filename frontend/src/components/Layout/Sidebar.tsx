@@ -228,6 +228,7 @@ function SidebarContent({ collapsed = false, onToggleCollapse }: { collapsed?: b
             { name: 'Pesanan Pembelian (PO)', href: '/app/purchasing/orders', icon: ArchiveBoxIcon, permission: 'purchase_orders' },
             { name: 'Penerimaan Barang (GRN)', href: '/app/purchasing/grn', icon: DocumentCheckIcon },
             { name: 'Faktur Pembelian & Pencocokan', href: '/app/purchasing/invoices', icon: ScaleIcon },
+            { name: 'Bon Pembelian Barang', href: '/app/purchasing/bon-pembelian', icon: ReceiptPercentIcon },
             { name: 'Uang Muka Pembelian', href: '/app/purchasing/down-payments', icon: BanknotesIcon },
             { name: 'Retur Pembelian', href: '/app/purchasing/returns', icon: ArrowUturnLeftIcon },
             { name: 'Kontrak Pemasok', href: '/app/purchasing/contracts', icon: BookOpenIcon },
