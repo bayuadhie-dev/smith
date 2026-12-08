@@ -122,3 +122,52 @@ def test_pemakaian_bahan_dikredit_per_akun_bukan_satu_akun(db_session, akun):
     assert len(per_akun) == 2, 'kemasan dan bahan baku harus ke akun berbeda'
     assert per_akun[akun['100501-U'].id] == 1000.0
     assert per_akun[akun['100503-U'].id] == 250.0
+
+
+def test_jurnal_pemakaian_bertanggal_pemakaiannya_bukan_hari_ini(db_session, akun, test_user):
+    """Pemakaian yang dicatat menyusul harus menjurnal di tanggalnya sendiri.
+
+    Ketahuan 2026-12-07 saat mencatat trial spunlace November di bulan
+    Desember: jurnalnya masuk 8 Desember sementara pemakaiannya 17-21 November,
+    jadi Neraca per 30 November tidak memuatnya sama sekali.
+    """
+    from datetime import date, datetime
+
+    from models.finance import Account, GlobalAccountDefault
+    from models.material_issue import MaterialIssue, MaterialIssueItem
+    from models.product import Material
+    from utils.material_issue_helper import _jurnal_pemakaian
+
+    wip = Account.query.filter_by(account_code='100502-W').first()
+    if not wip:
+        wip = Account(account_code='100502-W', account_name='BDP Uji W', account_type='asset',
+                      normal_balance='debit')
+        db_session.add(wip)
+        db_session.commit()
+    if not GlobalAccountDefault.query.filter_by(transaction_key='wip_persediaan').first():
+        db_session.add(GlobalAccountDefault(transaction_key='wip_persediaan', account_id=wip.id))
+        db_session.commit()
+
+    bahan = Material(code='RM-TGL', name='Rayon Tanggal', material_type='raw_materials',
+                     category='fiber', primary_uom='KG', is_active=True)
+    db_session.add(bahan)
+    db_session.commit()
+
+    mi = MaterialIssue(issue_number='MI-TGL-1', issue_date=datetime(2026, 11, 17),
+                       requested_by=test_user.id, status='approved', trigger_source='manual')
+    db_session.add(mi)
+    db_session.commit()
+    db_session.add(MaterialIssueItem(material_issue_id=mi.id, line_number=1,
+                                     material_id=bahan.id, description=bahan.name,
+                                     required_quantity=10, uom='KG'))
+    db.session.commit()
+
+    _jurnal_pemakaian(mi, [{'material_id': bahan.id, 'total_cost': 100000.0}], test_user.id)
+    db.session.commit()
+
+    from models.finance import AccountingEntry
+    baris = AccountingEntry.query.filter_by(reference_type='material_issue',
+                                            reference_id=mi.id).all()
+    assert baris, 'jurnal pemakaian tidak terbentuk'
+    assert all(b.entry_date == date(2026, 11, 17) for b in baris), (
+        f'jurnal bertanggal {[b.entry_date for b in baris]}, seharusnya 2026-11-17')

@@ -173,9 +173,15 @@ def _jurnal_pemakaian(mi, rincian, user_id):
                'description': f'Pemakaian persediaan - {mi.issue_number}'}
               for akun, nilai in sorted(per_akun.items())]
 
+    # Tanggal jurnal = tanggal PEMAKAIANNYA, bukan hari ini. Pemakaian yang
+    # dicatat menyusul (atau dibackdate) dulu selalu masuk ke bulan berjalan,
+    # jadi jurnalnya jatuh di periode yang berbeda dengan dokumennya sendiri -
+    # ketahuan saat mencatat trial November di bulan Desember (2026-12-07).
+    tgl_jurnal = mi.issue_date
+    tgl_jurnal = tgl_jurnal.date() if hasattr(tgl_jurnal, 'date') else tgl_jurnal
     pending = PendingJournalEntry(
         workflow_id=None,
-        entry_date=get_local_now().date(),
+        entry_date=tgl_jurnal or get_local_now().date(),
         description=f'Pemakaian bahan baku - {mi.issue_number}',
         reference=mi.issue_number,
         lines=baris,
