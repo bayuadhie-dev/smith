@@ -64,14 +64,17 @@ export default function InventoryMutation() {
         <DataTable maxHeight="65vh">
           <thead>
             <tr className="bg-gray-100 dark:bg-gray-700">
-              <th colSpan={3} className="px-3 py-1.5" />
+              <th colSpan={4} className="px-3 py-1.5" />
               {['Saldo Awal', 'Masuk', 'Keluar', 'Saldo Akhir'].map((g) => (
                 <th key={g} colSpan={2} className="border-l border-gray-200 px-3 py-1.5 text-center text-xs font-bold uppercase tracking-wide text-gray-700 dark:border-gray-600 dark:text-gray-100">{g}</th>
               ))}
               {checked && <th className="border-l border-gray-200 px-3 py-1.5 dark:border-gray-600" />}
             </tr>
             <tr>
-              <Th>Nama Barang</Th><Th className="w-32">Kode</Th><Th>Satuan</Th>
+              {/* Kode + nama akun perkiraan, diminta Finance 2026-12-08:
+                  "Contoh: 100501 - Persediaan Bahan Baku". Diambil dari
+                  penyelesai akun yang sama dengan jurnalnya. */}
+              <Th>Nama Barang</Th><Th className="w-32">Kode</Th><Th>Satuan</Th><Th>Akun Perkiraan</Th>
               <Th right>Kuantitas</Th><Th right>Nilai</Th><Th right>Kuantitas</Th><Th right>Nilai</Th>
               <Th right>Kuantitas</Th><Th right>Nilai</Th><Th right>Kuantitas</Th><Th right>Nilai</Th>
               {checked && <Th right>Stok Sistem</Th>}
@@ -81,6 +84,11 @@ export default function InventoryMutation() {
             {rows.map((r) => (
               <tr key={`${r.kind}-${r.code}`} className="border-t border-gray-100 hover:bg-gray-50 dark:border-gray-700 dark:hover:bg-gray-700/40">
                 <Td className="min-w-[14rem]">{r.name}</Td><Td className="font-mono text-xs">{r.code}</Td><Td>{r.uom}</Td>
+                <Td className="whitespace-nowrap text-xs">
+                  {r.account_code
+                    ? <><span className="font-mono">{r.account_code}</span> - {r.account_name}</>
+                    : <span className="text-amber-600 dark:text-amber-400">belum ada akun</span>}
+                </Td>
                 <Td right><Money v={r.opening_qty} /></Td><Td right><Money v={r.opening_value} /></Td>
                 <Td right><Money v={r.in_qty} /></Td><Td right><Money v={r.in_value} /></Td>
                 <Td right><Money v={r.out_qty} /></Td><Td right><Money v={r.out_value} /></Td>
@@ -92,7 +100,7 @@ export default function InventoryMutation() {
           {t && (
             <tfoot>
               <tr className="sticky bottom-0 bg-emerald-600 text-white">
-                <td colSpan={3} className="px-3 py-2.5 text-right font-bold">TOTAL</td>
+                <td colSpan={4} className="px-3 py-2.5 text-right font-bold">TOTAL</td>
                 {['opening_qty', 'opening_value', 'in_qty', 'in_value', 'out_qty', 'out_value', 'closing_qty', 'closing_value'].map((k) => (
                   <td key={k} className="px-3 py-2.5 text-right font-bold tabular-nums">{new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 }).format(t[k])}</td>
                 ))}

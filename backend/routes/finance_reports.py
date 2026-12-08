@@ -950,7 +950,43 @@ def _inv_items(keys, group=None, q=None, semua=False):
         if needle and needle not in f'{it.code} {it.name}'.lower():
             continue
         out[k] = {'code': it.code, 'name': it.name, 'uom': it.primary_uom, 'group': it.material_type or '', 'kind': 'product' if k[0] else 'material'}
+
+    _tempel_akun(out)
     return out
+
+
+def _tempel_akun(out):
+    """Pasang kode + nama akun perkiraan persediaan tiap barang.
+
+    Diminta Finance (2026-12-08): "minta tambahin kode dan nama akun
+    perkiraannya ya. Contoh: 100501 - Persediaan Bahan Baku".
+
+    Memakai resolve_account() yang SAMA dengan yang dipakai jurnal, bukan
+    menebak dari jenis barangnya - kalau beda, laporan ini akan bercerita lain
+    dari buku besarnya, dan justru itu yang sedang dibereskan minggu ini.
+    """
+    from models.finance import Account
+    from utils.finance_helpers import resolve_account
+
+    cache = {}
+    for k, meta in out.items():
+        pid, mid = k
+        if (pid, mid) not in cache:
+            try:
+                cache[(pid, mid)] = resolve_account('akun_persediaan_id', product_id=pid,
+                                                    material_id=mid, category_id=None)
+            except ValueError:
+                cache[(pid, mid)] = None
+        meta['account_id'] = cache[(pid, mid)]
+
+    ids = {v for v in cache.values() if v}
+    nama = {a.id: (a.account_code, a.account_name)
+            for a in Account.query.filter(Account.id.in_(ids)).all()} if ids else {}
+    for meta in out.values():
+        kode, judul = nama.get(meta.get('account_id'), (None, None))
+        meta['account_code'] = kode
+        meta['account_name'] = judul
+        meta['account_label'] = f'{kode} - {judul}' if kode else ''
 
 
 def _legacy_transfers(date_to):
@@ -1052,10 +1088,12 @@ def inventory_mutation():
         *_inv_valid(T, date_to), T.total_cost.is_(None), func.coalesce(T.unit_cost, 0) == 0, avg.c.avg.is_(None)).scalar() or 0
     zone = db.session.get(Zone, zone_id) if zone_id else None
     if _wants_xlsx():
-        headers = ['Nama Barang', 'Kode Barang', 'Satuan', 'Saldo Awal Kuantitas', 'Saldo Awal Nilai', 'Masuk Kuantitas', 'Masuk Nilai',
+        headers = ['Nama Barang', 'Kode Barang', 'Satuan', 'Kode Akun', 'Nama Akun',
+                   'Saldo Awal Kuantitas', 'Saldo Awal Nilai', 'Masuk Kuantitas', 'Masuk Nilai',
                    'Keluar Kuantitas', 'Keluar Nilai', 'Saldo Akhir Kuantitas', 'Saldo Akhir Nilai']
-        data = [[r['name'], r['code'], r['uom'], r['opening_qty'], r['opening_value'], r['in_qty'], r['in_value'], r['out_qty'], r['out_value'], r['closing_qty'], r['closing_value']] for r in rows]
-        data.append(['TOTAL', '', ''] + [totals[k] for k in keys])
+        data = [[r['name'], r['code'], r['uom'], r.get('account_code') or '', r.get('account_name') or '',
+                 r['opening_qty'], r['opening_value'], r['in_qty'], r['in_value'], r['out_qty'], r['out_value'], r['closing_qty'], r['closing_value']] for r in rows]
+        data.append(['TOTAL', '', '', '', ''] + [totals[k] for k in keys])
         sub = f'Dari {date_from} s/d {date_to} · Gudang: {zone.name if zone else "Semua Gudang"}'
         return _xlsx('Nilai Persediaan', headers, data, f'nilai_persediaan_{date_from}_{date_to}.xlsx', sub)
     return jsonify({
