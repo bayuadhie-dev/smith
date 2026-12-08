@@ -192,6 +192,10 @@ function SidebarContent({ collapsed = false, onToggleCollapse }: { collapsed?: b
         { name: 'Monitoring Produksi', href: '/app/executive/production-monitoring', icon: ChartBarIcon, permission: 'dashboard' },
         { name: 'Patroli Mesin', description: 'Patrol mesin berkala setiap 2 jam', href: '/app/production/live-monitoring', icon: SignalIcon, permission: 'dashboard' },
         { name: 'Checklist Awal Shift', href: '/app/production/pre-shift-checklist', icon: ClipboardDocumentCheckIcon, permission: 'production' },
+        // Tanpa gerbang izin: siapa pun boleh mengajukan bon atas belanjanya
+        // sendiri dan melihat bonnya sendiri. Yang dibatasi di server adalah
+        // MEMPROSES (jurnal + stok), yang hanya untuk Finance.
+        { name: 'Bon Pembelian Barang', description: 'Belanja di luar jalur PO - toko, online, pasar', href: '/app/purchasing/bon-pembelian', icon: ReceiptPercentIcon },
       ]
     },
     {
@@ -228,7 +232,6 @@ function SidebarContent({ collapsed = false, onToggleCollapse }: { collapsed?: b
             { name: 'Pesanan Pembelian (PO)', href: '/app/purchasing/orders', icon: ArchiveBoxIcon, permission: 'purchase_orders' },
             { name: 'Penerimaan Barang (GRN)', href: '/app/purchasing/grn', icon: DocumentCheckIcon },
             { name: 'Faktur Pembelian & Pencocokan', href: '/app/purchasing/invoices', icon: ScaleIcon },
-            { name: 'Bon Pembelian Barang', href: '/app/purchasing/bon-pembelian', icon: ReceiptPercentIcon },
             { name: 'Uang Muka Pembelian', href: '/app/purchasing/down-payments', icon: BanknotesIcon },
             { name: 'Retur Pembelian', href: '/app/purchasing/returns', icon: ArrowUturnLeftIcon },
             { name: 'Kontrak Pemasok', href: '/app/purchasing/contracts', icon: BookOpenIcon },

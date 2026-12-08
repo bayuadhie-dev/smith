@@ -7,11 +7,19 @@ transaksi tanpa rincian:
 
 - barangnya DIRINCI per baris, dan tiap baris boleh diketik bebas (nama apa pun
   yang tertulis di nota) ATAU dipilih dari daftar barang. Yang dipilih dari
-  daftar bisa langsung masuk stok; yang diketik bebas jadi biaya.
-- cara bayarnya empat macam: langsung dari kas/bank, ditalangi karyawan,
-  jadi hutang ke pemasok, atau dari kas kecil.
+  daftar bisa masuk stok; yang diketik bebas jadi biaya.
+- yang mengisi BUKAN orang akuntansi. Staff yang belanja obeng set atau
+  toolkit jaringan cuma mengisi apa yang dia tahu: beli apa, di mana, berapa,
+  untuk keperluan apa, dan uangnya dari mana ("saya bayar sendiri dulu").
+  Akun perkiraan, gudang, dan jurnalnya ditentukan Finance saat memproses -
+  memaksa orang gudang atau admin memilih akun beban hanya membuat bonnya
+  tidak pernah diisi.
 
-Diminta 2026-12-08.
+Alurnya: diajukan (belum menyentuh buku besar) -> Finance memproses (jurnal
+terbentuk, stok masuk kalau barangnya terdaftar) atau ditolak.
+
+Diminta 2026-12-08, dirombak hari yang sama setelah pertanyaan yang benar:
+"emang kalo yg input staff admin biasa butuh obeng set gimana?"
 """
 from datetime import datetime
 
@@ -19,6 +27,33 @@ from . import db
 
 SUMBER = ('supplier', 'online', 'toko', 'lainnya')
 CARA_BAYAR = ('kas_bank', 'talangan_karyawan', 'hutang_pemasok', 'kas_kecil')
+STATUS = ('diajukan', 'posted', 'ditolak', 'cancelled')
+
+# Jawaban "uangnya dari mana" dalam bahasa orang yang belanja, bukan bahasa
+# akuntansi. Finance yang menerjemahkannya jadi cara bayar + akun saat
+# memproses; nilai di sini cuma usulan.
+UANG_DARI = {
+    'bayar_sendiri': 'talangan_karyawan',
+    'kas_kecil': 'kas_kecil',
+    'kas_bank': 'kas_bank',
+    'tagih_pemasok': 'hutang_pemasok',
+}
+
+# Keperluan belanja dalam bahasa awam. Dipetakan ke akun beban lewat
+# GlobalAccountDefault dengan kunci 'bon_<slug>' - Finance menyetelnya sekali
+# (di Pengaturan Akun, atau langsung saat memproses bon pertama kategori itu),
+# sesudah itu bon berikutnya terisi sendiri.
+KEPERLUAN = (
+    ('peralatan_kerja', 'Peralatan dan perkakas kerja'),
+    ('perlengkapan_kantor', 'Perlengkapan kantor dan ATK'),
+    ('sparepart', 'Sparepart dan perbaikan'),
+    ('sampling', 'Bahan untuk sampling atau percobaan'),
+    ('it_jaringan', 'Keperluan IT dan jaringan'),
+    ('k3_kebersihan', 'Perlengkapan K3 dan kebersihan'),
+    ('bahan_produksi', 'Bahan untuk produksi'),
+    ('lainnya', 'Lainnya'),
+)
+KEPERLUAN_LABEL = dict(KEPERLUAN)
 
 
 class PurchaseVoucher(db.Model):
@@ -35,7 +70,13 @@ class PurchaseVoucher(db.Model):
     supplier_id = db.Column(db.Integer, db.ForeignKey('suppliers.id'), nullable=True)
     source_name = db.Column(db.String(200), nullable=False)
 
-    payment_method = db.Column(db.String(30), nullable=False, default='kas_bank')
+    # Keperluan belanja (bahasa awam) + jawaban staff soal uangnya. Keduanya
+    # diisi yang belanja; keduanya cuma usulan untuk Finance.
+    expense_kind = db.Column(db.String(50), nullable=True)
+    settlement_request = db.Column(db.String(30), nullable=True)
+
+    # Ditentukan Finance saat memproses, bukan saat bon diajukan.
+    payment_method = db.Column(db.String(30), nullable=True)
     bank_account_id = db.Column(db.Integer, db.ForeignKey('accounts.id'), nullable=True)
     credit_account_id = db.Column(db.Integer, db.ForeignKey('accounts.id'), nullable=True)
     petty_cash_fund_id = db.Column(db.Integer, db.ForeignKey('petty_cash_funds.id'), nullable=True)
@@ -44,10 +85,15 @@ class PurchaseVoucher(db.Model):
     notes = db.Column(db.Text, nullable=True)
     total_amount = db.Column(db.Numeric(18, 2), nullable=False, default=0)
 
-    status = db.Column(db.String(20), nullable=False, default='posted', index=True)
+    status = db.Column(db.String(20), nullable=False, default='diajukan', index=True)
     journal_number = db.Column(db.String(50), nullable=True)
 
     created_by = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False)
+    posted_by = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
+    posted_at = db.Column(db.DateTime, nullable=True)
+    rejected_by = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
+    rejected_at = db.Column(db.DateTime, nullable=True)
+    reject_reason = db.Column(db.Text, nullable=True)
     cancelled_by = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
     cancelled_at = db.Column(db.DateTime, nullable=True)
     cancel_reason = db.Column(db.Text, nullable=True)
@@ -69,6 +115,9 @@ class PurchaseVoucher(db.Model):
             'supplier_id': self.supplier_id,
             'supplier_name': self.supplier.company_name if self.supplier else None,
             'source_name': self.source_name,
+            'expense_kind': self.expense_kind,
+            'expense_kind_label': KEPERLUAN_LABEL.get(self.expense_kind, self.expense_kind),
+            'settlement_request': self.settlement_request,
             'payment_method': self.payment_method,
             'bank_account': ({'id': self.bank_account.id, 'code': self.bank_account.account_code,
                               'name': self.bank_account.account_name} if self.bank_account else None),
@@ -80,7 +129,10 @@ class PurchaseVoucher(db.Model):
             'total_amount': float(self.total_amount or 0),
             'status': self.status,
             'journal_number': self.journal_number,
+            'created_by': self.created_by,
             'created_by_name': getattr(self.creator, 'full_name', None) if self.creator else None,
+            'posted_at': self.posted_at.isoformat() if self.posted_at else None,
+            'reject_reason': self.reject_reason,
             'created_at': self.created_at.isoformat() if self.created_at else None,
             'cancel_reason': self.cancel_reason,
         }
@@ -129,6 +181,12 @@ class PurchaseVoucherItem(db.Model):
         """Baris ini menambah stok? Hanya barang terdaftar yang punya gudang."""
         return bool((self.product_id or self.material_id) and self.location_id)
 
+    @property
+    def bisa_masuk_stok(self):
+        """Boleh diberi gudang oleh Finance? Hanya kalau barangnya terdaftar -
+        nama yang diketik bebas tidak ada stoknya untuk ditambah."""
+        return bool(self.product_id or self.material_id)
+
     def to_dict(self):
         barang = self.product or self.material
         return {
@@ -144,5 +202,6 @@ class PurchaseVoucherItem(db.Model):
             'account_label': (f'{self.account.account_code} - {self.account.account_name}'
                               if self.account else None),
             'masuk_stok': self.masuk_stok,
+            'bisa_masuk_stok': self.bisa_masuk_stok,
             'notes': self.notes,
         }

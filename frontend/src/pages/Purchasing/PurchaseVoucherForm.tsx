@@ -7,7 +7,6 @@ import NumberInput from '../../components/ui/NumberInput'
 import Trash2 from 'lucide-react/dist/esm/icons/trash-2'
 
 interface Opsi { key: string; label: string }
-interface Akun { id: number; code: string; name: string }
 interface Barang { kind: 'product' | 'material'; id: number; code: string; name: string; uom: string }
 
 interface Baris {
@@ -17,17 +16,19 @@ interface Baris {
   quantity: string
   uom: string
   unit_price: string
-  location_id: string            // kosong = tidak masuk stok
-  account_id: string             // akun beban, untuk baris yang tidak masuk stok
   notes: string
 }
 
 const today = () => new Date().toISOString().slice(0, 10)
 const rp = (n: number) => `Rp ${Number(n || 0).toLocaleString('id-ID', { maximumFractionDigits: 2 })}`
 
-/** Bon Pembelian Barang: belanja di luar jalur PO -> Penerimaan -> Faktur.
- *  Barang boleh diketik bebas (nama seperti di nota) atau dipilih dari daftar;
- *  yang dipilih dari daftar DAN diberi gudang masuk stok (2026-12-08). */
+/** Pengajuan Bon Pembelian Barang.
+ *
+ *  Yang mengisi ini bisa siapa saja yang belanja - staff admin yang beli obeng
+ *  set, orang IT yang beli toolkit jaringan, QC yang beli bahan sampling. Jadi
+ *  layar ini HANYA menanyakan yang dia tahu: beli apa, di mana, berapa, untuk
+ *  keperluan apa, uangnya dari mana. Tidak ada akun perkiraan, tidak ada
+ *  gudang, tidak ada jurnal - itu bagian Finance saat memproses. */
 export default function PurchaseVoucherForm() {
   const navigate = useNavigate()
   const [opsi, setOpsi] = useState<any>(null)
@@ -38,17 +39,14 @@ export default function PurchaseVoucherForm() {
     source_type: 'toko',
     supplier_id: '' as string,
     source_name: '',
-    payment_method: 'kas_bank',
-    bank_account_id: '' as string,
-    credit_account_id: '' as string,
-    petty_cash_fund_id: '' as string,
+    expense_kind: '',
+    settlement_request: 'bayar_sendiri',
     reference_number: '',
     notes: '',
   })
   const set = (k: keyof typeof f, v: any) => setF((p) => ({ ...p, [k]: v }))
   const [baris, setBaris] = useState<Baris[]>([{
-    kunci: 1, barang: null, item_name: '', quantity: '1', uom: '', unit_price: '',
-    location_id: '', account_id: '', notes: '',
+    kunci: 1, barang: null, item_name: '', quantity: '1', uom: '', unit_price: '', notes: '',
   }])
 
   useEffect(() => {
@@ -64,7 +62,7 @@ export default function PurchaseVoucherForm() {
     setBaris((p) => p.map((b) => (b.kunci === kunci ? { ...b, ...patch } : b)))
   const tambah = () => setBaris((p) => [...p, {
     kunci: Math.max(0, ...p.map((x) => x.kunci)) + 1, barang: null, item_name: '',
-    quantity: '1', uom: '', unit_price: '', location_id: '', account_id: '', notes: '',
+    quantity: '1', uom: '', unit_price: '', notes: '',
   }])
   const buang = (kunci: number) => setBaris((p) => (p.length > 1 ? p.filter((b) => b.kunci !== kunci) : p))
 
@@ -74,15 +72,13 @@ export default function PurchaseVoucherForm() {
 
   const kirim = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (!f.expense_kind) { toast.error('Pilih keperluan belanjanya'); return }
     if (!f.source_name.trim() && !f.supplier_id) { toast.error('Isi beli di mana'); return }
     setSimpan(true)
     try {
       const res = await axiosInstance.post('/api/purchase-vouchers', {
         ...f,
         supplier_id: f.supplier_id ? Number(f.supplier_id) : undefined,
-        bank_account_id: f.bank_account_id ? Number(f.bank_account_id) : undefined,
-        credit_account_id: f.credit_account_id ? Number(f.credit_account_id) : undefined,
-        petty_cash_fund_id: f.petty_cash_fund_id ? Number(f.petty_cash_fund_id) : undefined,
         items: baris.map((b) => ({
           product_id: b.barang?.kind === 'product' ? b.barang.id : undefined,
           material_id: b.barang?.kind === 'material' ? b.barang.id : undefined,
@@ -90,37 +86,36 @@ export default function PurchaseVoucherForm() {
           quantity: Number(b.quantity) || 0,
           uom: b.uom || b.barang?.uom,
           unit_price: Number(b.unit_price) || 0,
-          location_id: b.location_id ? Number(b.location_id) : undefined,
-          account_id: b.account_id ? Number(b.account_id) : undefined,
           notes: b.notes || undefined,
         })),
       })
-      toast.success(`Bon ${res.data?.number} tersimpan, jurnalnya terbentuk otomatis`)
+      toast.success(`Bon ${res.data?.number} diajukan, menunggu diproses Finance`)
       navigate('/app/purchasing/bon-pembelian')
     } catch (err: any) {
-      toast.error(err.response?.data?.error || 'Gagal menyimpan bon')
+      toast.error(err.response?.data?.error || 'Gagal mengajukan bon')
     } finally { setSimpan(false) }
   }
 
   if (!opsi) return <div className="p-6 text-sm text-gray-500">Memuat…</div>
 
   return (
-    <form onSubmit={kirim} className="mx-auto max-w-6xl space-y-5 p-4 md:p-6">
+    <form onSubmit={kirim} className="mx-auto max-w-5xl space-y-5 p-4 md:p-6">
       <div>
         <div className="fn-label mb-1.5">PEMBELIAN · BON</div>
         <h1 className="text-[28px] font-semibold leading-tight tracking-tight text-gray-900 dark:text-white">
-          Bon Pembelian Barang
+          Ajukan Bon Pembelian Barang
         </h1>
         <p className="text-sm text-gray-500 dark:text-gray-400">
-          Belanja di luar jalur PO → Penerimaan → Faktur. Barang boleh diketik bebas atau dipilih
-          dari daftar; yang dipilih dari daftar dan diberi gudang akan menambah stok.
+          Untuk belanja yang tidak lewat PO: beli di toko, pasar, atau online. Isi apa yang Anda
+          beli dan berapa harganya — akun biaya, gudang, dan jurnalnya ditentukan Finance saat
+          bon ini diproses.
         </p>
       </div>
 
       <div className="rounded-xl border border-gray-200 p-4 dark:border-gray-700">
         <div className="grid gap-4 md:grid-cols-3">
           <label className="text-sm">
-            <div className="mb-1 text-gray-500 dark:text-gray-400">Tanggal bon</div>
+            <div className="mb-1 text-gray-500 dark:text-gray-400">Tanggal belanja</div>
             <input type="date" className="input-field" value={f.voucher_date}
                    onChange={(e) => set('voucher_date', e.target.value)} required />
           </label>
@@ -154,65 +149,51 @@ export default function PurchaseVoucherForm() {
           )}
         </div>
 
-        <div className="mt-4 grid gap-4 md:grid-cols-3">
+        <div className="mt-4 grid gap-4 md:grid-cols-2">
           <label className="text-sm">
-            <div className="mb-1 text-gray-500 dark:text-gray-400">Dibayar dengan</div>
-            <select className="input-field" value={f.payment_method}
-                    onChange={(e) => set('payment_method', e.target.value)}>
-              {opsi.cara_bayar.map((o: Opsi) => <option key={o.key} value={o.key}>{o.label}</option>)}
+            <div className="mb-1 text-gray-500 dark:text-gray-400">Untuk keperluan apa</div>
+            <select className="input-field" value={f.expense_kind} required
+                    onChange={(e) => set('expense_kind', e.target.value)}>
+              <option value="">Pilih keperluan</option>
+              {opsi.keperluan.map((o: Opsi) => <option key={o.key} value={o.key}>{o.label}</option>)}
             </select>
           </label>
-          {f.payment_method === 'kas_bank' && (
-            <label className="text-sm">
-              <div className="mb-1 text-gray-500 dark:text-gray-400">Akun kas/bank</div>
-              <SearchableSelect
-                options={opsi.akun_kas.map((a: Akun) => ({ id: a.id, name: `${a.code} - ${a.name}` }))}
-                value={f.bank_account_id ? Number(f.bank_account_id) : null}
-                onChange={(v) => set('bank_account_id', String(v || ''))}
-                placeholder="Pilih kas/bank" />
-            </label>
-          )}
-          {f.payment_method === 'kas_kecil' && (
-            <label className="text-sm">
-              <div className="mb-1 text-gray-500 dark:text-gray-400">Kas kecil</div>
-              <select className="input-field" value={f.petty_cash_fund_id}
-                      onChange={(e) => set('petty_cash_fund_id', e.target.value)}>
-                <option value="">Pilih kas kecil</option>
-                {opsi.kas_kecil.map((k: any) => <option key={k.id} value={k.id}>{k.code} - {k.name}</option>)}
-              </select>
-            </label>
-          )}
-          {f.payment_method === 'talangan_karyawan' && (
-            <label className="text-sm">
-              <div className="mb-1 text-gray-500 dark:text-gray-400">Akun hutang ke karyawan</div>
-              <SearchableSelect
-                options={opsi.akun_hutang.map((a: Akun) => ({ id: a.id, name: `${a.code} - ${a.name}` }))}
-                value={f.credit_account_id ? Number(f.credit_account_id) : null}
-                onChange={(v) => set('credit_account_id', String(v || ''))}
-                placeholder="Pilih akun hutang" />
-            </label>
-          )}
+          <label className="text-sm">
+            <div className="mb-1 text-gray-500 dark:text-gray-400">Uangnya dari mana</div>
+            <select className="input-field" value={f.settlement_request}
+                    onChange={(e) => set('settlement_request', e.target.value)}>
+              {opsi.uang_dari.map((o: Opsi) => <option key={o.key} value={o.key}>{o.label}</option>)}
+            </select>
+          </label>
+        </div>
+
+        <div className="mt-4 grid gap-4 md:grid-cols-2">
           <label className="text-sm">
             <div className="mb-1 text-gray-500 dark:text-gray-400">No. nota / struk</div>
             <input className="input-field" value={f.reference_number}
                    onChange={(e) => set('reference_number', e.target.value)} />
           </label>
+          <label className="text-sm">
+            <div className="mb-1 text-gray-500 dark:text-gray-400">Keterangan</div>
+            <input className="input-field" value={f.notes}
+                   placeholder={f.settlement_request === 'bayar_sendiri'
+                     ? 'mis. ditalangi Pak Yanto, minta diganti'
+                     : 'keperluan belanjanya'}
+                   onChange={(e) => set('notes', e.target.value)} />
+          </label>
         </div>
-
-        <label className="mt-4 block text-sm">
-          <div className="mb-1 text-gray-500 dark:text-gray-400">Keterangan</div>
-          <textarea className="input-field" rows={2} value={f.notes}
-                    placeholder={f.payment_method === 'talangan_karyawan'
-                      ? 'Tulis siapa yang menalangi, mis. ditalangi Pak Yanto'
-                      : 'Keperluan belanjanya'}
-                    onChange={(e) => set('notes', e.target.value)} />
-        </label>
       </div>
 
       <div className="rounded-xl border border-gray-200 dark:border-gray-700">
         <div className="flex items-center justify-between border-b border-gray-200 px-4 py-3 dark:border-gray-700">
-          <div className="text-sm font-medium text-gray-900 dark:text-white">Barang yang dibeli</div>
-          <button type="button" onClick={tambah} className="text-sm text-blue-600 hover:underline dark:text-blue-400">
+          <div>
+            <div className="text-sm font-medium text-gray-900 dark:text-white">Barang yang dibeli</div>
+            <div className="text-xs text-gray-500 dark:text-gray-400">
+              Ketik nama barangnya seperti tertulis di nota. Kalau barangnya memang barang pabrik
+              yang sudah terdaftar, pilih dari daftar supaya Finance bisa memasukkannya ke gudang.
+            </div>
+          </div>
+          <button type="button" onClick={tambah} className="shrink-0 text-sm text-blue-600 hover:underline dark:text-blue-400">
             + Tambah baris
           </button>
         </div>
@@ -227,23 +208,24 @@ export default function PurchaseVoucherForm() {
               </div>
               <div className="grid gap-3 md:grid-cols-2">
                 <label className="text-sm">
-                  <div className="mb-1 text-gray-500 dark:text-gray-400">Pilih dari daftar barang (opsional)</div>
+                  <div className="mb-1 text-gray-500 dark:text-gray-400">Nama barang *</div>
+                  <input className="input-field" value={b.item_name} required
+                         placeholder="mis. Obeng set 12 mata"
+                         onChange={(e) => ubah(b.kunci, { item_name: e.target.value })} />
+                </label>
+                <label className="text-sm">
+                  <div className="mb-1 text-gray-500 dark:text-gray-400">
+                    Barang pabrik yang terdaftar? (boleh dikosongkan)
+                  </div>
                   <SearchableSelect
                     options={cari.map((x) => ({ id: `${x.kind}-${x.id}`, name: `${x.code} - ${x.name} (${x.uom})` }))}
                     value={b.barang ? `${b.barang.kind}-${b.barang.id}` : null}
                     onChange={(v) => {
                       const found = cari.find((x) => `${x.kind}-${x.id}` === v) || null
                       ubah(b.kunci, { barang: found, item_name: found ? found.name : b.item_name,
-                                      uom: found ? found.uom : b.uom,
-                                      ...(found ? {} : { location_id: '' }) })
+                                      uom: found ? found.uom : b.uom })
                     }}
                     placeholder="Ketik kode atau nama barang" />
-                </label>
-                <label className="text-sm">
-                  <div className="mb-1 text-gray-500 dark:text-gray-400">Nama barang di nota *</div>
-                  <input className="input-field" value={b.item_name} required
-                         placeholder="ketik bebas, mis. Kabel roll 10 meter"
-                         onChange={(e) => ubah(b.kunci, { item_name: e.target.value })} />
                 </label>
               </div>
               <div className="mt-3 grid gap-3 md:grid-cols-4">
@@ -254,7 +236,7 @@ export default function PurchaseVoucherForm() {
                 </label>
                 <label className="text-sm">
                   <div className="mb-1 text-gray-500 dark:text-gray-400">Satuan</div>
-                  <input className="input-field" value={b.uom}
+                  <input className="input-field" value={b.uom} placeholder="pcs / set / kg"
                          onChange={(e) => ubah(b.kunci, { uom: e.target.value })} />
                 </label>
                 <label className="text-sm">
@@ -269,35 +251,9 @@ export default function PurchaseVoucherForm() {
                   </div>
                 </div>
               </div>
-              <div className="mt-3 grid gap-3 md:grid-cols-2">
-                {b.barang ? (
-                  <label className="text-sm">
-                    <div className="mb-1 text-gray-500 dark:text-gray-400">Masukkan ke gudang (kosong = jadi biaya)</div>
-                    <select className="input-field" value={b.location_id}
-                            onChange={(e) => ubah(b.kunci, { location_id: e.target.value, account_id: '' })}>
-                      <option value="">Tidak masuk stok</option>
-                      {opsi.gudang.map((g: any) => <option key={g.id} value={g.id}>{g.label}</option>)}
-                    </select>
-                  </label>
-                ) : (
-                  <div className="self-end text-xs text-gray-400">
-                    Barang ketik bebas tidak bisa masuk stok — pilih dari daftar kalau mau menambah stok.
-                  </div>
-                )}
-                {!b.location_id && (
-                  <label className="text-sm">
-                    <div className="mb-1 text-gray-500 dark:text-gray-400">Akun beban *</div>
-                    <SearchableSelect
-                      options={opsi.akun_beban.map((a: Akun) => ({ id: a.id, name: `${a.code} - ${a.name}` }))}
-                      value={b.account_id ? Number(b.account_id) : null}
-                      onChange={(v) => ubah(b.kunci, { account_id: String(v || '') })}
-                      placeholder="Pilih akun biaya" />
-                  </label>
-                )}
-              </div>
               <label className="mt-3 block text-sm">
                 <div className="mb-1 text-gray-500 dark:text-gray-400">Keterangan baris</div>
-                <input className="input-field" value={b.notes}
+                <input className="input-field" value={b.notes} placeholder="mis. untuk mesin 3"
                        onChange={(e) => ubah(b.kunci, { notes: e.target.value })} />
               </label>
             </div>
@@ -313,7 +269,7 @@ export default function PurchaseVoucherForm() {
         <button type="button" className="btn-secondary"
                 onClick={() => navigate('/app/purchasing/bon-pembelian')}>Batal</button>
         <button type="submit" className="btn-primary disabled:opacity-50" disabled={simpan || total <= 0}>
-          {simpan ? 'Menyimpan…' : 'Simpan bon'}
+          {simpan ? 'Mengajukan…' : 'Ajukan bon'}
         </button>
       </div>
     </form>

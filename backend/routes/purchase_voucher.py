@@ -1,11 +1,23 @@
 """Bon Pembelian Barang - belanja di luar jalur PO -> Penerimaan -> Faktur.
 
-Barang boleh diketik bebas (nama sebagaimana tertulis di nota) atau dipilih
-dari daftar barang. Yang dipilih dari daftar DAN diberi gudang akan menambah
-stok, dinilai dari harga di bon itu; sisanya jadi biaya.
+Dua peran, dua layar:
 
-Empat cara bayar: langsung kas/bank, ditalangi karyawan, jadi hutang pemasok,
-atau dari kas kecil. Diminta 2026-12-08.
+1. Yang belanja (siapa pun yang punya akun - staff admin, gudang, IT) hanya
+   mengisi apa yang dia tahu: tanggal, beli di mana, barangnya apa saja,
+   harganya, untuk keperluan apa, dan uangnya dari mana. TIDAK ada akun
+   perkiraan, TIDAK ada gudang, TIDAK ada jurnal. Bonnya berstatus 'diajukan'
+   dan belum menyentuh buku besar.
+
+2. Finance memproses: menentukan akun beban per baris (sudah terisi dari
+   pemetaan keperluan), menentukan barang mana yang masuk gudang, dan
+   bagaimana uangnya diselesaikan. Saat diproses itulah jurnal terbentuk dan
+   stok masuk.
+
+Barang boleh diketik bebas (nama sebagaimana tertulis di nota) atau dipilih
+dari daftar barang. Hanya yang dipilih dari daftar yang bisa masuk stok -
+nama yang belum terdaftar tidak punya stok untuk ditambah.
+
+Diminta 2026-12-08.
 """
 from datetime import datetime
 
@@ -13,7 +25,8 @@ from flask import Blueprint, jsonify, request
 from flask_jwt_extended import get_jwt_identity, jwt_required
 
 from models import db
-from models.purchase_voucher import CARA_BAYAR, SUMBER, PurchaseVoucher, PurchaseVoucherItem
+from models.purchase_voucher import (CARA_BAYAR, KEPERLUAN, KEPERLUAN_LABEL, SUMBER, UANG_DARI,
+                                    PurchaseVoucher, PurchaseVoucherItem)
 from utils import generate_number_v2, tanggal_dokumen
 from utils.auth_decorators import require_permission
 
@@ -48,12 +61,152 @@ def _akun(account_id, label):
     return a
 
 
+def _boleh(*izin):
+    """Punya salah satu izin ini? Dipakai untuk memutuskan apa yang boleh
+    dilihat/dilakukan di dalam satu layar, bukan untuk memblokir di pintu
+    masuk. Pakai penyelesai yang SAMA dengan @require_permission - termasuk
+    is_admin yang sengaja TIDAK menembus pemeriksaan (lihat alasannya di
+    utils/auth_decorators.py)."""
+    from models.user import User
+    from utils.auth_decorators import _get_user_permissions
+
+    u = db.session.get(User, get_jwt_identity())
+    if not u:
+        return False
+    if getattr(u, 'is_super_admin', False):
+        return True
+    punya = _get_user_permissions(u)
+    return any(i in punya for i in izin)
+
+
+def _boleh_proses():
+    return _boleh('finance.create', 'finance.post')
+
+
+def _boleh_lihat_semua():
+    return _boleh('purchasing.view', 'finance.view')
+
+
+def _kabari_finance(v):
+    """Beri tahu yang boleh memproses bahwa ada bon menunggu.
+
+    Tanpa ini bon hanya menumpuk di satu halaman yang mungkin tidak dibuka
+    siapa pun berhari-hari, dan yang menalangi uangnya tidak tahu harus
+    menagih siapa."""
+    from models.user import Permission, Role, RolePermission, User, UserRole
+    from utils.send_notification import send_notification_bulk
+
+    try:
+        ids = [uid for (uid,) in db.session.query(UserRole.user_id)
+               .join(Role, Role.id == UserRole.role_id)
+               .join(RolePermission, RolePermission.role_id == Role.id)
+               .join(Permission, Permission.id == RolePermission.permission_id)
+               .filter(Permission.name.in_(('finance.create', 'finance.post')))
+               .distinct().all()]
+        ids += [u.id for u in User.query.filter(User.is_super_admin.is_(True),
+                                                User.is_active.is_(True)).all()]
+        ids = sorted(set(ids))
+        if not ids:
+            return
+        nilai = f'Rp {float(v.total_amount or 0):,.0f}'.replace(',', '.')
+        send_notification_bulk(
+            ids, f'Bon pembelian {v.number} menunggu diproses',
+            f'{v.source_name} - {nilai}. {KEPERLUAN_LABEL.get(v.expense_kind, v.expense_kind)}.',
+            category='finance', notification_type='info',
+            action_url='/app/purchasing/bon-pembelian',
+            reference_type='purchase_voucher', reference_id=v.id)
+    except Exception as e:                                  # noqa: BLE001
+        # Bonnya sudah tersimpan; gagal mengabari tidak boleh menggagalkan
+        # pengajuannya.
+        print(f'[BonPembelian] gagal mengabari Finance soal {v.number}: {e}')
+
+
+def _kabari_pengaju(v, judul, pesan):
+    """Beri tahu yang mengajukan hasil bonnya - diproses atau ditolak."""
+    from utils.send_notification import send_notification
+
+    try:
+        send_notification(v.created_by, judul, pesan, category='finance',
+                          notification_type='info',
+                          action_url='/app/purchasing/bon-pembelian',
+                          reference_type='purchase_voucher', reference_id=v.id)
+    except Exception as e:                                  # noqa: BLE001
+        print(f'[BonPembelian] gagal mengabari pengaju {v.number}: {e}')
+
+
+def _saldo_stok(b, lokasi_id, tambah, user_id):
+    """Ubah saldo stok di satu lokasi.
+
+    record_inventory_transaction() hanya menulis buku besar stok; saldo yang
+    dilihat orang gudang ada di tabel `inventory`, dan harus diubah terpisah -
+    sama seperti yang dilakukan GRN. Tanpa ini "masuk stok" cuma catatan,
+    barangnya tidak pernah muncul di stok.
+    """
+    from models.product import Material, Product
+    from models.warehouse import Inventory
+    from utils.inventory_helpers import resolve_initial_stock_status
+    from utils.timezone import get_local_now
+
+    q = Inventory.query.filter_by(location_id=lokasi_id, batch_number=None)
+    q = q.filter_by(product_id=b.product_id) if b.product_id else q.filter_by(material_id=b.material_id)
+    row = q.first()
+    if not row:
+        if tambah < 0:
+            raise BonError(f'Stok {b.item_name} di gudang itu tidak ada, tidak bisa dikeluarkan')
+        row = Inventory(
+            product_id=b.product_id, material_id=b.material_id, location_id=lokasi_id,
+            quantity_on_hand=0, quantity_available=0, quantity_reserved=0,
+            min_stock_level=0, max_stock_level=0,
+            stock_status=resolve_initial_stock_status(
+                'available',
+                product=db.session.get(Product, b.product_id) if b.product_id else None,
+                material=db.session.get(Material, b.material_id) if b.material_id else None),
+            created_by=user_id)
+        db.session.add(row)
+    sisa = float(row.quantity_on_hand or 0) + tambah
+    if sisa < 0:
+        raise BonError(f'Stok {b.item_name} di gudang itu tinggal '
+                       f'{float(row.quantity_on_hand or 0):g}, tidak cukup untuk dikeluarkan '
+                       f'{abs(tambah):g}')
+    row.quantity_on_hand = sisa
+    row.quantity_available = float(row.quantity_available or 0) + tambah
+    row.updated_at = get_local_now()
+    return row
+
+
+def _akun_keperluan(keperluan):
+    """Akun beban usulan untuk satu keperluan belanja. Pemetaannya disimpan di
+    GlobalAccountDefault dengan kunci 'bon_<keperluan>' supaya bisa disetel di
+    Pengaturan Akun, dan ikut tersimpan saat Finance memilih akun pertama kali
+    untuk keperluan itu. Belum disetel -> None, bukan akun karangan."""
+    from models.finance import GlobalAccountDefault
+
+    if not keperluan:
+        return None
+    row = GlobalAccountDefault.query.filter_by(transaction_key=f'bon_{keperluan}').first()
+    return row.account_id if row else None
+
+
+def _ingat_akun_keperluan(keperluan, account_id):
+    """Simpan pilihan akun Finance supaya bon berikutnya dengan keperluan sama
+    sudah terisi sendiri. Yang sudah ada tidak ditimpa - kalau mau ganti,
+    gantinya di Pengaturan Akun, bukan diam-diam dari satu bon."""
+    from models.finance import GlobalAccountDefault
+
+    if not keperluan or not account_id:
+        return
+    if GlobalAccountDefault.query.filter_by(transaction_key=f'bon_{keperluan}').first():
+        return
+    db.session.add(GlobalAccountDefault(
+        transaction_key=f'bon_{keperluan}', account_id=account_id,
+        description=f'Bon pembelian - {KEPERLUAN_LABEL.get(keperluan, keperluan)}'))
+
+
 # ─────────────────────────────────────────────
 # Pilihan untuk formulir
 # ─────────────────────────────────────────────
 @purchase_voucher_bp.route('/pilihan', methods=['GET'])
 @jwt_required()
-@require_permission('purchasing.view', 'finance.view')
 def pilihan():
     from models.finance import Account
     from models.petty_cash import PettyCashFund
@@ -73,29 +226,42 @@ def pilihan():
     def ak(a):
         return {'id': a.id, 'code': a.account_code, 'name': a.account_name}
 
-    return jsonify({
+    # Yang mengisi bon tidak butuh daftar akun - dia butuh kalimat yang bisa
+    # dia jawab. Daftar akun & gudang hanya dikirim ke yang memproses.
+    hasil = {
         'sumber': [{'key': 'supplier', 'label': 'Pemasok terdaftar'},
                    {'key': 'online', 'label': 'Online / e-commerce'},
                    {'key': 'toko', 'label': 'Toko / pasar'},
                    {'key': 'lainnya', 'label': 'Lainnya'}],
-        'cara_bayar': [{'key': 'kas_bank', 'label': 'Langsung dari kas/bank'},
-                       {'key': 'talangan_karyawan', 'label': 'Ditalangi karyawan'},
-                       {'key': 'hutang_pemasok', 'label': 'Hutang ke pemasok'},
-                       {'key': 'kas_kecil', 'label': 'Dari kas kecil'}],
-        'akun_kas': [ak(a) for a in kas],
-        'akun_beban': [ak(a) for a in beban],
-        'akun_hutang': [ak(a) for a in hutang],
+        'keperluan': [{'key': k, 'label': v} for k, v in KEPERLUAN],
+        'uang_dari': [
+            {'key': 'bayar_sendiri', 'label': 'Saya bayar sendiri dulu, minta diganti'},
+            {'key': 'kas_kecil', 'label': 'Ambil dari uang kas kecil'},
+            {'key': 'kas_bank', 'label': 'Dibayar langsung oleh perusahaan (transfer/kas)'},
+            {'key': 'tagih_pemasok', 'label': 'Belum dibayar, nanti ditagih pemasok'},
+        ],
         'suppliers': [{'id': s.id, 'code': s.code, 'name': s.company_name}
                       for s in Supplier.query.filter(Supplier.is_active.is_(True)).order_by(Supplier.company_name).all()],
-        'kas_kecil': [{'id': f.id, 'code': f.code, 'name': f.name}
-                      for f in PettyCashFund.query.filter(PettyCashFund.is_active.is_(True)).all()],
-        'gudang': [{'id': l.id, 'label': f'{z.name} - {l.location_code}'} for l, z in gudang],
-    })
+        'boleh_proses': _boleh_proses(),
+    }
+    if hasil['boleh_proses']:
+        hasil.update({
+            'cara_bayar': [{'key': 'kas_bank', 'label': 'Langsung dari kas/bank'},
+                           {'key': 'talangan_karyawan', 'label': 'Ditalangi karyawan'},
+                           {'key': 'hutang_pemasok', 'label': 'Hutang ke pemasok'},
+                           {'key': 'kas_kecil', 'label': 'Dari kas kecil'}],
+            'akun_kas': [ak(a) for a in kas],
+            'akun_beban': [ak(a) for a in beban],
+            'akun_hutang': [ak(a) for a in hutang],
+            'kas_kecil': [{'id': f.id, 'code': f.code, 'name': f.name}
+                          for f in PettyCashFund.query.filter(PettyCashFund.is_active.is_(True)).all()],
+            'gudang': [{'id': l.id, 'label': f'{z.name} - {l.location_code}'} for l, z in gudang],
+        })
+    return jsonify(hasil)
 
 
 @purchase_voucher_bp.route('/barang', methods=['GET'])
 @jwt_required()
-@require_permission('purchasing.view', 'finance.view')
 def cari_barang():
     """Dropdown barang: produk DAN bahan sekaligus, karena yang dibeli bisa
     keduanya. Tanpa kata kunci pun mengembalikan isi - dropdown kosong membuat
@@ -123,9 +289,12 @@ def cari_barang():
 @purchase_voucher_bp.route('', methods=['GET'])
 @purchase_voucher_bp.route('/', methods=['GET'])
 @jwt_required()
-@require_permission('purchasing.view', 'finance.view')
 def daftar():
+    # Tanpa izin lihat-semua, orang tetap melihat bon yang dia ajukan sendiri -
+    # kalau tidak, dia tidak bisa tahu bonnya sudah diproses atau ditolak.
     q = PurchaseVoucher.query
+    if not _boleh_lihat_semua():
+        q = q.filter(PurchaseVoucher.created_by == get_jwt_identity())
     if request.args.get('status'):
         q = q.filter(PurchaseVoucher.status == request.args['status'])
     dari, sampai = request.args.get('dari'), request.args.get('sampai')
@@ -135,18 +304,28 @@ def daftar():
         q = q.filter(PurchaseVoucher.voucher_date <= sampai)
     baris = q.order_by(PurchaseVoucher.voucher_date.desc(), PurchaseVoucher.id.desc()).limit(500).all()
     return jsonify({'vouchers': [v.to_dict(with_items=False) for v in baris],
+                    'boleh_proses': _boleh_proses(),
                     'total': round(sum(float(v.total_amount or 0) for v in baris
-                                       if v.status != 'cancelled'), 2)})
+                                       if v.status not in ('cancelled', 'ditolak')), 2)})
 
 
 @purchase_voucher_bp.route('/<int:vid>', methods=['GET'])
 @jwt_required()
-@require_permission('purchasing.view', 'finance.view')
 def detail(vid):
     v = db.session.get(PurchaseVoucher, vid)
     if not v:
         raise BonError('Bon tidak ditemukan', 404)
-    return jsonify(v.to_dict())
+    if not _boleh_lihat_semua() and v.created_by != get_jwt_identity():
+        raise BonError('Bon ini bukan milik Anda', 403)
+    d = v.to_dict()
+    d['boleh_proses'] = _boleh_proses()
+    # Usulan akun beban dari keperluan belanjanya, supaya layar Finance sudah
+    # terisi dan tidak perlu menebak-nebak tiap bon.
+    if d['boleh_proses'] and v.status == 'diajukan':
+        usul = _akun_keperluan(v.expense_kind)
+        d['usulan_akun_beban'] = usul
+        d['usulan_cara_bayar'] = UANG_DARI.get(v.settlement_request)
+    return jsonify(d)
 
 
 # ─────────────────────────────────────────────
@@ -172,34 +351,23 @@ def _baca_baris(data):
         nama = (b.get('item_name') or (barang.name if barang else '')).strip()
         if not nama:
             raise BonError(f'Baris {n}: nama barang wajib diisi')
-        qty = _f(b.get('quantity') or 1)
+        # `or 1` akan menelan nol: 0 jadi 1, dan bon tercatat dengan jumlah yang
+        # tidak pernah diisi siapa pun. Hanya yang benar-benar kosong yang
+        # dianggap 1.
+        mentah = b.get('quantity')
+        qty = _f(1 if mentah in (None, '') else mentah)
         if qty <= 0:
             raise BonError(f'Baris {n}: jumlah harus lebih dari 0')
         harga = _f(b.get('unit_price'))
         if harga < 0:
             raise BonError(f'Baris {n}: harga tidak boleh minus')
 
-        lokasi = b.get('location_id') or None
-        if lokasi and not barang:
-            raise BonError(f'Baris {n}: barang ketik bebas tidak bisa masuk stok. '
-                           'Pilih barang dari daftar dulu, atau kosongkan gudangnya.')
-        akun = b.get('account_id') or None
-        if not lokasi and not akun:
-            raise BonError(f'Baris {n}: pilih gudang (kalau masuk stok) atau akun beban '
-                           '(kalau langsung jadi biaya)')
-        if lokasi:
-            from models.warehouse import WarehouseLocation
-            if not db.session.get(WarehouseLocation, int(lokasi)):
-                raise BonError(f'Baris {n}: gudang tidak ditemukan')
-        if akun and not lokasi:
-            _akun(akun, f'Baris {n}: akun beban')
-
+        # Akun beban dan gudang TIDAK diisi di sini - itu keputusan Finance saat
+        # memproses. Yang belanja cuma tahu barang, jumlah, dan harganya.
         keluar.append(PurchaseVoucherItem(
             line_number=n, product_id=pid, material_id=mid, item_name=nama[:255],
             quantity=qty, uom=(b.get('uom') or getattr(barang, 'primary_uom', None)),
             unit_price=harga, total_price=round(qty * harga, 2),
-            location_id=int(lokasi) if lokasi else None,
-            account_id=int(akun) if akun and not lokasi else None,
             notes=(b.get('notes') or '').strip() or None))
     return keluar
 
@@ -210,15 +378,25 @@ def _baca_kepala(data):
     sumber = (data.get('source_type') or 'toko').lower()
     if sumber not in SUMBER:
         raise BonError(f'Sumber pembelian harus salah satu dari: {", ".join(SUMBER)}')
-    cara = (data.get('payment_method') or 'kas_bank').lower()
-    if cara not in CARA_BAYAR:
-        raise BonError(f'Cara bayar harus salah satu dari: {", ".join(CARA_BAYAR)}')
+
+    keperluan = (data.get('expense_kind') or '').lower() or None
+    if keperluan and keperluan not in KEPERLUAN_LABEL:
+        raise BonError(f'Keperluan belanja tidak dikenal: {keperluan}')
+    if not keperluan:
+        raise BonError('Pilih keperluan belanjanya - itu yang menentukan akun biayanya nanti')
+
+    uang = (data.get('settlement_request') or '').lower() or None
+    if uang and uang not in UANG_DARI:
+        raise BonError(f'Pilihan "uangnya dari mana" tidak dikenal: {uang}')
+    if not uang:
+        raise BonError('Isi uangnya dari mana - dibayar sendiri dulu, kas kecil, '
+                       'dibayar perusahaan, atau ditagih pemasok')
 
     supplier = db.session.get(Supplier, int(data['supplier_id'])) if data.get('supplier_id') else None
     if sumber == 'supplier' and not supplier:
         raise BonError('Pilih pemasoknya, atau ganti sumber pembelian ke Toko/Online/Lainnya')
-    if cara == 'hutang_pemasok' and not supplier:
-        raise BonError('Hutang ke pemasok harus menyebut pemasoknya')
+    if uang == 'tagih_pemasok' and not supplier:
+        raise BonError('Kalau nanti ditagih pemasok, pemasoknya harus disebut')
 
     nama_sumber = (data.get('source_name') or (supplier.company_name if supplier else '')).strip()
     if not nama_sumber:
@@ -228,22 +406,19 @@ def _baca_kepala(data):
     if not tanggal:
         raise BonError('Tanggal bon tidak valid')
 
-    from utils.finance_helpers import is_period_locked
-    if is_period_locked(tanggal.date(), transaction_type='journal_entry'):
-        raise BonError(f'Periode {tanggal:%Y-%m} sudah ditutup, bon tidak bisa dicatat di tanggal itu', 409)
-
-    return {'source_type': sumber, 'payment_method': cara, 'supplier': supplier,
+    return {'source_type': sumber, 'supplier': supplier, 'expense_kind': keperluan,
+            'settlement_request': uang,
             'source_name': nama_sumber[:200], 'tanggal': tanggal,
             'reference_number': (data.get('reference_number') or '').strip()[:100] or None,
             'notes': (data.get('notes') or '').strip() or None}
 
 
-def _akun_kredit(v, data):
-    """Akun yang dikredit, menurut cara bayarnya. Mengembalikan (akun, catatan)."""
+def _akun_kredit(v, cara, data):
+    """Akun yang dikredit, menurut cara bayar yang dipilih Finance.
+    Mengembalikan (akun, catatan)."""
     from models.petty_cash import PettyCashFund
     from utils.finance_helpers import resolve_accounts_payable
 
-    cara = v['payment_method']
     if cara == 'kas_bank':
         a = _akun(data.get('bank_account_id'), 'Akun kas/bank')
         if not a.is_cash_bank:
@@ -261,36 +436,49 @@ def _akun_kredit(v, data):
         # Tidak minta ID karyawan: yang menalangi ditulis di keterangan bon.
         # Memaksa pilih dari master karyawan cuma menghambat - yang belanja
         # sering orang yang tidak sedang dibuka datanya.
-        a = _akun(data.get('credit_account_id'), 'Akun hutang ke karyawan')
+        akun_id = data.get('credit_account_id')
+        if not akun_id:
+            from models.finance import GlobalAccountDefault
+            bawaan = GlobalAccountDefault.query.filter_by(transaction_key='hutang_karyawan').first()
+            akun_id = bawaan.account_id if bawaan else None
+            if not akun_id:
+                raise BonError('Akun hutang ke karyawan belum diatur. Pilih akunnya di sini, '
+                               'atau setel kunci "hutang_karyawan" di Pengaturan Akun supaya '
+                               'bon berikutnya terisi sendiri.')
+        a = _akun(akun_id, 'Akun hutang ke karyawan')
         if a.account_type != 'liability':
             raise BonError(f'{a.account_code} {a.account_name} bukan akun hutang')
         return a, {'credit_account_id': a.id}
     # hutang_pemasok
+    if not v.supplier_id:
+        raise BonError('Hutang ke pemasok harus menyebut pemasoknya - bon ini tidak '
+                       'menyebut pemasok, pilih cara bayar lain')
     try:
-        akun_id = resolve_accounts_payable(v['supplier'].id)
+        akun_id = resolve_accounts_payable(v.supplier_id)
     except ValueError:
         # Jangan dilempar sebagai galat 500 - ini pengaturan yang kurang, dan
         # orang yang mengisi bon perlu tahu persis apa yang harus diatur.
-        raise BonError(f'Akun hutang usaha untuk {v["supplier"].company_name} belum diatur. '
+        raise BonError(f'Akun hutang usaha untuk {v.supplier.company_name} belum diatur. '
                        'Atur di data pemasok, atau atur akun hutang usaha bawaan di '
                        'Pengaturan Akun.')
     return _akun(akun_id, 'Akun hutang usaha'), {'credit_account_id': akun_id}
 
 
+# ─────────────────────────────────────────────
+# Langkah 1: yang belanja mengajukan bon (belum menyentuh buku besar)
+# ─────────────────────────────────────────────
 @purchase_voucher_bp.route('', methods=['POST'])
 @purchase_voucher_bp.route('/', methods=['POST'])
 @jwt_required()
-@require_permission('purchasing.create', 'finance.create')
 def buat():
-    from models.approval_workflow import PendingJournalEntry
-    from utils.finance_helpers import post_pending_journal, resolve_account
-    from utils.inventory_helpers import record_inventory_transaction
-
+    """Siapa pun yang punya akun boleh mengajukan bon atas belanjanya sendiri.
+    Tidak ada izin khusus: staff admin yang beli obeng set tidak punya - dan
+    tidak perlu punya - izin pembelian atau keuangan. Bonnya belum menjurnal
+    apa pun, jadi tidak ada yang bisa rusak dari sini."""
     user_id = int(get_jwt_identity())
     data = request.get_json() or {}
     kepala = _baca_kepala(data)
     baris = _baca_baris(data)
-    akun_kredit, tambahan = _akun_kredit(kepala, data)
     total = round(sum(float(b.total_price) for b in baris), 2)
     if total <= 0:
         raise BonError('Nilai bon harus lebih dari 0')
@@ -302,20 +490,87 @@ def buat():
         source_type=kepala['source_type'],
         supplier_id=kepala['supplier'].id if kepala['supplier'] else None,
         source_name=kepala['source_name'],
-        payment_method=kepala['payment_method'],
+        expense_kind=kepala['expense_kind'],
+        settlement_request=kepala['settlement_request'],
         reference_number=kepala['reference_number'],
         notes=kepala['notes'], total_amount=total,
-        status='posted', created_by=user_id, **tambahan)
+        status='diajukan', created_by=user_id)
     v.items = baris
     db.session.add(v)
-    db.session.flush()
+    db.session.commit()
+    _kabari_finance(v)
+    return jsonify(v.to_dict()), 201
 
+
+# ─────────────────────────────────────────────
+# Langkah 2: Finance memproses - akun, gudang, jurnal
+# ─────────────────────────────────────────────
+@purchase_voucher_bp.route('/<int:vid>/proses', methods=['POST'])
+@jwt_required()
+@require_permission('finance.create', 'finance.post')
+def proses(vid):
+    """Jurnal + stok terbentuk di sini, bukan saat bonnya diajukan.
+
+    Finance menentukan tiga hal: akun beban per baris (atau gudang, kalau
+    barangnya terdaftar dan memang masuk stok), cara penyelesaian uangnya, dan
+    - dengan menyetujui - bahwa bonnya sah. Tanggal jurnalnya tanggal bon, bukan
+    tanggal diproses."""
+    from models.approval_workflow import PendingJournalEntry
+    from models.warehouse import WarehouseLocation
+    from utils.finance_helpers import is_period_locked, post_pending_journal, resolve_account
+    from utils.inventory_helpers import record_inventory_transaction
+
+    user_id = int(get_jwt_identity())
+    data = request.get_json() or {}
+    v = db.session.get(PurchaseVoucher, vid)
+    if not v:
+        raise BonError('Bon tidak ditemukan', 404)
+    if v.status != 'diajukan':
+        raise BonError(f'Bon ini berstatus {v.status}, hanya bon yang masih diajukan '
+                       'yang bisa diproses', 409)
+    if is_period_locked(v.voucher_date, transaction_type='journal_entry'):
+        raise BonError(f'Periode {v.voucher_date:%Y-%m} sudah ditutup, bon bertanggal itu '
+                       'tidak bisa dijurnal', 409)
+
+    cara = (data.get('payment_method') or UANG_DARI.get(v.settlement_request) or '').lower()
+    if cara not in CARA_BAYAR:
+        raise BonError(f'Cara bayar harus salah satu dari: {", ".join(CARA_BAYAR)}')
+    akun_kredit, tambahan = _akun_kredit(v, cara, data)
+
+    # Keputusan per baris: {line_number|id: {account_id, location_id}}. Baris
+    # yang tidak disebut memakai akun usulan dari keperluan belanjanya.
+    per_baris = {str(k): val for k, val in (data.get('lines') or {}).items()}
+    usulan = _akun_keperluan(v.expense_kind)
+    for b in v.items:
+        pilih = per_baris.get(str(b.id)) or per_baris.get(str(b.line_number)) or {}
+        lokasi = pilih.get('location_id') or None
+        akun = pilih.get('account_id') or None
+        if lokasi:
+            if not b.bisa_masuk_stok:
+                raise BonError(f'Baris {b.line_number} ({b.item_name}) diketik bebas, '
+                               'barangnya belum terdaftar jadi tidak ada stok yang bisa '
+                               'ditambah. Kosongkan gudangnya, atau daftarkan barangnya dulu.')
+            if not db.session.get(WarehouseLocation, int(lokasi)):
+                raise BonError(f'Baris {b.line_number}: gudang tidak ditemukan')
+            b.location_id, b.account_id = int(lokasi), None
+            continue
+        akun = akun or usulan
+        if not akun:
+            raise BonError(f'Baris {b.line_number} ({b.item_name}) belum ada akun biayanya. '
+                           f'Keperluan "{KEPERLUAN_LABEL.get(v.expense_kind, v.expense_kind)}" '
+                           'belum dipetakan ke akun - pilih akunnya sekali di sini, nanti bon '
+                           'berikutnya terisi sendiri.')
+        _akun(akun, f'Baris {b.line_number}: akun biaya')
+        b.account_id, b.location_id = int(akun), None
+        _ingat_akun_keperluan(v.expense_kind, int(akun))
+
+    total = float(v.total_amount)
     # Sisi debit: barang yang masuk stok -> akun persediaannya (penyelesai yang
-    # SAMA dengan jurnal lain, lihat resolve_account); sisanya -> akun beban
+    # SAMA dengan jurnal lain, lihat resolve_account); sisanya -> akun biaya
     # yang dipilih. Digabung per akun supaya jurnalnya tidak berisi sepuluh
     # baris ke akun yang sama.
     per_akun = {}
-    for b in baris:
+    for b in v.items:
         if b.masuk_stok:
             akun = resolve_account('akun_persediaan_id', product_id=b.product_id,
                                    material_id=b.material_id, category_id=None)
@@ -325,21 +580,22 @@ def buat():
                 to_location_id=b.location_id,
                 reference_type='purchase_voucher', reference_id=v.id, reference_number=v.number,
                 unit_cost=float(b.unit_price), total_cost=float(b.total_price),
-                notes=f'Bon pembelian {v.number} - {kepala["source_name"]}',
+                notes=f'Bon pembelian {v.number} - {v.source_name}',
                 created_by=user_id)
+            _saldo_stok(b, b.location_id, float(b.quantity), user_id)
         else:
             akun = b.account_id
         per_akun[akun] = round(per_akun.get(akun, 0.0) + float(b.total_price), 2)
 
     lines = [{'account_id': a, 'debit': n, 'credit': 0,
-              'description': f'Bon pembelian {v.number} - {kepala["source_name"]}'}
+              'description': f'Bon pembelian {v.number} - {v.source_name}'}
              for a, n in sorted(per_akun.items())]
     lines.append({'account_id': akun_kredit.id, 'debit': 0, 'credit': total,
-                  'description': f'Pembayaran bon {v.number} ({kepala["payment_method"]})'})
+                  'description': f'Penyelesaian bon {v.number} ({cara})'})
 
     pending = PendingJournalEntry(
         workflow_id=None, entry_date=v.voucher_date,
-        description=f'Bon Pembelian Barang {v.number} - {kepala["source_name"]}',
+        description=f'Bon Pembelian Barang {v.number} - {v.source_name}',
         reference=v.number, lines=lines, total_debit=total, total_credit=total,
         created_by=user_id)
     db.session.add(pending)
@@ -348,15 +604,49 @@ def buat():
                                    reference_type='purchase_voucher', reference_id=v.id)
     if entries:
         v.journal_number = entries[0].entry_number.rsplit('-', 1)[0]
+    v.payment_method = cara
+    for k, val in tambahan.items():
+        setattr(v, k, val)
+    v.status, v.posted_by, v.posted_at = 'posted', user_id, datetime.utcnow()
     db.session.commit()
-    return jsonify(v.to_dict()), 201
+    nilai = f'Rp {total:,.0f}'.replace(',', '.')
+    _kabari_pengaju(v, f'Bon {v.number} sudah diproses',
+                    f'{nilai} - dijurnal sebagai {cara.replace("_", " ")}.')
+    return jsonify(v.to_dict())
+
+
+@purchase_voucher_bp.route('/<int:vid>/tolak', methods=['POST'])
+@jwt_required()
+@require_permission('finance.create', 'finance.post')
+def tolak(vid):
+    """Tolak bon yang diajukan. Alasannya wajib - yang mengajukan harus tahu
+    kenapa, kalau tidak dia akan mengajukan bon yang sama lagi."""
+    user_id = int(get_jwt_identity())
+    v = db.session.get(PurchaseVoucher, vid)
+    if not v:
+        raise BonError('Bon tidak ditemukan', 404)
+    if v.status != 'diajukan':
+        raise BonError(f'Bon ini berstatus {v.status}, hanya bon yang masih diajukan '
+                       'yang bisa ditolak', 409)
+    alasan = ((request.get_json(silent=True) or {}).get('reason') or '').strip()
+    if not alasan:
+        raise BonError('Tulis alasan penolakannya')
+    v.status, v.rejected_by, v.rejected_at = 'ditolak', user_id, datetime.utcnow()
+    v.reject_reason = alasan
+    db.session.commit()
+    _kabari_pengaju(v, f'Bon {v.number} ditolak', alasan)
+    return jsonify(v.to_dict())
 
 
 @purchase_voucher_bp.route('/<int:vid>/cancel', methods=['POST'])
 @jwt_required()
-@require_permission('purchasing.create', 'finance.create')
 def batalkan(vid):
-    """Batalkan bon: jurnalnya dibalik dan stok yang masuk dikeluarkan lagi."""
+    """Batalkan bon.
+
+    Bon yang masih diajukan boleh dibatalkan oleh yang mengajukannya sendiri -
+    salah ketik, atau barangnya dikembalikan ke toko; tidak ada jurnal yang
+    perlu dibalik. Bon yang sudah diproses hanya boleh dibatalkan oleh Finance,
+    dan di situ jurnalnya dibalik sekaligus stoknya dikeluarkan lagi."""
     from utils.finance_helpers import is_period_locked, reverse_accounting_entries
     from utils.inventory_helpers import record_inventory_transaction
 
@@ -366,10 +656,23 @@ def batalkan(vid):
         raise BonError('Bon tidak ditemukan', 404)
     if v.status == 'cancelled':
         raise BonError('Bon ini sudah dibatalkan', 409)
-    if is_period_locked(v.voucher_date, transaction_type='journal_entry'):
-        raise BonError(f'Periode {v.voucher_date:%Y-%m} sudah ditutup, jurnalnya tidak bisa dibalik', 409)
+    if v.status == 'ditolak':
+        raise BonError('Bon ini sudah ditolak, tidak perlu dibatalkan lagi', 409)
 
     alasan = ((request.get_json(silent=True) or {}).get('reason') or '').strip()
+
+    if v.status == 'diajukan':
+        if v.created_by != user_id and not _boleh_proses():
+            raise BonError('Bon ini diajukan orang lain', 403)
+        v.status = 'cancelled'
+        v.cancelled_by, v.cancelled_at, v.cancel_reason = user_id, datetime.utcnow(), alasan or None
+        db.session.commit()
+        return jsonify(v.to_dict())
+
+    if not _boleh_proses():
+        raise BonError('Bon yang sudah dijurnal hanya bisa dibatalkan oleh Finance', 403)
+    if is_period_locked(v.voucher_date, transaction_type='journal_entry'):
+        raise BonError(f'Periode {v.voucher_date:%Y-%m} sudah ditutup, jurnalnya tidak bisa dibalik', 409)
     reverse_accounting_entries('purchase_voucher', v.id, v.voucher_date, user_id,
                                description=f'Pembatalan Bon Pembelian {v.number}')
     for b in v.items:
@@ -382,6 +685,7 @@ def batalkan(vid):
                 reference_number=v.number,
                 unit_cost=float(b.unit_price), total_cost=float(b.total_price),
                 notes=f'Pembatalan bon {v.number}', created_by=user_id)
+            _saldo_stok(b, b.location_id, -float(b.quantity), user_id)
     v.status = 'cancelled'
     v.cancelled_by, v.cancelled_at, v.cancel_reason = user_id, datetime.utcnow(), alasan or None
     db.session.commit()
