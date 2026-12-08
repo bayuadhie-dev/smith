@@ -249,6 +249,15 @@ def create_material():
     try:
         data = request.get_json()
         
+        # Kategori boleh kosong kalau namanya sudah menentukan: "Chemical"/
+        # "Parfum" -> BAHAN KIMIA, "Ingredient" -> BAHAN PREMIX (aturan Finance,
+        # 2026-12-08). Yang diketik orang tetap menang.
+        from utils import kategori_dari_nama
+        if not (data.get('category') or '').strip():
+            tebakan = kategori_dari_nama(data.get('name'))
+            if tebakan:
+                data['category'] = tebakan
+
         # Validate required fields
         required_fields = ['code', 'name', 'material_type', 'category', 'primary_uom']
         for field in required_fields:

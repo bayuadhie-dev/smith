@@ -92,6 +92,29 @@ def generate_number(prefix, model=None, field_name='number', style='compact', ta
     return f"{prefix}-{period}-{new_seq:05d}"
 
 
+def kategori_dari_nama(nama, bawaan=None):
+    """Kategori yang seharusnya, dibaca dari nama barangnya.
+
+    Aturan Finance (Giwa, 2026-12-08):
+      - nama diawali "Chemical" atau memuat "Parfum"/"Perfume" -> BAHAN KIMIA
+        (akun perkiraannya TETAP Persediaan Bahan Baku - itu memang maunya,
+        kategori dan akun dua hal berbeda)
+      - nama diawali "Ingredient" -> BAHAN PREMIX
+
+    Dipakai sebagai nilai BAWAAN saja: kalau pengisinya sudah menyebut
+    kategori, yang diketik orang menang. Mengembalikan `bawaan` kalau tidak
+    ada aturan yang cocok.
+    """
+    teks = (nama or '').strip().upper()
+    if not teks:
+        return bawaan
+    if teks.startswith('INGREDIENT'):
+        return 'BAHAN PREMIX'
+    if teks.startswith('CHEMICAL') or 'PARFUM' in teks or 'PERFUME' in teks:
+        return 'BAHAN KIMIA'
+    return bawaan
+
+
 def tanggal_dokumen(nilai):
     """Baca tanggal dokumen dari isian form, untuk dipakai menomori.
 

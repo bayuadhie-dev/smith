@@ -784,34 +784,49 @@ const FinancialReports = () => {
           </select>
           <button 
             onClick={async () => {
-              const reportName = activeReport === 'income' ? 'Income Statement' : 
-                               activeReport === 'balance' ? 'Balance Sheet' : 'Cash Flow Statement'
+              // Judul dan isi berbahasa Indonesia, dan Neraca/Laba-Rugi dicetak
+              // PER AKUN - bukan 9 baris ringkasan berbahasa Inggris. Finance
+              // sampai membuat PDF-nya sendiri karena cetakan ini tidak memuat
+              // kode dan nama akunnya (Giwa, 2026-12-08).
+              const reportName = activeReport === 'income' ? 'Laba Rugi'
+                               : activeReport === 'balance' ? 'Neraca' : 'Arus Kas'
+              const akunRows = (kelompok: string, list?: CoaAccountLine[]) =>
+                (list || []).map((a) => ({ Kelompok: kelompok, Kode: a.code, Akun: a.name, Nilai: a.balance }))
+              const totalRow = (label: string, nilai: number) =>
+                ({ Kelompok: '', Kode: '', Akun: label, Nilai: nilai })
               
               try {
                 let reportData
                 if (activeReport === 'income') {
-                  reportData = incomeStatement ? [
-                    { Item: 'Sales Revenue', Amount: incomeStatement.revenue?.sales_revenue || 0 },
-                    { Item: 'Other Income', Amount: incomeStatement.revenue?.other_income || 0 },
-                    { Item: 'Total Revenue', Amount: incomeStatement.revenue?.total_revenue || 0 },
-                    { Item: 'Direct Materials', Amount: -(incomeStatement.cost_of_sales?.direct_materials || 0) },
-                    { Item: 'Direct Labor', Amount: -(incomeStatement.cost_of_sales?.direct_labor || 0) },
-                    { Item: 'Manufacturing Overhead', Amount: -(incomeStatement.cost_of_sales?.manufacturing_overhead || 0) },
-                    { Item: 'Gross Profit', Amount: incomeStatement.gross_profit || 0 },
-                    { Item: 'Operating Expenses', Amount: -(incomeStatement.operating_expenses?.total_operating_expenses || 0) },
-                    { Item: 'Net Income', Amount: incomeStatement.net_income || 0 }
+                  const i = incomeStatement
+                  reportData = i ? [
+                    ...akunRows('Pendapatan', i.revenue?.accounts),
+                    totalRow('Jumlah Pendapatan', i.revenue?.total_revenue || 0),
+                    ...akunRows('Harga Pokok Penjualan', i.cost_of_sales?.accounts),
+                    totalRow('Jumlah Harga Pokok Penjualan', i.cost_of_sales?.total_cogs || 0),
+                    totalRow('LABA KOTOR', i.gross_profit || 0),
+                    ...akunRows('Beban Penjualan', i.operating_expenses?.selling_accounts),
+                    ...akunRows('Beban Administrasi & Umum', i.operating_expenses?.admin_accounts),
+                    totalRow('Jumlah Beban Usaha', i.operating_expenses?.total_operating_expenses || 0),
+                    totalRow('LABA USAHA', i.operating_income || 0),
+                    ...akunRows('Pendapatan & Beban Lain', i.other_expenses?.accounts),
+                    totalRow('Laba Sebelum Pajak', i.net_income_before_tax || 0),
+                    totalRow('Pajak Penghasilan', i.income_tax || 0),
+                    totalRow('LABA BERSIH', i.net_income || 0),
                   ] : []
                 } else if (activeReport === 'balance') {
-                  reportData = balanceSheet ? [
-                    { Category: 'Current Assets', Item: 'Cash', Amount: balanceSheet.assets?.current_assets?.cash || 0 },
-                    { Category: 'Current Assets', Item: 'Accounts Receivable', Amount: balanceSheet.assets?.current_assets?.accounts_receivable || 0 },
-                    { Category: 'Current Assets', Item: 'Inventory', Amount: balanceSheet.assets?.current_assets?.inventory || 0 },
-                    { Category: 'Fixed Assets', Item: 'Property Plant Equipment', Amount: balanceSheet.assets?.fixed_assets?.property_plant_equipment || 0 },
-                    { Category: 'Current Liabilities', Item: 'Accounts Payable', Amount: balanceSheet.liabilities?.current_liabilities?.accounts_payable || 0 },
-                    { Category: 'Current Liabilities', Item: 'Short Term Debt', Amount: balanceSheet.liabilities?.current_liabilities?.short_term_debt || 0 },
-                    { Category: 'Equity', Item: 'Common Stock', Amount: balanceSheet.equity?.common_stock || 0 },
-                    { Category: 'Equity', Item: 'Retained Earnings', Amount: balanceSheet.equity?.retained_earnings || 0 },
-                    { Category: 'Equity', Item: 'Laba/Rugi Tahun Berjalan', Amount: balanceSheet.equity?.current_year_earnings || 0 }
+                  const b = balanceSheet
+                  const d = b?.account_detail
+                  reportData = b ? [
+                    ...akunRows('ASET', d?.assets),
+                    totalRow('JUMLAH ASET', b.assets?.total_assets || 0),
+                    ...akunRows('LIABILITAS', d?.liabilities),
+                    totalRow('JUMLAH LIABILITAS', b.liabilities?.total_liabilities || 0),
+                    ...akunRows('EKUITAS', d?.equity),
+                    totalRow('Laba/Rugi Tahun Berjalan', b.equity?.current_year_earnings || 0),
+                    totalRow('JUMLAH EKUITAS', b.equity?.total_equity || 0),
+                    totalRow('JUMLAH LIABILITAS & EKUITAS',
+                      (b.liabilities?.total_liabilities || 0) + (b.equity?.total_equity || 0)),
                   ] : []
                 } else {
                   reportData = cashFlow ? [
