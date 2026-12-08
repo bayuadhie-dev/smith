@@ -136,6 +136,11 @@ def format_pr(pr):
         'bisa_diedit': (pr.status in ('draft', 'submitted')
                         and not any((st.status or '') == 'approved' for st in (pr.approval_steps or []))),
         'edit_mengembalikan_ke_draft': pr.status == 'submitted',
+        # Aturan hapus disamakan dengan edit (2026-12-08) - dulu hanya draft,
+        # jadi PR otomatis dari SO buntu: tidak bisa diedit maupun dihapus.
+        'bisa_dihapus': (pr.status in ('draft', 'submitted', 'rejected')
+                         and not pr.converted_to_po_id
+                         and not any((st.status or '') == 'approved' for st in (pr.approval_steps or []))),
     }
 
 
@@ -609,12 +614,39 @@ def delete_pr(pr_id):
         pr = db.session.get(PurchaseRequisition, pr_id)
         if not pr:
             return jsonify({'error': 'Purchase Requisition not found'}), 404
-        if pr.status != 'draft':
-            return jsonify({'error': 'Hanya PR berstatus draft yang bisa dihapus'}), 400
 
+        # Aturan yang sama dengan mengedit (2026-12-08): boleh dihapus selama
+        # belum ada langkah approval yang DISETUJUI. Dulu hanya 'draft', jadi
+        # PR yang dibuat otomatis dari kekurangan bahan SO - lahir langsung
+        # 'submitted' sebelum perbaikan 2026-12-02 - tidak bisa diedit MAUPUN
+        # dihapus; buntu total.
+        if pr.converted_to_po_id:
+            return jsonify({'error': f'PR ini sudah jadi PO, tidak bisa dihapus. '
+                                     f'Batalkan PO-nya dulu.'}), 400
+        if pr.status not in ('draft', 'submitted', 'rejected'):
+            return jsonify({'error': f'PR berstatus "{pr.status}" tidak bisa dihapus. '
+                                     'Hanya draft, yang belum disetujui, atau yang ditolak.'}), 400
+        sudah_disetujui = [x for x in (pr.approval_steps or []) if (x.status or '') == 'approved']
+        if sudah_disetujui:
+            return jsonify({'error': 'PR ini sudah disetujui di level '
+                                     f'{sudah_disetujui[-1].approval_level}, tidak bisa dihapus.'}), 400
+
+        # PR ini namanya tertulis di catatan kekurangan bahan SO-nya. Kalau
+        # dihapus tanpa membereskan itu, SO-nya menunjuk nomor yang sudah
+        # tidak ada.
+        # Cukup tandai nomornya sebagai dihapus. Menyusun ulang kalimatnya
+        # berisiko ikut memotong daftar kekurangan bahannya - dan daftar itu
+        # justru bagian yang masih harus dibaca orang.
+        nomor = pr.pr_number
+        catatan = (pr.sales_order.material_shortage_note or '') if pr.sales_order else ''
+        if nomor in catatan:
+            pr.sales_order.material_shortage_note = catatan.replace(
+                nomor, f'{nomor} (sudah dihapus, belum ada penggantinya)')
+
+        PRApproval.query.filter_by(pr_id=pr.id).delete()
         db.session.delete(pr)
         db.session.commit()
-        return jsonify({'message': 'PR berhasil dihapus'}), 200
+        return jsonify({'message': f'PR {nomor} berhasil dihapus'}), 200
 
     except Exception as e:
         db.session.rollback()

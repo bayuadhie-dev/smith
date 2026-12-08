@@ -802,6 +802,7 @@ function AppChildRoutes() {
                 <Route path="production/rolls" element={<RollList />} />
                 <Route path="finance/bank-transfers" element={<BankTransferList />} />
                 <Route path="finance/bank-transfers/new" element={<BankTransferForm />} />
+                <Route path="finance/bank-transfers/:id/edit" element={<BankTransferForm />} />
                 <Route path="finance/penerimaan-penjualan" element={<PaymentList key="ar" type="receipt" source="invoice" />} />
                 <Route path="finance/pembayaran-pembelian" element={<PaymentList key="ap" type="payment" source="invoice" />} />
                 <Route path="finance/penerimaan/new" element={<PaymentForm key="kas_in" kind="kas_in" />} />

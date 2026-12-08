@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useParams } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import { ArrowsRightLeftIcon } from '@heroicons/react/24/outline'
 import axiosInstance from '../../utils/axiosConfig'
@@ -19,6 +19,12 @@ const money = (n: number, ccy = 'IDR') =>
 
 export default function BankTransferForm() {
   const navigate = useNavigate()
+  // Dipakai dua kali: /new (buat) dan /:id/edit (ubah). Sebelum 2026-12-08
+  // layar ini cuma bisa membuat, jadi salah ketik nominal berarti membatalkan
+  // lalu membuat ulang dengan nomor baru.
+  const { id } = useParams()
+  const ubah = Boolean(id)
+  const [memuat, setMemuat] = useState(Boolean(id))
   const [accounts, setAccounts] = useState<CashAccount[]>([])
   const [expenses, setExpenses] = useState<ExpenseAccount[]>([])
   const [pettyFunds, setPettyFunds] = useState<PettyFund[]>([])
@@ -39,6 +45,36 @@ export default function BankTransferForm() {
     petty_cash_fund_id: '' as string,
   })
   const set = (k: keyof typeof f, v: any) => setF((p) => ({ ...p, [k]: v }))
+
+  useEffect(() => {
+    if (!id) return
+    axiosInstance.get(`/api/finance/bank-transfers/${id}`)
+      .then((r) => {
+        const t = r.data
+        if (t.status === 'cancelled') {
+          toast.error('Transfer ini sudah dibatalkan, tidak bisa diubah')
+          navigate('/app/finance/bank-transfers')
+          return
+        }
+        setF((p) => ({
+          ...p,
+          transfer_date: String(t.transfer_date || '').slice(0, 10) || p.transfer_date,
+          from_account_id: t.from_account?.id ?? null,
+          to_account_id: t.to_account?.id ?? null,
+          amount: String(t.amount ?? ''),
+          amount_received: t.amount_received != null ? String(t.amount_received) : '',
+          exchange_rate: t.exchange_rate != null ? String(t.exchange_rate) : '',
+          exchange_rate_to: t.exchange_rate_to != null ? String(t.exchange_rate_to) : '',
+          fee_amount: t.fee_amount ? String(t.fee_amount) : '',
+          fee_account_id: t.fee_account?.id ?? null,
+          fee_charged_to: (t.fee_charged_to || 'from') as 'from' | 'to',
+          reference_number: t.reference_number || '',
+          notes: t.notes || '',
+        }))
+      })
+      .catch(() => toast.error('Gagal memuat transfer yang akan diubah'))
+      .finally(() => setMemuat(false))
+  }, [id, navigate])
 
   useEffect(() => {
     axiosInstance.get('/api/finance/bank-transfers/accounts')
@@ -75,7 +111,22 @@ export default function BankTransferForm() {
     if (fee > 0 && !f.fee_account_id) { toast.error('Pilih akun beban untuk biaya transfer'); return }
     setSaving(true)
     try {
-      const res = await axiosInstance.post('/api/finance/bank-transfers', {
+      const kirim = ubah
+        ? axiosInstance.put(`/api/finance/bank-transfers/${id}`, {
+          transfer_date: f.transfer_date,
+          from_account_id: Number(f.from_account_id),
+          to_account_id: Number(f.to_account_id),
+          amount,
+          amount_received: bedaMataUang ? diterima : undefined,
+          exchange_rate: f.exchange_rate ? Number(f.exchange_rate) : undefined,
+          exchange_rate_to: f.exchange_rate_to ? Number(f.exchange_rate_to) : undefined,
+          fee_amount: fee || undefined,
+          fee_account_id: fee > 0 ? Number(f.fee_account_id) : undefined,
+          fee_charged_to: f.fee_charged_to,
+          reference_number: f.reference_number || undefined,
+          notes: f.notes || undefined,
+        })
+        : axiosInstance.post('/api/finance/bank-transfers', {
         transfer_date: f.transfer_date,
         from_account_id: Number(f.from_account_id),
         to_account_id: Number(f.to_account_id),
@@ -90,7 +141,10 @@ export default function BankTransferForm() {
         notes: f.notes || undefined,
         petty_cash_fund_id: f.petty_cash_fund_id ? Number(f.petty_cash_fund_id) : undefined,
       })
-      toast.success(`Transfer ${res.data?.number} tersimpan, jurnalnya terbentuk otomatis`)
+      const res = await kirim
+      toast.success(ubah
+        ? `Transfer ${res.data?.number} diubah, jurnal lamanya dibalik dan jurnal barunya terbentuk`
+        : `Transfer ${res.data?.number} tersimpan, jurnalnya terbentuk otomatis`)
       navigate('/app/finance/bank-transfers')
     } catch (err: any) {
       toast.error(err.response?.data?.error || 'Gagal menyimpan transfer')

@@ -212,14 +212,9 @@ def _post_journal(t, lines, user_id):
     return entries
 
 
-@bank_transfer_bp.route('', methods=['POST'])
-@bank_transfer_bp.route('/', methods=['POST'])
-@jwt_required()
-@require_permission('finance.create')
-def create_transfer():
-    user_id = int(get_jwt_identity())
-    data = request.get_json() or {}
-
+def _baca_isian(data):
+    """Baca + periksa isian transfer. Dipakai saat membuat DAN mengubah,
+    supaya aturannya tidak pernah berbeda antara dua pintu itu."""
     from_acc = _cash_account(data.get('from_account_id'), 'Akun asal')
     to_acc = _cash_account(data.get('to_account_id'), 'Akun tujuan')
     if from_acc.id == to_acc.id:
@@ -265,20 +260,48 @@ def create_transfer():
         if fund.cash_account_id != to_acc.id:
             raise TransferError(f'Akun tujuan harus akun kas {fund.name} supaya saldonya ikut bertambah')
 
-    t = BankTransfer(
-        number=generate_number_v2('bank_transfer', 'TRF', BankTransfer, 'number'),
-        transfer_date=transfer_date,
-        from_account_id=from_acc.id, to_account_id=to_acc.id,
-        amount=Decimal(str(amount)),
-        amount_received=Decimal(str(amount_received)) if amount_received else None,
-        fee_amount=Decimal(str(fee)), fee_account_id=fee_acc.id if fee_acc else None,
-        fee_charged_to=charged_to,
-        exchange_rate=Decimal(str(_rate(data.get('exchange_rate'), from_acc, 'akun asal'))),
-        exchange_rate_to=Decimal(str(_rate(data.get('exchange_rate_to'), to_acc, 'akun tujuan'))),
-        reference_number=(data.get('reference_number') or '').strip()[:100] or None,
-        notes=(data.get('notes') or '').strip() or None,
+    return {
+        'from_acc': from_acc, 'to_acc': to_acc, 'fee_acc': fee_acc, 'fund': fund,
+        'transfer_date': transfer_date, 'amount': amount, 'amount_received': amount_received,
+        'fee': fee, 'charged_to': charged_to,
+        'exchange_rate': _rate(data.get('exchange_rate'), from_acc, 'akun asal'),
+        'exchange_rate_to': _rate(data.get('exchange_rate_to'), to_acc, 'akun tujuan'),
+        'reference_number': (data.get('reference_number') or '').strip()[:100] or None,
+        'notes': (data.get('notes') or '').strip() or None,
+    }
+
+
+def _terapkan(t, v):
+    t.transfer_date = v['transfer_date']
+    t.from_account_id = v['from_acc'].id
+    t.to_account_id = v['to_acc'].id
+    t.amount = Decimal(str(v['amount']))
+    t.amount_received = Decimal(str(v['amount_received'])) if v['amount_received'] else None
+    t.fee_amount = Decimal(str(v['fee']))
+    t.fee_account_id = v['fee_acc'].id if v['fee_acc'] else None
+    t.fee_charged_to = v['charged_to']
+    t.exchange_rate = Decimal(str(v['exchange_rate']))
+    t.exchange_rate_to = Decimal(str(v['exchange_rate_to']))
+    t.reference_number = v['reference_number']
+    t.notes = v['notes']
+    return t
+
+
+@bank_transfer_bp.route('', methods=['POST'])
+@bank_transfer_bp.route('/', methods=['POST'])
+@jwt_required()
+@require_permission('finance.create')
+def create_transfer():
+    user_id = int(get_jwt_identity())
+    v = _baca_isian(request.get_json() or {})
+    from_acc, to_acc, fee_acc, fund = v['from_acc'], v['to_acc'], v['fee_acc'], v['fund']
+    amount = v['amount']
+
+    t = _terapkan(BankTransfer(
+        number=generate_number_v2('bank_transfer', 'TRF', BankTransfer, 'number',
+                                  tanggal=v['transfer_date']),
         created_by=user_id,
-    )
+    ), v)
     if fund:
         # Transfer ini sekaligus menutup pengajuan pengisian kembali yang terbuka,
         # jadi HR tidak perlu menandai "dana diterima" secara manual lagi.
@@ -300,6 +323,49 @@ def create_transfer():
     _post_journal(t, _build_lines(t, from_acc, to_acc, fee_acc), user_id)
     db.session.commit()
     return jsonify(t.to_dict()), 201
+
+
+@bank_transfer_bp.route('/<int:tid>', methods=['PUT'])
+@jwt_required()
+@require_permission('finance.create')
+def update_transfer(tid):
+    """Ubah transfer kas/bank yang sudah tercatat.
+
+    Transfer ini SUDAH dijurnal, jadi mengubahnya berarti membalik jurnal lama
+    lalu memposting yang baru - bukan menambal angkanya diam-diam. Nomornya
+    tetap. Sebelum ini layar Transfer Kas/Bank cuma punya buat, lihat, dan
+    batal: salah ketik nominal berarti batal lalu buat ulang dengan nomor baru
+    (Finance, 2026-12-08).
+    """
+    from utils.finance_helpers import is_period_locked, reverse_accounting_entries
+
+    user_id = int(get_jwt_identity())
+    t = db.session.get(BankTransfer, tid)
+    if not t:
+        raise TransferError('Transfer tidak ditemukan', 404)
+    if t.status == 'cancelled':
+        raise TransferError('Transfer ini sudah dibatalkan, tidak bisa diubah lagi', 409)
+    if t.petty_cash_replenishment_id:
+        raise TransferError('Transfer ini menutup pengajuan pengisian kas kecil. '
+                            'Batalkan dulu transfernya kalau memang salah.', 409)
+
+    # Dua periode diperiksa: yang lama (jurnalnya dibalik di situ) dan yang
+    # baru. Salah satunya tertutup = jangan diubah.
+    if is_period_locked(t.transfer_date, transaction_type='journal_entry'):
+        raise TransferError(f'Periode {t.transfer_date:%Y-%m} sudah ditutup, jurnal lamanya '
+                            'tidak bisa dibalik', 409)
+
+    v = _baca_isian(request.get_json() or {})
+    if v['fund'] and v['fund'].id != t.petty_cash_fund_id:
+        raise TransferError('Kas kecil tidak bisa diubah lewat ubah transfer', 409)
+
+    reverse_accounting_entries('bank_transfer', t.id, t.transfer_date, user_id,
+                               description=f'Koreksi Transfer Kas/Bank {t.number}')
+    _terapkan(t, v)
+    db.session.flush()
+    _post_journal(t, _build_lines(t, v['from_acc'], v['to_acc'], v['fee_acc']), user_id)
+    db.session.commit()
+    return jsonify(t.to_dict())
 
 
 @bank_transfer_bp.route('/<int:tid>/cancel', methods=['POST'])

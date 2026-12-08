@@ -6,6 +6,7 @@ import { Link, useParams, useNavigate } from 'react-router-dom';
 import { useAppSelector } from '../../hooks/redux';
 import axiosInstance from '../../utils/axiosConfig';
 import AccessibleModal from '../../components/ui/AccessibleModal';
+import { confirmDialog } from '../../components/ui/ConfirmDialog';
 import { toast } from 'react-hot-toast';
 import {
   ArrowLeftIcon, PencilSquareIcon, ArrowPathIcon, CubeIcon,
@@ -64,6 +65,25 @@ export default function PRDetail() {
       await fetchPr();
     } catch (err: any) {
       toast.error(err?.response?.data?.error || 'Gagal mengajukan PR');
+    } finally { setSubmitting(false); }
+  };
+
+  // Tombol Hapus sebelumnya TIDAK ADA sama sekali di layar PR - PR otomatis
+  // dari kekurangan bahan SO jadi buntu: tidak bisa diedit (sudah dibetulkan
+  // 2026-12-02) dan tidak bisa dibuang (2026-12-08).
+  const hapusPr = async () => {
+    const ya = await confirmDialog(
+      `Hapus ${pr.pr_number}? Permintaan pembelian ini dan isinya akan hilang permanen.`,
+      { confirmText: 'Hapus', danger: true },
+    );
+    if (!ya) return;
+    setSubmitting(true);
+    try {
+      const r = await axiosInstance.delete(`/api/purchasing/purchase-requisitions/${id}`);
+      toast.success(r.data?.message || 'PR dihapus');
+      navigate('/app/purchasing/requisitions');
+    } catch (err: any) {
+      toast.error(err?.response?.data?.error || 'Gagal menghapus PR');
     } finally { setSubmitting(false); }
   };
 
@@ -149,6 +169,16 @@ export default function PRDetail() {
             dibetulkan sama sekali (2026-12-02). Sekarang backend mengizinkan
             selama belum ada approval yang disetujui, dan mengembalikannya ke
             draft begitu diedit - jadi tombolnya ikut aturan itu. */}
+        {pr.bisa_dihapus && (
+          <button
+            type="button"
+            onClick={hapusPr}
+            disabled={submitting}
+            className="flex items-center gap-2 px-4 py-2 border border-red-300 text-red-700 rounded-lg hover:bg-red-50 text-sm font-medium disabled:opacity-50 dark:border-red-800 dark:text-red-300 dark:hover:bg-red-900/20"
+          >
+            Hapus
+          </button>
+        )}
         {pr.bisa_diedit && (
           <Link
             to={`/app/purchasing/requisitions/${id}/edit`}

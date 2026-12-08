@@ -149,6 +149,12 @@ export default function BankTransferList() {
                           {open === r.id ? 'Tutup jurnal' : 'Lihat jurnal'}
                         </button>
                         {r.status !== 'cancelled' && (
+                          <Link to={`/app/finance/bank-transfers/${r.id}/edit`}
+                                className="text-xs font-medium text-primary-700 hover:underline dark:text-primary-300">
+                            Ubah
+                          </Link>
+                        )}
+                        {r.status !== 'cancelled' && (
                           <button type="button" onClick={() => batalkan(r)} className="text-xs font-medium text-red-600 hover:underline dark:text-red-400">
                             Batalkan
                           </button>
