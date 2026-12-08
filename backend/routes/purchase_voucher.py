@@ -108,10 +108,10 @@ def cari_barang():
         qq = model.query.filter(model.is_active.is_(True))
         if q:
             qq = qq.filter(db.or_(model.code.ilike(f'%{q}%'), model.name.ilike(f'%{q}%')))
-        # Tanpa kata kunci pun daftarnya panjang: dropdown-nya menyaring di
-        # sisi layar, jadi isi yang cukup banyak membuatnya bisa dipakai tanpa
-        # mengetik dulu.
-        for it in qq.order_by(model.name).limit(50 if q else 300).all():
+        # Tanpa batas: dropdown-nya menyaring di sisi layar, jadi barang yang
+        # tidak ikut terkirim tidak akan pernah bisa dipilih sama sekali. Ini
+        # masterdata (ratusan baris, bukan transaksi), jadi kirim semuanya.
+        for it in qq.order_by(model.name).all():
             hasil.append({'kind': jenis, 'id': it.id, 'code': it.code, 'name': it.name,
                           'uom': it.primary_uom})
     return jsonify({'barang': hasil})
