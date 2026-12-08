@@ -29,6 +29,13 @@ SUMBER = ('supplier', 'online', 'toko', 'lainnya')
 CARA_BAYAR = ('kas_bank', 'talangan_karyawan', 'hutang_pemasok', 'kas_kecil')
 STATUS = ('diajukan', 'posted', 'ditolak', 'cancelled')
 
+# Bukti yang wajib ada sebelum Finance boleh menjurnalkan bon:
+#   - beli online           -> tautan lapaknya (pesanan/produk)
+#   - beli di toko/pasar    -> foto nota toko
+#   - dibayar sendiri dulu  -> invoice/nota, PDF atau tangkapan layar
+# Dua-duanya bisa berlaku sekaligus (belanja online yang ditalangi sendiri
+# butuh tautan DAN bukti bayarnya), dan itu memang maksudnya.
+
 # Jawaban "uangnya dari mana" dalam bahasa orang yang belanja, bukan bahasa
 # akuntansi. Finance yang menerjemahkannya jadi cara bayar + akun saat
 # memproses; nilai di sini cuma usulan.
@@ -106,6 +113,26 @@ class PurchaseVoucher(db.Model):
     creator = db.relationship('User', foreign_keys=[created_by])
     items = db.relationship('PurchaseVoucherItem', back_populates='voucher',
                             cascade='all, delete-orphan', order_by='PurchaseVoucherItem.line_number')
+    attachments = db.relationship('PurchaseVoucherAttachment', back_populates='voucher',
+                                  cascade='all, delete-orphan',
+                                  order_by='PurchaseVoucherAttachment.id')
+
+    @property
+    def bukti_kurang(self):
+        """Bukti apa yang masih kurang sebelum bon ini boleh dijurnalkan.
+        Daftar kosong berarti lengkap."""
+        ada_berkas = any(a.kind == 'file' for a in self.attachments)
+        ada_tautan = any(a.kind == 'link' for a in self.attachments)
+        kurang = []
+        if self.source_type == 'online' and not ada_tautan:
+            kurang.append('tautan lapak/pesanan online')
+        if self.settlement_request == 'bayar_sendiri' and not ada_berkas:
+            kurang.append('invoice atau nota yang dibayar sendiri (PDF atau tangkapan layar)')
+        elif self.source_type in ('toko', 'lainnya') and not ada_berkas:
+            kurang.append('foto nota toko')
+        elif self.source_type == 'supplier' and not ada_berkas:
+            kurang.append('nota atau invoice pemasok')
+        return kurang
 
     def to_dict(self, with_items=True):
         d = {
@@ -136,8 +163,10 @@ class PurchaseVoucher(db.Model):
             'created_at': self.created_at.isoformat() if self.created_at else None,
             'cancel_reason': self.cancel_reason,
         }
+        d['bukti_kurang'] = self.bukti_kurang
         if with_items:
             d['items'] = [i.to_dict() for i in self.items]
+            d['attachments'] = [a.to_dict() for a in self.attachments]
             d['jumlah_baris_stok'] = sum(1 for i in self.items if i.masuk_stok)
         return d
 
@@ -205,3 +234,46 @@ class PurchaseVoucherItem(db.Model):
             'bisa_masuk_stok': self.bisa_masuk_stok,
             'notes': self.notes,
         }
+
+
+class PurchaseVoucherAttachment(db.Model):
+    """Bukti bahwa belanjanya benar-benar terjadi.
+
+    Dua bentuk dalam satu tabel: berkas (foto nota, PDF invoice, tangkapan
+    layar pesanan) dan tautan (halaman pesanan di lapak online). Satu bon boleh
+    punya beberapa - nota tiga lembar, atau tautan plus bukti transfer.
+
+    Diminta 2026-12-08: "intinya harus ada bukti kalo beneran beli".
+    """
+    __tablename__ = 'purchase_voucher_attachments'
+
+    id = db.Column(db.Integer, primary_key=True)
+    voucher_id = db.Column(db.Integer, db.ForeignKey('purchase_vouchers.id', ondelete='CASCADE'),
+                           nullable=False, index=True)
+    kind = db.Column(db.String(10), nullable=False)        # 'file' | 'link'
+
+    file_path = db.Column(db.String(500), nullable=True)   # hanya untuk 'file'
+    file_name = db.Column(db.String(255), nullable=True)
+    file_type = db.Column(db.String(100), nullable=True)
+    file_size = db.Column(db.Integer, nullable=True)
+    url = db.Column(db.Text, nullable=True)                # hanya untuk 'link'
+
+    notes = db.Column(db.String(255), nullable=True)
+    uploaded_by = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+    voucher = db.relationship('PurchaseVoucher', back_populates='attachments')
+    uploader = db.relationship('User')
+
+    def to_dict(self):
+        return {
+            'id': self.id, 'kind': self.kind,
+            'file_name': self.file_name, 'file_type': self.file_type,
+            'file_size': self.file_size, 'url': self.url,
+            'notes': self.notes,
+            'uploaded_by_name': getattr(self.uploader, 'full_name', None) if self.uploader else None,
+            'created_at': self.created_at.isoformat() if self.created_at else None,
+        }
+
+    def __repr__(self):
+        return f'<PurchaseVoucherAttachment {self.kind} bon={self.voucher_id}>'

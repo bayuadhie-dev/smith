@@ -25,6 +25,7 @@ interface BonRow {
   reference_number: string | null
   notes: string | null
   total_amount: number
+  bukti_kurang: string[]
   status: string
   journal_number: string | null
   created_by_name: string | null
@@ -85,6 +86,7 @@ export default function PurchaseVoucherList() {
   const [fund, setFund] = useState('')
   const [akunHutang, setAkunHutang] = useState('')
   const [alasanTolak, setAlasanTolak] = useState('')
+  const [tautanBaru, setTautanBaru] = useState('')
   const [perBaris, setPerBaris] = useState<Record<number, { account_id?: string; location_id?: string }>>({})
 
   const load = useCallback(() => {
@@ -111,7 +113,7 @@ export default function PurchaseVoucherList() {
     if (open === id) { setOpen(null); return }
     setOpen(id)
     setPerBaris({})
-    setAkunKas(''); setFund(''); setAkunHutang(''); setAlasanTolak('')
+    setAkunKas(''); setFund(''); setAkunHutang(''); setAlasanTolak(''); setTautanBaru('')
     try {
       const r = await axiosInstance.get(`/api/purchase-vouchers/${id}`)
       setDetail((p) => ({ ...p, [id]: r.data }))
@@ -130,6 +132,69 @@ export default function PurchaseVoucherList() {
   const setBaris = (id: number, patch: { account_id?: string; location_id?: string }) =>
     setPerBaris((p) => ({ ...p, [id]: { ...p[id], ...patch } }))
 
+  const muatRincian = async (id: number) => {
+    const r = await axiosInstance.get(`/api/purchase-vouchers/${id}`)
+    setDetail((p) => ({ ...p, [id]: r.data }))
+    setRows((p) => p.map((x) => (x.id === id ? { ...x, bukti_kurang: r.data.bukti_kurang } : x)))
+  }
+
+  const unggahBukti = async (row: BonRow, file: File) => {
+    const fd = new FormData()
+    fd.append('file', file)
+    try {
+      await axiosInstance.post(`/api/purchase-vouchers/${row.id}/bukti`, fd,
+        { headers: { 'Content-Type': 'multipart/form-data' } })
+      await muatRincian(row.id)
+      toast.success('Bukti ditambahkan')
+    } catch (err: any) {
+      toast.error(err.response?.data?.error || 'Gagal mengunggah bukti')
+    }
+  }
+
+  const tambahTautan = async (row: BonRow) => {
+    if (!tautanBaru.trim()) return
+    try {
+      await axiosInstance.post(`/api/purchase-vouchers/${row.id}/bukti`, { url: tautanBaru.trim() })
+      setTautanBaru('')
+      await muatRincian(row.id)
+      toast.success('Tautan ditambahkan')
+    } catch (err: any) {
+      toast.error(err.response?.data?.error || 'Gagal menambah tautan')
+    }
+  }
+
+  /** Buka berkas bukti. Tidak bisa pakai <a href> biasa: endpoint-nya butuh
+   *  header Authorization, jadi berkasnya diambil sebagai blob dulu. */
+  const bukaBukti = async (row: BonRow, a: any) => {
+    try {
+      const res = await axiosInstance.get(`/api/purchase-vouchers/${row.id}/bukti/${a.id}`,
+        { responseType: 'blob' })
+      const url = window.URL.createObjectURL(new Blob([res.data], { type: a.file_type || undefined }))
+      const w = window.open(url, '_blank')
+      if (!w) {
+        // Pop-up diblokir - turunkan jadi unduhan supaya buktinya tetap terbuka.
+        const link = document.createElement('a')
+        link.href = url
+        link.setAttribute('download', a.file_name || 'bukti')
+        document.body.appendChild(link)
+        link.click()
+        link.remove()
+      }
+      setTimeout(() => window.URL.revokeObjectURL(url), 60000)
+    } catch {
+      toast.error('Gagal membuka berkas buktinya')
+    }
+  }
+
+  const hapusBukti = async (row: BonRow, aid: number) => {
+    try {
+      await axiosInstance.delete(`/api/purchase-vouchers/${row.id}/bukti/${aid}`)
+      await muatRincian(row.id)
+    } catch (err: any) {
+      toast.error(err.response?.data?.error || 'Gagal menghapus bukti')
+    }
+  }
+
   const proses = async (row: BonRow) => {
     const d = detail[row.id]
     if (!d) return
@@ -142,7 +207,7 @@ export default function PurchaseVoucherList() {
     }
     setKerja(true)
     try {
-      await axiosInstance.post(`/api/purchase-vouchers/${row.id}/proses`, {
+      const res = await axiosInstance.post(`/api/purchase-vouchers/${row.id}/proses`, {
         payment_method: cara,
         bank_account_id: akunKas ? Number(akunKas) : undefined,
         petty_cash_fund_id: fund ? Number(fund) : undefined,
@@ -150,6 +215,9 @@ export default function PurchaseVoucherList() {
         lines,
       })
       toast.success(`Bon ${row.number} diproses, jurnalnya terbentuk`)
+      // Bon yang ditalangi karyawan menitipkan penggantiannya ke alur
+      // Reimbursement - kabarnya penting, jadi ditampilkan terpisah dan lama.
+      if (res.data?.catatan_reimburse) toast(res.data.catatan_reimburse, { duration: 9000 })
       setDetail((p) => { const q = { ...p }; delete q[row.id]; return q })
       setOpen(null)
       load()
@@ -262,6 +330,9 @@ export default function PurchaseVoucherList() {
                         <span className={`rounded-full px-2 py-0.5 text-xs ${STATUS[r.status]?.kelas || ''}`}>
                           {STATUS[r.status]?.label || r.status}
                         </span>
+                        {r.status === 'diajukan' && (r.bukti_kurang || []).length > 0 && (
+                          <div className="mt-1 text-[10px] text-red-600 dark:text-red-400">bukti belum lengkap</div>
+                        )}
                       </td>
                       <td className="px-3 py-2">
                         <div className="flex flex-wrap justify-end gap-2">
@@ -351,6 +422,63 @@ export default function PurchaseVoucherList() {
                             </table>
                           </div>
 
+                          {d && (
+                            <div className="mt-3 rounded-lg border border-gray-200 bg-white p-3 dark:border-gray-700 dark:bg-gray-800">
+                              <div className="mb-2 flex flex-wrap items-center gap-2 text-xs font-medium text-gray-900 dark:text-white">
+                                Bukti belanja
+                                {(r.bukti_kurang || []).length > 0 && (
+                                  <span className="rounded-full bg-red-50 px-2 py-0.5 text-[10px] font-normal text-red-700 dark:bg-red-900/30 dark:text-red-300">
+                                    kurang: {(r.bukti_kurang || []).join('; ')}
+                                  </span>
+                                )}
+                              </div>
+                              {(d.attachments || []).length === 0 && (
+                                <p className="text-xs text-gray-500 dark:text-gray-400">Belum ada bukti dilampirkan.</p>
+                              )}
+                              <ul className="space-y-1">
+                                {(d.attachments || []).map((a: any) => (
+                                  <li key={a.id} className="flex flex-wrap items-center gap-2 text-xs">
+                                    {a.kind === 'link' ? (
+                                      <a href={a.url} target="_blank" rel="noreferrer"
+                                         className="text-primary-700 underline dark:text-primary-300">
+                                        {a.url}
+                                      </a>
+                                    ) : (
+                                      <button type="button" onClick={() => bukaBukti(r, a)}
+                                              className="text-primary-700 underline dark:text-primary-300">
+                                        {a.file_name} {a.file_size ? `· ${(a.file_size / 1024).toFixed(0)} KB` : ''}
+                                      </button>
+                                    )}
+                                    <span className="text-gray-400">{a.uploaded_by_name || ''}</span>
+                                    {r.status === 'diajukan' && (
+                                      <button type="button" onClick={() => hapusBukti(r, a.id)}
+                                              className="text-gray-400 hover:text-red-600">hapus</button>
+                                    )}
+                                  </li>
+                                ))}
+                              </ul>
+                              {r.status === 'diajukan' && (
+                                <div className="mt-2 grid gap-2 md:grid-cols-2">
+                                  <input type="file" accept="image/*,.pdf" className="input-field py-1 text-xs"
+                                         onChange={(e) => {
+                                           const file = e.target.files?.[0]
+                                           if (file) unggahBukti(r, file)
+                                           e.target.value = ''
+                                         }} />
+                                  <div className="flex gap-2">
+                                    <input className="input-field py-1 text-xs" value={tautanBaru}
+                                           placeholder="https:// tautan pesanan"
+                                           onChange={(e) => setTautanBaru(e.target.value)} />
+                                    <button type="button" className="btn-secondary py-1 text-xs"
+                                            disabled={!tautanBaru.trim()} onClick={() => tambahTautan(r)}>
+                                      Tambah
+                                    </button>
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          )}
+
                           {bolehProses && r.status === 'diajukan' && d && opsi && (
                             <div className="mt-3 rounded-lg border border-gray-200 bg-white p-3 dark:border-gray-700 dark:bg-gray-800">
                               <div className="mb-2 text-xs font-medium text-gray-900 dark:text-white">
@@ -358,6 +486,12 @@ export default function PurchaseVoucherList() {
                                 <span className="ml-2 font-normal text-gray-500 dark:text-gray-400">
                                   pengaju menjawab: {UANG_DARI[r.settlement_request || ''] || '-'}
                                 </span>
+                                {r.settlement_request === 'bayar_sendiri' && (
+                                  <div className="mt-1 font-normal text-amber-700 dark:text-amber-300">
+                                    Uangnya sudah keluar dari kantong {r.created_by_name || 'pengaju'}.
+                                    Setelah dijurnalkan, penggantiannya ikut alur Reimbursement.
+                                  </div>
+                                )}
                               </div>
                               <div className="grid gap-3 md:grid-cols-3">
                                 <label className="text-xs">
@@ -419,7 +553,11 @@ export default function PurchaseVoucherList() {
                                     Tolak bon
                                   </button>
                                   <button type="button" className="btn-primary py-1.5 text-xs disabled:opacity-50"
-                                          disabled={kerja} onClick={() => proses(r)}>
+                                          disabled={kerja || (r.bukti_kurang || []).length > 0}
+                                          title={(r.bukti_kurang || []).length > 0
+                                            ? `Bukti belum lengkap: ${(r.bukti_kurang || []).join('; ')}`
+                                            : undefined}
+                                          onClick={() => proses(r)}>
                                     {kerja ? 'Memproses…' : `Jurnalkan ${money(r.total_amount)}`}
                                   </button>
                                 </div>

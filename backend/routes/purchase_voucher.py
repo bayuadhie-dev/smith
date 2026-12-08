@@ -19,18 +19,26 @@ nama yang belum terdaftar tidak punya stok untuk ditambah.
 
 Diminta 2026-12-08.
 """
+import os
 from datetime import datetime
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, current_app, jsonify, request, send_from_directory
+from werkzeug.utils import secure_filename
 from flask_jwt_extended import get_jwt_identity, jwt_required
 
 from models import db
 from models.purchase_voucher import (CARA_BAYAR, KEPERLUAN, KEPERLUAN_LABEL, SUMBER, UANG_DARI,
-                                    PurchaseVoucher, PurchaseVoucherItem)
+                                    PurchaseVoucher, PurchaseVoucherAttachment,
+                                    PurchaseVoucherItem)
 from utils import generate_number_v2, tanggal_dokumen
 from utils.auth_decorators import require_permission
 
 purchase_voucher_bp = Blueprint('purchase_voucher', __name__)
+
+# Bukti belanja: gambar atau PDF. Batasnya sama dengan unggahan nota di modul
+# Pengeluaran supaya orang tidak menemui aturan yang beda-beda per layar.
+EKSTENSI_BUKTI = {'png', 'jpg', 'jpeg', 'gif', 'webp', 'heic', 'pdf'}
+UKURAN_BUKTI_MAKS = 5 * 1024 * 1024
 
 
 class BonError(Exception):
@@ -132,6 +140,53 @@ def _kabari_pengaju(v, judul, pesan):
                           reference_type='purchase_voucher', reference_id=v.id)
     except Exception as e:                                  # noqa: BLE001
         print(f'[BonPembelian] gagal mengabari pengaju {v.number}: {e}')
+
+
+def _jadikan_klaim_reimburse(v, akun_beban_id, user_id):
+    """Sambungkan bon yang ditalangi karyawan ke alur Reimbursement yang sudah ada.
+
+    Penggantian uang karyawan sudah punya jalurnya sendiri di sistem ini:
+    Biaya (Expense) yang disetujui dikumpulkan jadi satu batch Reimbursement,
+    lalu dibayar - dan pembayarannya mendebit `hutang_karyawan`, akun yang sama
+    yang dikredit bon ini. Jadi bon tidak membuat jalur kedua: dia menitipkan
+    klaimnya ke jalur itu sebagai Biaya yang SUDAH disetujui.
+
+    Jurnalnya tidak diulang di sini - bon sudah menjurnalnya (Dr biaya/persediaan,
+    Cr hutang karyawan), persis apa yang biasa dilakukan persetujuan Biaya. Yang
+    tersisa cuma pelunasannya.
+
+    Mengembalikan (expense, pesan). `expense` None kalau tidak bisa dibuat -
+    dan `pesan` menjelaskan kenapa, supaya Finance tahu harus apa.
+    """
+    from models.expense import Expense
+    from models.hr import Employee
+
+    emp = Employee.query.filter_by(user_id=v.created_by).first()
+    if not emp:
+        nama = getattr(v.creator, 'full_name', None) or getattr(v.creator, 'username', 'pengaju')
+        return None, (f'Bon tercatat sebagai hutang ke karyawan, tapi penggantiannya belum bisa '
+                      f'lewat Reimbursement: akun {nama} belum ditautkan ke data karyawan. '
+                      f'Tautkan dulu di Data Karyawan, atau lunasi lewat pembayaran biasa '
+                      f'ke akun hutang karyawan.')
+    e = Expense(
+        employee_id=emp.id, employee_name=emp.full_name,
+        expense_date=v.voucher_date,
+        expense_category=KEPERLUAN_LABEL.get(v.expense_kind, 'Lainnya'),
+        expense_type='Company Card',   # bukan 'Cash': uangnya belum keluar dari kas perusahaan
+        description=f'Bon pembelian {v.number} - {v.source_name}',
+        amount=v.total_amount, currency='IDR', exchange_rate=1,
+        amount_base=v.total_amount,
+        reference_number=v.reference_number or v.number,
+        vendor_name=v.source_name,
+        account_id=akun_beban_id,
+        status='approved', approved_by=user_id, approved_at=datetime.utcnow(),
+        approval_notes=f'Disetujui melalui Bon Pembelian {v.number}',
+        submitted_by=v.created_by, submitted_at=v.created_at,
+        manager_status='skipped', created_by=user_id)
+    db.session.add(e)
+    db.session.flush()
+    return e, (f'Klaim {e.expense_number} dibuat untuk {emp.full_name} - tinggal dimasukkan ke '
+               f'batch Reimbursement untuk dilunasi.')
 
 
 def _saldo_stok(b, lokasi_id, tambah, user_id):
@@ -532,6 +587,13 @@ def proses(vid):
         raise BonError(f'Periode {v.voucher_date:%Y-%m} sudah ditutup, bon bertanggal itu '
                        'tidak bisa dijurnal', 409)
 
+    # Bukti dulu. Tanpa ini bon bisa dijurnalkan hanya atas dasar pengakuan,
+    # dan tidak ada yang bisa diperiksa belakangan.
+    kurang = v.bukti_kurang
+    if kurang:
+        raise BonError('Bon ini belum ada buktinya: ' + '; '.join(kurang) +
+                       '. Minta pengajunya melampirkan dulu, atau lampirkan di rincian bon.')
+
     cara = (data.get('payment_method') or UANG_DARI.get(v.settlement_request) or '').lower()
     if cara not in CARA_BAYAR:
         raise BonError(f'Cara bayar harus salah satu dari: {", ".join(CARA_BAYAR)}')
@@ -608,11 +670,139 @@ def proses(vid):
     for k, val in tambahan.items():
         setattr(v, k, val)
     v.status, v.posted_by, v.posted_at = 'posted', user_id, datetime.utcnow()
+
+    # Ditalangi karyawan -> titipkan penggantiannya ke alur Reimbursement yang
+    # sudah ada, jangan bikin jalur kedua.
+    catatan_reimburse = None
+    if cara == 'talangan_karyawan':
+        # Akun biaya untuk klaimnya: yang dipakai baris biaya pertama. Kalau
+        # semua barisnya masuk stok, klaimnya tetap dibuat tanpa akun biaya -
+        # jurnalnya sudah benar (persediaan), yang tersisa cuma pelunasannya.
+        akun_biaya = next((b.account_id for b in v.items if b.account_id), None)
+        _, catatan_reimburse = _jadikan_klaim_reimburse(v, akun_biaya, user_id)
+
     db.session.commit()
     nilai = f'Rp {total:,.0f}'.replace(',', '.')
     _kabari_pengaju(v, f'Bon {v.number} sudah diproses',
-                    f'{nilai} - dijurnal sebagai {cara.replace("_", " ")}.')
-    return jsonify(v.to_dict())
+                    f'{nilai} - dijurnal sebagai {cara.replace("_", " ")}.'
+                    + (f' {catatan_reimburse}' if catatan_reimburse else ''))
+    hasil = v.to_dict()
+    if catatan_reimburse:
+        hasil['catatan_reimburse'] = catatan_reimburse
+    return jsonify(hasil)
+
+
+# ─────────────────────────────────────────────
+# Bukti belanja
+# ─────────────────────────────────────────────
+def _bon_untuk_bukti(vid):
+    """Bon yang buktinya boleh diubah, beserta pemeriksaan siapa yang boleh."""
+    v = db.session.get(PurchaseVoucher, vid)
+    if not v:
+        raise BonError('Bon tidak ditemukan', 404)
+    if v.created_by != get_jwt_identity() and not _boleh_proses():
+        raise BonError('Bon ini bukan milik Anda', 403)
+    if v.status != 'diajukan':
+        raise BonError(f'Bon ini berstatus {v.status}, buktinya tidak bisa diubah lagi', 409)
+    return v
+
+
+@purchase_voucher_bp.route('/<int:vid>/bukti', methods=['POST'])
+@jwt_required()
+def tambah_bukti(vid):
+    """Lampirkan bukti belanja: berkas (foto nota / PDF invoice / tangkapan
+    layar) atau tautan pesanan online.
+
+    Berkasnya disimpan di uploads/bon-pembelian/ dengan nama yang memuat nomor
+    bonnya, supaya kalau suatu saat harus dicari dari sisi berkas pun masih
+    ketemu asalnya."""
+    user_id = int(get_jwt_identity())
+    v = _bon_untuk_bukti(vid)
+
+    # Bentuk tautan: tidak ada berkas, hanya alamat halaman pesanannya.
+    if 'file' not in request.files:
+        data = request.get_json(silent=True) or request.form or {}
+        url = (data.get('url') or '').strip()
+        if not url:
+            raise BonError('Lampirkan berkasnya, atau isi tautan pesanannya')
+        if not url.lower().startswith(('http://', 'https://')):
+            raise BonError('Tautan harus dimulai dengan http:// atau https://')
+        a = PurchaseVoucherAttachment(
+            voucher_id=v.id, kind='link', url=url[:2000],
+            notes=(data.get('notes') or '').strip()[:255] or None, uploaded_by=user_id)
+        db.session.add(a)
+        db.session.commit()
+        return jsonify(a.to_dict()), 201
+
+    f = request.files['file']
+    if not f.filename:
+        raise BonError('Berkasnya belum dipilih')
+    ext = f.filename.rsplit('.', 1)[-1].lower() if '.' in f.filename else ''
+    if ext not in EKSTENSI_BUKTI:
+        raise BonError(f'Jenis berkas .{ext or "?"} tidak bisa dipakai. '
+                       f'Pakai {", ".join(sorted(EKSTENSI_BUKTI))}.')
+    f.seek(0, os.SEEK_END)
+    ukuran = f.tell()
+    f.seek(0)
+    if ukuran == 0:
+        raise BonError('Berkasnya kosong')
+    if ukuran > UKURAN_BUKTI_MAKS:
+        raise BonError(f'Berkasnya {ukuran / 1024 / 1024:.1f} MB, batasnya '
+                       f'{UKURAN_BUKTI_MAKS // 1024 // 1024} MB. Perkecil dulu fotonya.')
+
+    bersih = secure_filename(f.filename) or f'bukti.{ext}'
+    cap = datetime.now().strftime('%Y%m%d_%H%M%S')
+    nama = f'{v.number.replace("/", "-")}_{cap}_{bersih}'[:255]
+    folder = os.path.join(current_app.root_path, 'uploads', 'bon-pembelian')
+    os.makedirs(folder, exist_ok=True)
+    f.save(os.path.join(folder, nama))
+
+    a = PurchaseVoucherAttachment(
+        voucher_id=v.id, kind='file', file_path=os.path.join(folder, nama),
+        file_name=bersih, file_type=f.content_type, file_size=ukuran,
+        notes=(request.form.get('notes') or '').strip()[:255] or None, uploaded_by=user_id)
+    db.session.add(a)
+    db.session.commit()
+    return jsonify(a.to_dict()), 201
+
+
+@purchase_voucher_bp.route('/<int:vid>/bukti/<int:aid>', methods=['GET'])
+@jwt_required()
+def ambil_bukti(vid, aid):
+    """Buka/unduh satu bukti. Tautan tidak diunduh - alamatnya ikut di rincian."""
+    v = db.session.get(PurchaseVoucher, vid)
+    if not v:
+        raise BonError('Bon tidak ditemukan', 404)
+    if not _boleh_lihat_semua() and v.created_by != get_jwt_identity():
+        raise BonError('Bon ini bukan milik Anda', 403)
+    a = db.session.get(PurchaseVoucherAttachment, aid)
+    if not a or a.voucher_id != v.id:
+        raise BonError('Bukti tidak ditemukan', 404)
+    if a.kind != 'file' or not a.file_path or not os.path.exists(a.file_path):
+        raise BonError('Berkas buktinya tidak ada di server', 404)
+    return send_from_directory(os.path.dirname(a.file_path), os.path.basename(a.file_path),
+                               as_attachment=False, download_name=a.file_name)
+
+
+@purchase_voucher_bp.route('/<int:vid>/bukti/<int:aid>', methods=['DELETE'])
+@jwt_required()
+def hapus_bukti(vid, aid):
+    """Hapus bukti yang salah unggah. Hanya selama bonnya masih diajukan -
+    bukti bon yang sudah dijurnal adalah bagian dari jejak audit."""
+    v = _bon_untuk_bukti(vid)
+    a = db.session.get(PurchaseVoucherAttachment, aid)
+    if not a or a.voucher_id != v.id:
+        raise BonError('Bukti tidak ditemukan', 404)
+    if a.kind == 'file' and a.file_path and os.path.exists(a.file_path):
+        try:
+            os.remove(a.file_path)
+        except OSError as e:                                # noqa: PERF203
+            # Barisnya tetap dihapus: yang penting bonnya tidak lagi mengaku
+            # punya bukti yang tidak bisa dibuka.
+            print(f'[BonPembelian] berkas {a.file_path} gagal dihapus: {e}')
+    db.session.delete(a)
+    db.session.commit()
+    return jsonify({'dihapus': aid})
 
 
 @purchase_voucher_bp.route('/<int:vid>/tolak', methods=['POST'])

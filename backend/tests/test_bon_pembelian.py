@@ -81,6 +81,25 @@ def _ajukan(client, headers, dunia, **ubah):
     return client.post('/api/purchase-vouchers', headers=headers, json=body)
 
 
+def _bukti_berkas(client, headers, vid, nama='nota.jpg'):
+    """Lampirkan foto nota - bukti bahwa belanjanya benar-benar terjadi."""
+    import io as _io
+    return client.post(f'/api/purchase-vouchers/{vid}/bukti', headers=headers,
+                       data={'file': (_io.BytesIO(b'\xff\xd8\xff isi foto nota'), nama)},
+                       content_type='multipart/form-data')
+
+
+def _bukti_tautan(client, headers, vid, url='https://tokopedia.com/pesanan/123'):
+    return client.post(f'/api/purchase-vouchers/{vid}/bukti', headers=headers, json={'url': url})
+
+
+def _lengkapi_bukti(client, headers, vid):
+    """Bukti selengkap yang diminta bon bawaan tes ini: online + bayar sendiri,
+    jadi butuh tautan DAN berkas."""
+    _bukti_tautan(client, headers, vid)
+    _bukti_berkas(client, headers, vid)
+
+
 def _proses(client, headers, vid, **ubah):
     body = {'payment_method': 'kas_bank'}
     body.update(ubah)
@@ -165,6 +184,7 @@ def test_formulir_pengaju_tidak_dikirimi_daftar_akun(client, auth_headers, dunia
 
 def test_memproses_membentuk_jurnal_dan_memasukkan_stok(client, auth_headers, dunia):
     vid = _ajukan(client, auth_headers, dunia).get_json()['id']
+    _lengkapi_bukti(client, auth_headers, vid)
     sebelum_kas, sebelum_stok = _saldo('1101-B'), _stok(dunia)
     r = _proses(client, auth_headers, vid, bank_account_id=dunia['akun']['1101-B'].id,
                 lines={'1': {'location_id': dunia['lokasi'].id},
@@ -181,6 +201,7 @@ def test_memproses_membentuk_jurnal_dan_memasukkan_stok(client, auth_headers, du
 
 def test_barang_ketik_bebas_tidak_bisa_diberi_gudang(client, auth_headers, dunia):
     vid = _ajukan(client, auth_headers, dunia).get_json()['id']
+    _lengkapi_bukti(client, auth_headers, vid)
     r = _proses(client, auth_headers, vid, bank_account_id=dunia['akun']['1101-B'].id,
                 lines={'1': {'location_id': dunia['lokasi'].id},
                        '2': {'location_id': dunia['lokasi'].id}})
@@ -194,6 +215,7 @@ def test_akun_biaya_terisi_dari_keperluan_dan_diingat(client, auth_headers, duni
     from models.finance import GlobalAccountDefault
 
     v1 = _ajukan(client, auth_headers, dunia).get_json()['id']
+    _lengkapi_bukti(client, auth_headers, v1)
     r = _proses(client, auth_headers, v1, bank_account_id=dunia['akun']['1101-B'].id,
                 lines={'1': {'location_id': dunia['lokasi'].id},
                        '2': {'account_id': dunia['akun']['620201-B'].id}})
@@ -205,6 +227,7 @@ def test_akun_biaya_terisi_dari_keperluan_dan_diingat(client, auth_headers, duni
     v2 = _ajukan(client, auth_headers, dunia,
                  items=[{'item_name': 'Toolkit jaringan', 'quantity': 1, 'unit_price': 300000}]
                  ).get_json()['id']
+    _lengkapi_bukti(client, auth_headers, v2)
     sebelum = _saldo('620201-B')
     r = _proses(client, auth_headers, v2, bank_account_id=dunia['akun']['1101-B'].id)
     assert r.status_code == 200, r.get_json()
@@ -215,6 +238,7 @@ def test_keperluan_tanpa_akun_memberi_pesan_yang_bisa_dikerjakan(client, auth_he
     vid = _ajukan(client, auth_headers, dunia, expense_kind='sampling',
                   items=[{'item_name': 'Kain uji', 'quantity': 1, 'unit_price': 50000}]
                   ).get_json()['id']
+    _lengkapi_bukti(client, auth_headers, vid)
     r = _proses(client, auth_headers, vid, bank_account_id=dunia['akun']['1101-B'].id)
     assert r.status_code == 400
     pesan = r.get_json()['error']
@@ -232,6 +256,7 @@ def test_cara_bayar_mengikuti_jawaban_pengaju_kalau_finance_diam(client, auth_he
     vid = _ajukan(client, auth_headers, dunia,
                   items=[{'item_name': 'Obeng set', 'quantity': 1, 'unit_price': 120000}]
                   ).get_json()['id']
+    _lengkapi_bukti(client, auth_headers, vid)
     r = client.post(f'/api/purchase-vouchers/{vid}/proses', headers=auth_headers,
                     json={'lines': {'1': {'account_id': dunia['akun']['620201-B'].id}}})
     assert r.status_code == 200, r.get_json()
@@ -260,6 +285,7 @@ def test_cara_bayar_mengkredit_akun_yang_benar(client, auth_headers, db_session,
             db.session.commit()
 
     vid = _ajukan(client, auth_headers, dunia, **ajuan).get_json()['id']
+    _lengkapi_bukti(client, auth_headers, vid)
     sebelum = _saldo(akun_kredit)
     r = _proses(client, auth_headers, vid,
                 lines={'1': {'location_id': dunia['lokasi'].id},
@@ -270,6 +296,7 @@ def test_cara_bayar_mengkredit_akun_yang_benar(client, auth_headers, db_session,
 
 def test_bon_yang_sudah_diproses_tidak_bisa_diproses_lagi(client, auth_headers, dunia):
     vid = _ajukan(client, auth_headers, dunia).get_json()['id']
+    _lengkapi_bukti(client, auth_headers, vid)
     _proses(client, auth_headers, vid, bank_account_id=dunia['akun']['1101-B'].id,
             lines={'1': {'location_id': dunia['lokasi'].id},
                    '2': {'account_id': dunia['akun']['620201-B'].id}})
@@ -302,6 +329,7 @@ def test_membatalkan_bon_yang_baru_diajukan_tidak_menyentuh_jurnal(client, auth_
 
 def test_membatalkan_bon_terjurnal_membalik_jurnal_dan_stoknya(client, auth_headers, dunia):
     vid = _ajukan(client, auth_headers, dunia).get_json()['id']
+    _lengkapi_bukti(client, auth_headers, vid)
     _proses(client, auth_headers, vid, bank_account_id=dunia['akun']['1101-B'].id,
             lines={'1': {'location_id': dunia['lokasi'].id},
                    '2': {'account_id': dunia['akun']['620201-B'].id}})
@@ -363,3 +391,142 @@ def test_penolakan_mengabari_pengajunya_beserta_alasannya(client, auth_headers, 
     client.post(f'/api/purchase-vouchers/{vid}/tolak', headers=auth_headers,
                 json={'reason': 'nota tidak terlampir'})
     assert any('nota tidak terlampir' in (n.message or '') for n in _notif(vid))
+
+
+# ── Bukti belanja ────────────────────────────────────────────────────────────
+
+def test_tanpa_bukti_bon_tidak_bisa_dijurnalkan(client, auth_headers, dunia):
+    """Diminta 2026-12-08: "intinya harus ada bukti kalo beneran beli"."""
+    vid = _ajukan(client, auth_headers, dunia).get_json()['id']
+    r = _proses(client, auth_headers, vid, bank_account_id=dunia['akun']['1101-B'].id)
+    assert r.status_code == 400
+    assert 'belum ada buktinya' in r.get_json()['error']
+
+
+def test_bukti_yang_diminta_mengikuti_cara_belanjanya(client, auth_headers, dunia):
+    """Online -> tautan pesanan; toko -> foto nota; bayar sendiri -> invoice."""
+    online = _ajukan(client, auth_headers, dunia, settlement_request='kas_bank').get_json()
+    assert online['bukti_kurang'] == ['tautan lapak/pesanan online']
+
+    toko = _ajukan(client, auth_headers, dunia, source_type='toko',
+                   source_name='Toko Besi Jaya', settlement_request='kas_bank').get_json()
+    assert toko['bukti_kurang'] == ['foto nota toko']
+
+    sendiri = _ajukan(client, auth_headers, dunia, source_type='toko',
+                      source_name='Toko Besi Jaya').get_json()
+    assert sendiri['bukti_kurang'] == [
+        'invoice atau nota yang dibayar sendiri (PDF atau tangkapan layar)']
+
+
+def test_bayar_sendiri_lewat_online_butuh_tautan_dan_berkas(client, auth_headers, dunia):
+    vid = _ajukan(client, auth_headers, dunia).get_json()['id']
+    assert len(_rincian(client, auth_headers, vid)['bukti_kurang']) == 2
+    _bukti_tautan(client, auth_headers, vid)
+    assert _rincian(client, auth_headers, vid)['bukti_kurang'] == [
+        'invoice atau nota yang dibayar sendiri (PDF atau tangkapan layar)']
+    _bukti_berkas(client, auth_headers, vid)
+    assert _rincian(client, auth_headers, vid)['bukti_kurang'] == []
+
+
+def _rincian(client, headers, vid):
+    return client.get(f'/api/purchase-vouchers/{vid}', headers=headers).get_json()
+
+
+def test_berkas_bukti_bisa_dibuka_kembali(client, auth_headers, dunia):
+    vid = _ajukan(client, auth_headers, dunia).get_json()['id']
+    aid = _bukti_berkas(client, auth_headers, vid, nama='nota_toko.jpg').get_json()['id']
+    r = client.get(f'/api/purchase-vouchers/{vid}/bukti/{aid}', headers=auth_headers)
+    assert r.status_code == 200
+    assert b'isi foto nota' in r.data
+
+
+def test_jenis_berkas_asing_ditolak(client, auth_headers, dunia):
+    import io as _io
+    vid = _ajukan(client, auth_headers, dunia).get_json()['id']
+    r = client.post(f'/api/purchase-vouchers/{vid}/bukti', headers=auth_headers,
+                    data={'file': (_io.BytesIO(b'MZ'), 'bukti.exe')},
+                    content_type='multipart/form-data')
+    assert r.status_code == 400
+    assert '.exe' in r.get_json()['error']
+
+
+def test_tautan_harus_alamat_sungguhan(client, auth_headers, dunia):
+    vid = _ajukan(client, auth_headers, dunia).get_json()['id']
+    r = client.post(f'/api/purchase-vouchers/{vid}/bukti', headers=auth_headers,
+                    json={'url': 'tokopedia'})
+    assert r.status_code == 400
+
+
+def test_bukti_bon_yang_sudah_dijurnal_tidak_bisa_dihapus(client, auth_headers, dunia):
+    """Bukti bon terjurnal adalah bagian dari jejak audit."""
+    vid = _ajukan(client, auth_headers, dunia).get_json()['id']
+    aid = _bukti_berkas(client, auth_headers, vid).get_json()['id']
+    _bukti_tautan(client, auth_headers, vid)
+    _proses(client, auth_headers, vid, bank_account_id=dunia['akun']['1101-B'].id,
+            lines={'1': {'location_id': dunia['lokasi'].id},
+                   '2': {'account_id': dunia['akun']['620201-B'].id}})
+    r = client.delete(f'/api/purchase-vouchers/{vid}/bukti/{aid}', headers=auth_headers)
+    assert r.status_code == 409
+
+
+def test_bukti_salah_unggah_bisa_dihapus_selama_masih_diajukan(client, auth_headers, dunia):
+    vid = _ajukan(client, auth_headers, dunia).get_json()['id']
+    aid = _bukti_berkas(client, auth_headers, vid).get_json()['id']
+    r = client.delete(f'/api/purchase-vouchers/{vid}/bukti/{aid}', headers=auth_headers)
+    assert r.status_code == 200
+    assert not any(a['id'] == aid for a in _rincian(client, auth_headers, vid)['attachments'])
+
+
+# ── Penggantian uang yang ditalangi ──────────────────────────────────────────
+
+def test_talangan_karyawan_dititipkan_ke_alur_reimburse(client, auth_headers, db_session, dunia):
+    """Penggantian uang karyawan sudah punya jalurnya (Biaya -> Reimbursement).
+    Bon tidak membuat jalur kedua: dia menitipkan klaimnya ke situ sebagai Biaya
+    yang sudah disetujui, tanpa menjurnal ulang."""
+    from models.expense import Expense
+    from models.hr import Employee
+    from models.user import User
+
+    pengaju = User.query.filter_by(username='testuser').first() or User.query.first()
+    emp = Employee.query.first()
+    if not emp:
+        emp = Employee(employee_number='EMP-BON', first_name='Yanto', last_name='Bon',
+                       full_name='Yanto Bon', status='active', is_active=True)
+        db_session.add(emp)
+    emp.user_id = pengaju.id
+    db.session.commit()
+
+    vid = _ajukan(client, auth_headers, dunia, source_type='toko', source_name='Toko Besi',
+                  items=[{'item_name': 'Obeng set', 'quantity': 1, 'unit_price': 120000}]
+                  ).get_json()['id']
+    _bukti_berkas(client, auth_headers, vid)
+    sebelum = Expense.query.count()
+    r = _proses(client, auth_headers, vid, payment_method='talangan_karyawan',
+                credit_account_id=dunia['akun']['200004-B'].id,
+                lines={'1': {'account_id': dunia['akun']['620201-B'].id}})
+    assert r.status_code == 200, r.get_json()
+    assert Expense.query.count() == sebelum + 1
+
+    klaim = Expense.query.order_by(Expense.id.desc()).first()
+    assert klaim.status == 'approved', 'klaimnya harus siap masuk batch reimburse'
+    assert float(klaim.amount) == pytest.approx(120000)
+    # Jurnalnya TIDAK diulang: hutang karyawan hanya bertambah sekali.
+    assert _saldo('200004-B') == pytest.approx(-120000)
+
+
+def test_pengaju_tanpa_data_karyawan_diberi_tahu_bukan_didiamkan(client, auth_headers, dunia):
+    """Kalau akunnya belum ditautkan ke data karyawan, bonnya tetap terjurnal -
+    tapi Finance diberi tahu kenapa penggantiannya belum bisa lewat Reimbursement."""
+    from models.hr import Employee
+
+    Employee.query.update({Employee.user_id: None})
+    db.session.commit()
+    vid = _ajukan(client, auth_headers, dunia, source_type='toko', source_name='Toko Besi',
+                  items=[{'item_name': 'Obeng set', 'quantity': 1, 'unit_price': 90000}]
+                  ).get_json()['id']
+    _bukti_berkas(client, auth_headers, vid)
+    r = _proses(client, auth_headers, vid, payment_method='talangan_karyawan',
+                credit_account_id=dunia['akun']['200004-B'].id,
+                lines={'1': {'account_id': dunia['akun']['620201-B'].id}})
+    assert r.status_code == 200, r.get_json()
+    assert 'belum ditautkan ke data karyawan' in (r.get_json().get('catatan_reimburse') or '')

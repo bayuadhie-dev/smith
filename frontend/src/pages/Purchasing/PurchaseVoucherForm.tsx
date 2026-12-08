@@ -34,6 +34,8 @@ export default function PurchaseVoucherForm() {
   const [opsi, setOpsi] = useState<any>(null)
   const [cari, setCari] = useState<Barang[]>([])
   const [simpan, setSimpan] = useState(false)
+  const [berkas, setBerkas] = useState<File[]>([])
+  const [tautan, setTautan] = useState('')
   const [f, setF] = useState({
     voucher_date: today(),
     source_type: 'toko',
@@ -70,6 +72,19 @@ export default function PurchaseVoucherForm() {
     () => baris.reduce((a, b) => a + (Number(b.quantity) || 0) * (Number(b.unit_price) || 0), 0),
     [baris])
 
+  // Bukti yang wajib - aturannya sama dengan yang dijaga server
+  // (PurchaseVoucher.bukti_kurang). Dicek di sini supaya orangnya tahu sebelum
+  // mengirim, bukan setelah bonnya tersimpan tanpa bukti.
+  const perluTautan = f.source_type === 'online'
+  const perluBerkas = true
+  const labelBerkas = f.settlement_request === 'bayar_sendiri'
+    ? 'Invoice/nota yang Anda bayar sendiri (PDF atau tangkapan layar)'
+    : f.source_type === 'supplier' ? 'Nota atau invoice pemasok' : 'Foto nota toko'
+  const buktiKurang = [
+    perluTautan && !tautan.trim() ? 'tautan pesanan online' : '',
+    perluBerkas && berkas.length === 0 ? labelBerkas.toLowerCase() : '',
+  ].filter(Boolean)
+
   const kirim = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!f.expense_kind) { toast.error('Pilih keperluan belanjanya'); return }
@@ -89,7 +104,28 @@ export default function PurchaseVoucherForm() {
           notes: b.notes || undefined,
         })),
       })
-      toast.success(`Bon ${res.data?.number} diajukan, menunggu diproses Finance`)
+      const vid = res.data?.id
+      const gagal: string[] = []
+      if (tautan.trim()) {
+        try {
+          await axiosInstance.post(`/api/purchase-vouchers/${vid}/bukti`, { url: tautan.trim() })
+        } catch { gagal.push('tautan') }
+      }
+      for (const file of berkas) {
+        const fd = new FormData()
+        fd.append('file', file)
+        try {
+          await axiosInstance.post(`/api/purchase-vouchers/${vid}/bukti`, fd,
+            { headers: { 'Content-Type': 'multipart/form-data' } })
+        } catch { gagal.push(file.name) }
+      }
+      if (gagal.length) {
+        toast.error(`Bon ${res.data?.number} tersimpan, tapi bukti ini gagal diunggah: `
+          + `${gagal.join(', ')}. Buka rincian bonnya dan unggah lagi — tanpa bukti `
+          + 'bonnya tidak bisa diproses Finance.')
+      } else {
+        toast.success(`Bon ${res.data?.number} diajukan beserta buktinya, menunggu Finance`)
+      }
       navigate('/app/purchasing/bon-pembelian')
     } catch (err: any) {
       toast.error(err.response?.data?.error || 'Gagal mengajukan bon')
@@ -265,10 +301,45 @@ export default function PurchaseVoucherForm() {
         </div>
       </div>
 
+      <div className="rounded-xl border border-gray-200 p-4 dark:border-gray-700">
+        <div className="mb-1 text-sm font-medium text-gray-900 dark:text-white">Bukti belanja</div>
+        <p className="mb-3 text-xs text-gray-500 dark:text-gray-400">
+          Harus ada bukti bahwa belanjanya benar-benar terjadi — Finance tidak bisa
+          menjurnalkan bon tanpa ini.
+        </p>
+        <div className="grid gap-4 md:grid-cols-2">
+          <label className="text-sm">
+            <div className="mb-1 text-gray-500 dark:text-gray-400">{labelBerkas}</div>
+            <input type="file" multiple accept="image/*,.pdf" className="input-field py-1.5"
+                   onChange={(e) => setBerkas(Array.from(e.target.files || []))} />
+            {berkas.length > 0 && (
+              <ul className="mt-1 space-y-0.5 text-xs text-gray-500 dark:text-gray-400">
+                {berkas.map((b) => (
+                  <li key={b.name}>{b.name} · {(b.size / 1024).toFixed(0)} KB</li>
+                ))}
+              </ul>
+            )}
+          </label>
+          {perluTautan && (
+            <label className="text-sm">
+              <div className="mb-1 text-gray-500 dark:text-gray-400">Tautan pesanan / produk</div>
+              <input className="input-field" value={tautan} placeholder="https://..."
+                     onChange={(e) => setTautan(e.target.value)} />
+            </label>
+          )}
+        </div>
+        {buktiKurang.length > 0 && (
+          <p className="mt-3 text-xs text-amber-700 dark:text-amber-300">
+            Masih kurang: {buktiKurang.join('; ')}.
+          </p>
+        )}
+      </div>
+
       <div className="flex justify-end gap-2">
         <button type="button" className="btn-secondary"
                 onClick={() => navigate('/app/purchasing/bon-pembelian')}>Batal</button>
-        <button type="submit" className="btn-primary disabled:opacity-50" disabled={simpan || total <= 0}>
+        <button type="submit" className="btn-primary disabled:opacity-50"
+                disabled={simpan || total <= 0 || buktiKurang.length > 0}>
           {simpan ? 'Mengajukan…' : 'Ajukan bon'}
         </button>
       </div>
