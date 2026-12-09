@@ -530,3 +530,17 @@ def test_pengaju_tanpa_data_karyawan_diberi_tahu_bukan_didiamkan(client, auth_he
                 lines={'1': {'account_id': dunia['akun']['620201-B'].id}})
     assert r.status_code == 200, r.get_json()
     assert 'belum ditautkan ke data karyawan' in (r.get_json().get('catatan_reimburse') or '')
+
+
+def test_belanja_online_yang_dibayar_perusahaan_cukup_tautannya(client, auth_headers, dunia):
+    """Aturan bukti per cara belanja harus sama persis antara layar dan server.
+    Layar sempat selalu mewajibkan berkas, jadi bon online yang dibayar
+    perusahaan tidak bisa diajukan walau server menerimanya."""
+    vid = _ajukan(client, auth_headers, dunia, settlement_request='kas_bank').get_json()['id']
+    assert _rincian(client, auth_headers, vid)['bukti_kurang'] == ['tautan lapak/pesanan online']
+    _bukti_tautan(client, auth_headers, vid)
+    assert _rincian(client, auth_headers, vid)['bukti_kurang'] == []
+    r = _proses(client, auth_headers, vid, bank_account_id=dunia['akun']['1101-B'].id,
+                lines={'1': {'location_id': dunia['lokasi'].id},
+                       '2': {'account_id': dunia['akun']['620201-B'].id}})
+    assert r.status_code == 200, r.get_json()

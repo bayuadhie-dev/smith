@@ -75,8 +75,13 @@ export default function PurchaseVoucherForm() {
   // Bukti yang wajib - aturannya sama dengan yang dijaga server
   // (PurchaseVoucher.bukti_kurang). Dicek di sini supaya orangnya tahu sebelum
   // mengirim, bukan setelah bonnya tersimpan tanpa bukti.
+  // Cerminan PERSIS aturan server (PurchaseVoucher.bukti_kurang). Dulu layar
+  // ini selalu mewajibkan berkas, padahal belanja online yang dibayar
+  // perusahaan cukup tautannya - tombol Ajukan tetap mati walau server akan
+  // menerimanya.
   const perluTautan = f.source_type === 'online'
-  const perluBerkas = true
+  const perluBerkas = f.settlement_request === 'bayar_sendiri'
+    || ['toko', 'lainnya', 'supplier'].includes(f.source_type)
   const labelBerkas = f.settlement_request === 'bayar_sendiri'
     ? 'Invoice/nota yang Anda bayar sendiri (PDF atau tangkapan layar)'
     : f.source_type === 'supplier' ? 'Nota atau invoice pemasok' : 'Foto nota toko'
@@ -311,18 +316,30 @@ export default function PurchaseVoucherForm() {
           <label className="text-sm">
             <div className="mb-1 text-gray-500 dark:text-gray-400">{labelBerkas}</div>
             <input type="file" multiple accept="image/*,.pdf" className="input-field py-1.5"
-                   onChange={(e) => setBerkas(Array.from(e.target.files || []))} />
+                   onChange={(e) => {
+                     // Ditambahkan, bukan menggantikan: memilih nota kedua tidak
+                     // boleh membuang nota pertama yang sudah dipilih.
+                     const baru = Array.from(e.target.files || [])
+                     setBerkas((p) => [...p, ...baru.filter((x) => !p.some((y) => y.name === x.name && y.size === x.size))])
+                     e.target.value = ''
+                   }} />
             {berkas.length > 0 && (
               <ul className="mt-1 space-y-0.5 text-xs text-gray-500 dark:text-gray-400">
-                {berkas.map((b) => (
-                  <li key={b.name}>{b.name} · {(b.size / 1024).toFixed(0)} KB</li>
+                {berkas.map((b, i) => (
+                  <li key={`${b.name}-${i}`} className="flex items-center gap-2">
+                    <span>{b.name} · {(b.size / 1024).toFixed(0)} KB</span>
+                    <button type="button" className="text-gray-400 hover:text-red-600"
+                            onClick={() => setBerkas((p) => p.filter((_, j) => j !== i))}>buang</button>
+                  </li>
                 ))}
               </ul>
             )}
           </label>
-          {perluTautan && (
+          {(
             <label className="text-sm">
-              <div className="mb-1 text-gray-500 dark:text-gray-400">Tautan pesanan / produk</div>
+              <div className="mb-1 text-gray-500 dark:text-gray-400">
+                Tautan pesanan / produk{perluTautan ? '' : ' (opsional)'}
+              </div>
               <input className="input-field" value={tautan} placeholder="https://..."
                      onChange={(e) => setTautan(e.target.value)} />
             </label>

@@ -753,7 +753,13 @@ def tambah_bukti(vid):
     bersih = secure_filename(f.filename) or f'bukti.{ext}'
     cap = datetime.now().strftime('%Y%m%d_%H%M%S')
     nama = f'{v.number.replace("/", "-")}_{cap}_{bersih}'[:255]
-    folder = os.path.join(current_app.root_path, 'uploads', 'bon-pembelian')
+    # Folder unggahan dibaca dari pengaturan, bukan dipaku ke root aplikasi -
+    # tes pun menulis berkas sungguhan, dan folder aslinya ikut disalin
+    # Syncthing ke server.
+    dasar = current_app.config.get('UPLOAD_FOLDER') or 'uploads'
+    if not os.path.isabs(dasar):
+        dasar = os.path.join(current_app.root_path, dasar)
+    folder = os.path.join(dasar, 'bon-pembelian')
     os.makedirs(folder, exist_ok=True)
     f.save(os.path.join(folder, nama))
 

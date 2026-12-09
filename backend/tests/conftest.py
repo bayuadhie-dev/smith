@@ -13,6 +13,8 @@ from app import create_app, db
 from models.user import User
 from models.product import Product, Material
 from models.sales import Customer
+import tempfile
+
 from config import Config
 
 
@@ -23,6 +25,10 @@ class TestConfig(Config):
     WTF_CSRF_ENABLED = False
     JWT_SECRET_KEY = 'test-secret-key'
     SQLALCHEMY_ECHO = False
+    # Unggahan tes TIDAK boleh mendarat di folder unggahan asli: foldernya
+    # ikut disalin Syncthing ke server, jadi 107 berkas sampah 17 byte milik
+    # tes bon pembelian sempat mendarat di produksi (2026-12-09).
+    UPLOAD_FOLDER = tempfile.mkdtemp(prefix='smith-test-uploads-')
 
 
 @pytest.fixture(scope='session')
