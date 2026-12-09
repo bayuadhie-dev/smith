@@ -216,6 +216,39 @@ def sources():
     return jsonify({'sources': out}), 200
 
 
+@stock_transfer_bp.route('/locations', methods=['GET'])
+@jwt_required()
+@require_permission('warehouse.view')
+def locations_with_stock():
+    """Daftar gudang/lokasi BESERTA isinya.
+
+    Layar pemindahan dulu cuma menampilkan nama gudang, jadi orang memilih
+    gudang kosong tanpa tahu, lalu layarnya diam saja. Jumlah barang dan
+    kuantitasnya ikut dikirim supaya kelihatan sebelum dipilih - "apa yang
+    dipindah" harus terjawab dari layarnya sendiri.
+    """
+    from models.warehouse import WarehouseZone
+
+    isi = {}
+    for loc_id, n, qty in (db.session.query(
+            Inventory.location_id, db.func.count(Inventory.id),
+            db.func.coalesce(db.func.sum(Inventory.quantity_on_hand), 0))
+            .filter(Inventory.quantity_on_hand > 0, Inventory.is_active.is_(True))
+            .group_by(Inventory.location_id).all()):
+        isi[loc_id] = (int(n or 0), float(qty or 0))
+
+    hasil = []
+    for loc, zone in (db.session.query(WarehouseLocation, WarehouseZone)
+                      .join(WarehouseZone, WarehouseZone.id == WarehouseLocation.zone_id)
+                      .filter(WarehouseLocation.is_active.is_(True), WarehouseZone.is_active.is_(True))
+                      .order_by(WarehouseZone.name, WarehouseLocation.location_code).all()):
+        n, qty = isi.get(loc.id, (0, 0.0))
+        hasil.append({'id': loc.id, 'location_code': loc.location_code, 'zone_name': zone.name,
+                      'label': f'{zone.name} / {loc.location_code}', 'item_count': n,
+                      'total_qty': round(qty, 3)})
+    return jsonify({'locations': hasil}), 200
+
+
 @stock_transfer_bp.route('/location-stock/<int:loc_id>', methods=['GET'])
 @jwt_required()
 @require_permission('warehouse.view')

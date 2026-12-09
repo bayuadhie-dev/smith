@@ -434,3 +434,31 @@ def test_yang_dikembalikan_ke_asal_tidak_dihitung_di_perjalanan(client, auth_hea
                 json={'reason': 'tidak sampai'})
     d = client.get('/api/finance/reports/inventory-by-warehouse', headers=auth_headers).get_json()
     assert not any(z['id'] == 'jalan' for z in d['zones'])
+
+
+# ── Layar harus menjawab "apa yang dipindah" ─────────────────────────────────
+
+def test_daftar_gudang_menyebut_isinya(client, auth_headers, gudang):
+    """Pemilik membuka layar pemindahan, memilih Gudang Spunlace, dan layarnya
+    diam saja - gudang itu memang kosong, tapi tidak ada yang memberi tahu
+    sebelum dipilih (2026-12-09)."""
+    r = client.get('/api/stock-transfers/locations', headers=auth_headers)
+    assert r.status_code == 200, r.get_json()
+    lokasi = {l['label']: l for l in r.get_json()['locations']}
+
+    terisi = lokasi['Gudang A Logika / LOG-A-01']
+    assert terisi['item_count'] == 2 and terisi['total_qty'] == pytest.approx(1500)
+    kosong = lokasi['Gudang B Logika / LOG-B-01']
+    assert kosong['item_count'] == 0 and kosong['total_qty'] == 0
+
+
+def test_gudang_dengan_stok_nol_dihitung_kosong(client, auth_headers, gudang, db_session):
+    from models.warehouse import Inventory
+
+    db_session.add(Inventory(material_id=gudang['bahan'].id, location_id=gudang['lb'].id,
+                             batch_number='NOL', quantity_on_hand=0, quantity_available=0,
+                             stock_status='available', is_active=True))
+    db_session.commit()
+    lokasi = {l['label']: l for l in client.get('/api/stock-transfers/locations',
+                                                headers=auth_headers).get_json()['locations']}
+    assert lokasi['Gudang B Logika / LOG-B-01']['item_count'] == 0

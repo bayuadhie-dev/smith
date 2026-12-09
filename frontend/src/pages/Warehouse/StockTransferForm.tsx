@@ -9,14 +9,14 @@ interface SrcLine { material_id: number | null; product_id: number | null; item_
 const kunci = (s: Source) => s.key || `${s.source_type}:${s.source_id}`
 
 interface Source { source_type: string; source_id: number; key?: string; source_number: string; from_location_id: number | null; lines: SrcLine[] }
-interface Loc { id: number; location_code: string; zone_name?: string }
+interface Loc { id: number; location_code: string; zone_name?: string; label?: string; item_count?: number; total_qty?: number }
 
 export default function StockTransferForm() {
   const navigate = useNavigate()
   const [params] = useSearchParams()
   const [sources, setSources] = useState<Source[]>([])
   const [locs, setLocs] = useState<Loc[]>([])
-  const [srcKind, setSrcKind] = useState<'material_issue' | 'grn' | 'packing_list' | 'stok'>(params.get('grn') ? 'grn' : 'material_issue')
+  const [srcKind, setSrcKind] = useState<'material_issue' | 'grn' | 'packing_list' | 'stok'>(params.get('grn') ? 'grn' : 'stok')
   // Isi gudang asal, dipakai kalau pemindahannya tidak berangkat dari dokumen.
   const [stokAsal, setStokAsal] = useState<SrcLine[]>([])
   const [memuatStok, setMemuatStok] = useState(false)
@@ -32,7 +32,9 @@ export default function StockTransferForm() {
 
   useEffect(() => {
     axiosInstance.get('/api/stock-transfers/sources').then((r) => setSources(r.data.sources || [])).catch(() => showError('Sumber pemindahan gagal dimuat'))
-    axiosInstance.get('/api/warehouse/locations', { params: { per_page: 1000 } }).then((r) => setLocs(r.data.locations || [])).catch(() => showError('Daftar lokasi gagal dimuat'))
+    // Lokasi BESERTA isinya: tanpa ini orang memilih gudang kosong tanpa tahu,
+    // lalu layarnya diam saja dan tidak ada yang bisa dipindah.
+    axiosInstance.get('/api/stock-transfers/locations').then((r) => setLocs(r.data.locations || [])).catch(() => showError('Daftar lokasi gagal dimuat'))
   }, [])
 
   useEffect(() => {
@@ -68,7 +70,11 @@ export default function StockTransferForm() {
     if (srcKind !== 'stok' && src.from_location_id) setFrom(String(src.from_location_id))
   }, [src, srcKind])
 
-  const locLabel = (l: Loc) => `${l.zone_name ? l.zone_name + ' / ' : ''}${l.location_code}`
+  const locLabel = (l: Loc) => l.label || `${l.zone_name ? l.zone_name + ' / ' : ''}${l.location_code}`
+  // Isi gudang ikut ditulis di pilihannya - "kosong" harus kelihatan sebelum dipilih.
+  const locLabelIsi = (l: Loc) => `${locLabel(l)}${l.item_count === undefined ? ''
+    : l.item_count > 0 ? ` — ${l.item_count} barang` : ' — kosong'}`
+  const adaIsinya = locs.filter((l) => (l.item_count || 0) > 0)
 
   const submit = async () => {
     if (!src) return showError('Pilih sumber pemindahan')
@@ -94,7 +100,7 @@ export default function StockTransferForm() {
   const lbl = 'mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400'
   return (
     <div className="space-y-4 p-6">
-      <PageHeader eyebrow="GUDANG · PEMINDAHAN" title="Pemindahan Barang Baru" subtitle="Pilih sumbernya dulu. Barang jadi (FG) wajib dari Packing List sebagai dokumen serah terima produksi ke gudang" />
+      <PageHeader eyebrow="GUDANG · PEMINDAHAN" title="Pemindahan Barang Baru" subtitle="Pilih gudang asalnya untuk memindahkan barang yang sudah ada di sana, atau berangkat dari dokumen (Permintaan Barang / Penerimaan Barang / Packing List)" />
       <div className="fn-card space-y-4 p-4">
         <div className="grid gap-3 md:grid-cols-2">
           <div>
@@ -112,13 +118,23 @@ export default function StockTransferForm() {
               <option value="">Pilih...</option>
               {list.map((s) => <option key={kunci(s)} value={kunci(s)}>{s.source_number} ({s.lines.length} barang)</option>)}
             </select>
-            {list.length === 0 && <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">Tidak ada {srcKind === 'grn' ? 'penerimaan' : srcKind === 'packing_list' ? 'Packing List' : 'permintaan'} yang masih punya qty belum dipindahkan.</p>}
+            <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+              {list.length === 0
+                ? `Tidak ada ${srcKind === 'grn' ? 'penerimaan' : srcKind === 'packing_list' ? 'Packing List' : 'permintaan'} yang masih punya qty belum dipindahkan.`
+                : `${list.length} dokumen siap dipindah — pilih nomornya, barangnya muncul di bawah.`}
+            </p>
           </div>
           {srcKind === 'stok' && (
             <div className="self-end">
               <p className="text-xs text-gray-500 dark:text-gray-400">
                 Tanpa dokumen: pilih gudang asal, lalu isi jumlah pada barang yang mau dipindah.
-                {memuatStok ? ' Memuat isi gudang...' : from && !stokAsal.length ? ' Gudang ini kosong.' : ''}
+                {memuatStok && ' Memuat isi gudang...'}
+                {!memuatStok && from && !stokAsal.length && (
+                  <span className="text-amber-700 dark:text-amber-300">
+                    {' '}Gudang ini kosong, tidak ada yang bisa dipindah.
+                    {adaIsinya.length > 0 && ` Yang ada isinya: ${adaIsinya.slice(0, 5).map((l) => `${locLabel(l)} (${l.item_count} barang)`).join(', ')}.`}
+                  </span>
+                )}
               </p>
             </div>
           )}
@@ -131,7 +147,7 @@ export default function StockTransferForm() {
             <label className={lbl}>Gudang/lokasi asal</label>
             <select className={sel} value={from} onChange={(e) => setFrom(e.target.value)}>
               <option value="">Pilih...</option>
-              {locs.map((l) => <option key={l.id} value={l.id}>{locLabel(l)}</option>)}
+              {locs.map((l) => <option key={l.id} value={l.id}>{locLabelIsi(l)}</option>)}
             </select>
           </div>
           <div>
