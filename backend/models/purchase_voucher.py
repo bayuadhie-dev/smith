@@ -205,6 +205,11 @@ class PurchaseVoucher(db.Model):
         }
         d['bukti_kurang'] = self.bukti_kurang
         d['kurang_untuk_diminta'] = self.kurang_untuk_diminta
+        # Bon yang belum dibelanjakan bernilai 0 - benar, tapi di daftar itu
+        # terbaca seperti bon kosong. Perkiraannya ikut dikirim supaya layar
+        # bisa menulis "perkiraan Rp 150.000" alih-alih "Rp 0".
+        d['estimated_amount'] = round(sum(float(i.estimated_unit_price or 0) * float(i.quantity or 0)
+                                          for i in self.items), 2)
         d['sudah_dibeli'] = self.status in STATUS_BERNOTA
         d['approved_at'] = self.approved_at.isoformat() if self.approved_at else None
         d['bought_at'] = self.bought_at.isoformat() if self.bought_at else None

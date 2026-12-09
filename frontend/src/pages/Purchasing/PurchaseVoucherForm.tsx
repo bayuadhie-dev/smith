@@ -262,8 +262,9 @@ export default function PurchaseVoucherForm() {
           <div>
             <div className="text-sm font-medium text-gray-900 dark:text-white">Barang yang dibeli</div>
             <div className="text-xs text-gray-500 dark:text-gray-400">
-              Ketik nama barangnya seperti tertulis di nota. Kalau barangnya memang barang pabrik
-              yang sudah terdaftar, pilih dari daftar supaya Finance bisa memasukkannya ke gudang.
+              {sudahDibeli
+                ? 'Ketik nama barangnya seperti tertulis di nota. Kalau barangnya barang pabrik yang sudah terdaftar, pilih dari daftar supaya Finance bisa memasukkannya ke gudang.'
+                : 'Harga boleh dikosongkan kalau Anda tidak tahu — untuk pembelian lewat pemasok, harganya memang Finance/Purchasing yang tahu. Isi perkiraan hanya kalau Anda sudah melihat harganya.'}
             </div>
           </div>
           <button type="button" onClick={tambah} className="shrink-0 text-sm text-blue-600 hover:underline dark:text-blue-400">
@@ -314,7 +315,7 @@ export default function PurchaseVoucherForm() {
                 </label>
                 <label className="text-sm">
                   <div className="mb-1 text-gray-500 dark:text-gray-400">
-                    {sudahDibeli ? 'Harga satuan' : 'Perkiraan harga satuan'}
+                    {sudahDibeli ? 'Harga satuan *' : 'Perkiraan harga (boleh kosong)'}
                   </div>
                   <NumberInput className="input-field" value={b.unit_price}
                                onChange={(e) => ubah(b.kunci, { unit_price: e.target.value })} />
@@ -341,7 +342,9 @@ export default function PurchaseVoucherForm() {
           <span className="text-sm text-gray-500 dark:text-gray-400">
             {sudahDibeli ? 'Total bon' : 'Perkiraan total'}
           </span>
-          <span className="text-lg font-semibold tabular-nums text-gray-900 dark:text-white">{rp(total)}</span>
+          <span className="text-lg font-semibold tabular-nums text-gray-900 dark:text-white">
+            {!sudahDibeli && total <= 0 ? 'belum diketahui' : rp(total)}
+          </span>
         </div>
       </div>
 
@@ -400,7 +403,7 @@ export default function PurchaseVoucherForm() {
         <button type="button" className="btn-secondary"
                 onClick={() => navigate('/app/purchasing/bon-pembelian')}>Batal</button>
         <button type="submit" className="btn-primary disabled:opacity-50"
-                disabled={simpan || total <= 0 || buktiKurang.length > 0}>
+                disabled={simpan || (sudahDibeli && total <= 0) || buktiKurang.length > 0}>
           {simpan ? 'Mengajukan…' : (sudahDibeli ? 'Ajukan bon' : 'Ajukan permintaan')}
         </button>
       </div>

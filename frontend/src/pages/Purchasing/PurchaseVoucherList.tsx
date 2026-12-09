@@ -25,6 +25,7 @@ interface BonRow {
   reference_number: string | null
   notes: string | null
   total_amount: number
+  estimated_amount: number
   bukti_kurang: string[]
   status: string
   sudah_dibeli: boolean
@@ -66,7 +67,9 @@ const COLUMNS: ListColumn<BonRow>[] = [
   { key: 'beli_di', label: 'Beli di', value: (r) => beliDi(r) },
   { key: 'expense_kind_label', label: 'Keperluan', value: (r) => r.expense_kind_label || '' },
   { key: 'settlement_request', label: 'Uangnya dari', value: (r) => UANG_DARI[r.settlement_request || ''] || '' },
-  { key: 'total_amount', label: 'Nilai', type: 'number', value: (r) => r.total_amount },
+  { key: 'total_amount', label: 'Nilai', type: 'number',
+    value: (r) => (r.sudah_dibeli ? r.total_amount : r.estimated_amount),
+    exportValue: (r) => (r.sudah_dibeli ? r.total_amount : `${r.estimated_amount} (perkiraan)`) },
   { key: 'payment_method', label: 'Dijurnal ke', value: (r) => BAYAR[r.payment_method || ''] || '' },
   { key: 'reference_number', label: 'No. Nota', value: (r) => r.reference_number || '' },
   { key: 'notes', label: 'Keterangan', value: (r) => r.notes || '' },
@@ -326,8 +329,9 @@ export default function PurchaseVoucherList() {
 
       {bolehProses && perluSetuju.length > 0 && (
         <div className="rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900 dark:border-sky-900 dark:bg-sky-900/20 dark:text-sky-100">
-          {perluSetuju.length} permintaan belanja menunggu persetujuan — barangnya belum dibeli,
-          jadi belum ada notanya. Buka rinciannya untuk menyetujui.
+          {perluSetuju.length} permintaan belanja menunggu persetujuan, perkiraan{' '}
+          {money(perluSetuju.reduce((a, r) => a + (r.estimated_amount || 0), 0))} — barangnya
+          belum dibeli, jadi belum ada notanya. Buka rinciannya untuk menyetujui.
         </div>
       )}
       {bolehProses && menunggu.length > 0 && (
@@ -359,7 +363,12 @@ export default function PurchaseVoucherList() {
                 return (
                   <React.Fragment key={r.id}>
                     <tr className={['cancelled', 'ditolak'].includes(r.status) ? 'text-gray-400 dark:text-gray-500' : ''}>
-                      <td className="px-3 py-2 font-medium">{r.number}</td>
+                      <td className="px-3 py-2 font-medium">
+                        <button type="button" onClick={() => lihat(r)}
+                                className="text-primary-700 hover:underline dark:text-primary-300">
+                          {r.number}
+                        </button>
+                      </td>
                       <td className="px-3 py-2">{tanggal(r.voucher_date)}</td>
                       <td className="px-3 py-2">
                         {beliDi(r)}
@@ -371,7 +380,20 @@ export default function PurchaseVoucherList() {
                           {UANG_DARI[r.settlement_request || ''] || ''}
                         </div>
                       </td>
-                      <td className="px-3 py-2 text-right tabular-nums">{money(r.total_amount)}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">
+                        {r.sudah_dibeli ? money(r.total_amount)
+                          : r.estimated_amount > 0 ? (
+                            <span title="Barangnya belum dibeli - ini masih perkiraan">
+                              {money(r.estimated_amount)}
+                              <span className="block text-[10px] font-normal text-gray-400">perkiraan</span>
+                            </span>
+                          ) : (
+                            <span className="text-xs font-normal text-gray-400"
+                                  title="Harganya belum diisi - untuk pembelian lewat pemasok memang Finance yang tahu">
+                              belum diketahui
+                            </span>
+                          )}
+                      </td>
                       <td className="px-3 py-2">
                         <span className={`rounded-full px-2 py-0.5 text-xs ${STATUS[r.status]?.kelas || ''}`}>
                           {STATUS[r.status]?.label || r.status}
@@ -384,10 +406,12 @@ export default function PurchaseVoucherList() {
                         <div className="flex flex-wrap justify-end gap-2">
                           <button type="button" onClick={() => lihat(r)}
                                   className="text-xs font-medium text-primary-700 hover:underline dark:text-primary-300">
-                            {open === r.id ? 'Tutup'
-                              : r.status === 'diminta' && bolehProses ? 'Setujui'
-                              : ['diminta', 'disetujui'].includes(r.status) ? 'Sudah dibelanjakan'
-                              : bolehProses && r.status === 'dibelikan' ? 'Proses' : 'Rincian'}
+                            {open === r.id ? 'Tutup' : 'Rincian'}
+                            {open !== r.id && (
+                              r.status === 'diminta' && bolehProses ? ' · setujui'
+                                : ['diminta', 'disetujui'].includes(r.status) ? ' · catat belanja'
+                                : bolehProses && r.status === 'dibelikan' ? ' · jurnalkan' : ''
+                            )}
                           </button>
                           {r.status !== 'cancelled' && r.status !== 'ditolak' && (
                             <button type="button" onClick={() => batalkan(r)}

@@ -684,3 +684,40 @@ def test_permintaan_bisa_dibatalkan_pengajunya(client, auth_headers, dunia):
     r = client.post(f'/api/purchase-vouchers/{vid}/cancel', headers=auth_headers,
                     json={'reason': 'tidak jadi butuh'})
     assert r.status_code == 200 and r.get_json()['status'] == 'cancelled'
+
+
+def test_minta_dibelikan_boleh_tanpa_harga(client, auth_headers, dunia):
+    """Pemilik 2026-12-09: "kalo beli barang dari pemasok ga perlu isi jumlah
+    harga karena harga kan yg tau dari Finance/Purchasing"."""
+    r = _minta(client, auth_headers, dunia, source_type='supplier',
+               supplier_id=dunia['pemasok'].id, source_name='Toko Bon Jaya',
+               items=[{'item_name': 'Bearing 6205', 'quantity': 4,
+                       'notes': 'merek SKF, untuk mesin spunlace'}])
+    assert r.status_code == 201, r.get_json()
+    d = r.get_json()
+    assert d['status'] == 'diminta'
+    assert d['items'][0]['estimated_unit_price'] is None, 'harga kosong jangan jadi 0 karangan'
+    assert d['estimated_amount'] == 0
+
+
+def test_bon_yang_sudah_dibeli_tetap_wajib_berharga(client, auth_headers, dunia):
+    r = _ajukan(client, auth_headers, dunia,
+                items=[{'item_name': 'Obeng set', 'quantity': 1, 'notes': 'mata CRV'}])
+    assert r.status_code == 400
+    assert 'harga' in r.get_json()['error'].lower()
+
+
+def test_permintaan_tanpa_harga_tetap_bisa_diproses_sampai_jurnal(client, auth_headers, dunia):
+    vid = _minta(client, auth_headers, dunia, source_type='supplier',
+                 supplier_id=dunia['pemasok'].id, source_name='Toko Bon Jaya',
+                 items=[{'item_name': 'Bearing 6205', 'quantity': 4,
+                         'notes': 'merek SKF'}]).get_json()['id']
+    _setujui(client, auth_headers, vid)
+    r = _dibelanjakan(client, auth_headers, vid, 125000)
+    assert r.status_code == 200, r.get_json()
+    assert r.get_json()['total_amount'] == pytest.approx(500000)
+    _bukti_berkas(client, auth_headers, vid)
+    r = _proses(client, auth_headers, vid, payment_method='kas_bank',
+                bank_account_id=dunia['akun']['1101-B'].id,
+                lines={'1': {'account_id': dunia['akun']['620201-B'].id}})
+    assert r.status_code == 200, r.get_json()

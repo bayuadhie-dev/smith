@@ -436,9 +436,14 @@ def _baca_baris(data, sudah_dibeli=True):
         qty = _f(1 if mentah in (None, '') else mentah)
         if qty <= 0:
             raise BonError(f'Baris {n}: jumlah harus lebih dari 0')
-        harga = _f(b.get('unit_price'))
+        # Kosong berarti belum tahu harganya - sah untuk permintaan, tidak sah
+        # untuk barang yang sudah dibeli.
+        harga_mentah = b.get('unit_price')
+        harga = _f(harga_mentah)
         if harga < 0:
             raise BonError(f'Baris {n}: harga tidak boleh minus')
+        if sudah_dibeli and harga <= 0:
+            raise BonError(f'Baris {n}: isi harga yang Anda bayar')
 
         # Deskripsi wajib: yang belanja bukan yang minta, jadi "obeng set" saja
         # tidak cukup untuk dibawa ke toko (diminta pemilik 2026-12-09).
@@ -452,7 +457,7 @@ def _baca_baris(data, sudah_dibeli=True):
         keluar.append(PurchaseVoucherItem(
             line_number=n, product_id=pid, material_id=mid, item_name=nama[:255],
             quantity=qty, uom=(b.get('uom') or getattr(barang, 'primary_uom', None)),
-            estimated_unit_price=harga,
+            estimated_unit_price=(harga if harga_mentah not in (None, '') else None),
             # Barang yang belum dibeli belum punya harga sebenarnya - angka yang
             # diisi sekarang baru perkiraan, dan nilai bonnya nol sampai
             # betul-betul dibelanjakan.
@@ -572,10 +577,12 @@ def buat():
     sudah_dibeli = bool(data.get('sudah_dibeli'))
     kepala = _baca_kepala(data, sudah_dibeli)
     baris = _baca_baris(data, sudah_dibeli)
-    perkiraan = round(sum(float(b.estimated_unit_price or 0) * float(b.quantity) for b in baris), 2)
-    if perkiraan <= 0:
-        raise BonError('Isi harga barangnya - perkiraan pun boleh kalau belum dibeli')
+    # Harga TIDAK wajib di tahap permintaan: yang minta sering tidak tahu harga
+    # pemasok - itu yang tahu Finance/Purchasing (pemilik, 2026-12-09). Harga
+    # sebenarnya tetap wajib saat barangnya dicatat sudah dibelanjakan.
     total = round(sum(float(b.total_price) for b in baris), 2) if sudah_dibeli else 0
+    if sudah_dibeli and total <= 0:
+        raise BonError('Isi harga barangnya - bonnya menyebut barang sudah dibeli')
 
     v = PurchaseVoucher(
         number=generate_number_v2('purchase_voucher', 'BON', PurchaseVoucher, 'number',
