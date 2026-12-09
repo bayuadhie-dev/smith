@@ -597,11 +597,23 @@ def build_po_document_data(po, printed_by=None):
     words_name = {'IDR': 'rupiah', 'USD': 'dolar Amerika Serikat', 'EUR': 'euro', 'CNY': 'yuan',
                   'JPY': 'yen', 'SGD': 'dolar Singapura'}
 
+    # Mata uang asing dicetak dengan gaya internasional: US$ 23,714.92 - koma
+    # ribuan, titik desimal. Gaya Indonesia (23.713,92) di dokumen yang dibaca
+    # pemasok Tiongkok atau Eropa bisa terbaca dua puluh tiga ribu ATAU dua
+    # puluh tiga koma sekian (Finance, 2026-12-09).
+    asing = ccy != 'IDR'
+
     def money(v, force_decimals=False):
         n = float(v or 0)
-        decimals = 2 if (ccy != 'IDR' or force_decimals or n != int(n)) else 0
-        txt = f'{n:,.{decimals}f}'.replace(',', '_').replace('.', ',').replace('_', '.')
+        decimals = 2 if (asing or force_decimals or n != int(n)) else 0
+        txt = f'{n:,.{decimals}f}'
+        if not asing:
+            txt = txt.replace(',', '_').replace('.', ',').replace('_', '.')
         return f'{symbols.get(ccy, ccy)} {txt}'
+
+    def rupiah(v):
+        """Nilai setara rupiah - selalu gaya Indonesia, apa pun mata uang PO-nya."""
+        return 'Rp ' + f'{float(v or 0):,.0f}'.replace(',', '.')
 
     line_items = []
     for item in po.items:
@@ -629,10 +641,11 @@ def build_po_document_data(po, printed_by=None):
     kurs_text = ''
     if foreign:
         if po.status == 'draft' and not po.manual_exchange_rate:
-            kurs_text = 'Kurs belum dikunci'
+            kurs_text = 'Rate not locked yet' if asing else 'Kurs belum dikunci'
         else:
             r = float(po.manual_exchange_rate) if (po.status == 'draft' and po.manual_exchange_rate) else rate
-            kurs_text = f'Kurs 1 {ccy} = Rp {r:,.2f}'.replace(',', '_').replace('.', ',').replace('_', '.')
+            rp_kurs = f'{r:,.2f}'.replace(',', '_').replace('.', ',').replace('_', '.')
+            kurs_text = (f'Rate 1 {ccy} = Rp {rp_kurs}' if asing else f'Kurs 1 {ccy} = Rp {rp_kurs}')
 
     code = (po.ppn_code or (supplier.ppn_code if supplier else None) or 'Y') if po.is_taxable else None
     tax_pct = ppn_rate_for_code(code) if code else None
@@ -640,14 +653,18 @@ def build_po_document_data(po, printed_by=None):
     inclusive = bool(po.is_taxable and po.tax_inclusive)
     # same wording as the PO form ("Pajak (PPN)" block and its order summary)
     if not po.is_taxable:
-        tax_note = 'Tanpa pajak'
-        subtotal_label, tax_label = 'Subtotal', 'PPN'
+        tax_note = 'No tax' if asing else 'Tanpa pajak'
+        subtotal_label, tax_label = 'Subtotal', ('VAT' if asing else 'PPN')
     elif inclusive:
-        tax_note = f'Harga sudah termasuk pajak (PPN {code} - {rate_txt}%): PPN dipisahkan dari harga, total pembayaran tidak bertambah'
-        subtotal_label, tax_label = 'DPP (tanpa PPN)', f'PPN {rate_txt}% (termasuk)'
+        tax_note = (f'Prices include VAT ({code} - {rate_txt}%): VAT is shown separately, the amount payable does not change'
+                    if asing else
+                    f'Harga sudah termasuk pajak (PPN {code} - {rate_txt}%): PPN dipisahkan dari harga, total pembayaran tidak bertambah')
+        subtotal_label, tax_label = (('Taxable base', f'VAT {rate_txt}% (incl.)') if asing
+                                     else ('DPP (tanpa PPN)', f'PPN {rate_txt}% (termasuk)'))
     else:
-        tax_note = f'PPN {code} - {rate_txt}% ditambahkan di atas harga'
-        subtotal_label, tax_label = 'Subtotal', f'PPN {rate_txt}%'
+        tax_note = (f'VAT {code} - {rate_txt}% added on top of the prices' if asing
+                    else f'PPN {code} - {rate_txt}% ditambahkan di atas harga')
+        subtotal_label, tax_label = 'Subtotal', (f'VAT {rate_txt}%' if asing else f'PPN {rate_txt}%')
 
     # PPN per barang: bila ada baris dengan jenis PPN sendiri (atau tanpa PPN), ringkasan menyebut per barang
     item_codes = {(getattr(i, 'ppn_code', None) or code) for i in (po.items or [])} if po.is_taxable else set()
@@ -662,8 +679,9 @@ def build_po_document_data(po, printed_by=None):
     idr_text = ''
     if foreign and not (po.status == 'draft' and not po.manual_exchange_rate):
         r = float(po.manual_exchange_rate) if (po.status == 'draft' and po.manual_exchange_rate) else rate
-        idr_text = ('Setara Rp ' + f'{total * r:,.0f}'.replace(',', '.'))
-        tax_note += '. Setara Rp ' + f'{total * r:,.0f}'.replace(',', '.') + f' ({kurs_text})'
+        setara = rupiah(total * r)
+        idr_text = ('Equivalent to ' if asing else 'Setara ') + setara
+        tax_note += ('. Equivalent to ' if asing else '. Setara ') + setara + f' ({kurs_text})'
 
     pembuat = po.created_by_user or printed_by
     penyetuju_nama, penyetuju_jabatan = _penyetuju_cetak(po)
@@ -691,7 +709,7 @@ def build_po_document_data(po, printed_by=None):
         'tax_note': tax_note,
         'subtotal_label': subtotal_label,
         'tax_label': tax_label,
-        'terbilang': (_terbilang(total).strip().capitalize() + ' ' + words_name.get(ccy, ccy)) if total >= 1 else f'Nol {words_name.get(ccy, ccy)}',
+        'terbilang': _kata_nilai(total, ccy, asing, words_name),
         'line_items': line_items,
         'prepared_by_name': _nama_user(pembuat),
         'prepared_by_title': (pembuat.position or '') if pembuat else '',
@@ -1241,7 +1259,10 @@ def generate_purchase_order_document(po_id, user_id):
     if not po:
         raise ValueError('Purchase Order not found')
 
-    template = ensure_default_template(user_id, 'purchase_order')
+    # PO bermata uang asing memakai templatenya sendiri - isinya sama persis,
+    # hanya bahasanya Inggris (lihat build_po_fx).
+    jenis_template = 'purchase_order' if (po.currency or 'IDR').upper() == 'IDR' else 'purchase_order_fx'
+    template = ensure_default_template(user_id, jenis_template)
     doc_number = generate_number('DOC-PO', Document, 'document_number')
     document_data = build_po_document_data(po, printed_by=db.session.get(User, user_id) if user_id else None)
     supplier = po.supplier
@@ -1312,6 +1333,55 @@ def refresh_po_documents(user_id=None):
         n += 1
     db.session.commit()
     return n
+
+
+_EN_SATUAN = ('zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine',
+              'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen',
+              'seventeen', 'eighteen', 'nineteen')
+_EN_PULUHAN = ('', '', 'twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety')
+
+
+def _kata_nilai(total, ccy, asing, words_name):
+    """Baris terbilang: bahasa Inggris untuk dokumen bermata uang asing.
+
+    Sen/cent ikut disebut kalau ada - pada dokumen ekspor-impor dua angka di
+    belakang koma itu bagian dari nilai yang diverifikasi, bukan pembulatan.
+    """
+    nama_en = {'USD': 'US Dollars', 'EUR': 'Euro', 'CNY': 'Chinese Yuan',
+               'JPY': 'Japanese Yen', 'SGD': 'Singapore Dollars', 'IDR': 'Rupiah'}
+    if not asing:
+        return ((_terbilang(total).strip().capitalize() + ' ' + words_name.get(ccy, ccy))
+                if total >= 1 else f'Nol {words_name.get(ccy, ccy)}')
+    bulat = int(total)
+    sen = int(round((float(total) - bulat) * 100))
+    kata = _say_english(bulat).capitalize()
+    if sen:
+        kata += f' and {_say_english(sen)}/100'
+    return f'{kata} {nama_en.get(ccy, ccy)}'
+
+
+def _say_english(n):
+    """Angka jadi kata bahasa Inggris, untuk dokumen bermata uang asing.
+
+    Pemasok luar negeri tidak membaca "Dua puluh tiga ribu ... dolar Amerika
+    Serikat"; baris terbilang itu justru yang dipakai memverifikasi nilainya
+    (diminta Finance 2026-12-09).
+    """
+    n = int(n)
+    if n < 0:
+        return 'minus ' + _say_english(-n)
+    if n < 20:
+        return _EN_SATUAN[n]
+    if n < 100:
+        sisa = n % 10
+        return _EN_PULUHAN[n // 10] + (f'-{_EN_SATUAN[sisa]}' if sisa else '')
+    for batas, nama in ((1_000_000_000_000, 'trillion'), (1_000_000_000, 'billion'),
+                        (1_000_000, 'million'), (1_000, 'thousand'), (100, 'hundred')):
+        if n >= batas:
+            sisa = n % batas
+            depan = f'{_say_english(n // batas)} {nama}'
+            return depan + (f' {_say_english(sisa)}' if sisa else '')
+    return _EN_SATUAN[n]
 
 
 def _terbilang(n):

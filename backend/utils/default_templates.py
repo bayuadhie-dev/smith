@@ -232,6 +232,42 @@ def build_po():
     return o, 'A4', 'portrait', None, None
 
 
+# Label Indonesia -> Inggris untuk cetakan PO bermata uang asing. Tata letaknya
+# SATU sumber (build_po); yang diterjemahkan cuma tulisannya, supaya kalau
+# tata letaknya diubah suatu saat, versi asingnya ikut berubah sendiri.
+PO_LABEL_EN = {
+    'KEPADA SUPPLIER': 'TO SUPPLIER',
+    'Dibutuhkan': 'Required Date',
+    'Estimasi Kedatangan': 'Est. Arrival',
+    'Syarat Pembayaran': 'Payment Terms',
+    'Kirim Ke': 'Ship To',
+    'No.': 'No.', 'Kode': 'Code', 'Deskripsi': 'Description',
+    'Qty': 'Qty', 'Satuan': 'Unit', 'Harga': 'Price', 'Jumlah': 'Amount',
+    'Diskon': 'Discount', 'TOTAL': 'TOTAL',
+    'Terbilang:': 'Say:', 'Catatan:': 'Notes:',
+    'Dibuat oleh,': 'Prepared by,', 'Disetujui oleh,': 'Approved by,',
+    'Diterima oleh,': 'Received by,', 'Hormat kami,': 'Yours faithfully,',
+}
+
+
+def build_po_fx():
+    """Purchase Order untuk pemasok luar negeri.
+
+    Tata letaknya sama persis dengan PO rupiah - yang berbeda hanya bahasanya.
+    Angkanya sendiri sudah bergaya internasional dari pembangun datanya
+    (US$ 23,713.92), dan baris terbilangnya bahasa Inggris. Diminta Finance
+    2026-12-09: "ini kan ada bikin PO USD tp cetakannya masih IDR".
+    """
+    objs, kertas, arah, w, h = build_po()
+    for o in objs:
+        if o.get('elementType') == 'label' and o.get('text') in PO_LABEL_EN:
+            o['text'] = PO_LABEL_EN[o['text']]
+        if o.get('elementType') == 'repeating_table':
+            for c in o.get('columns', []):
+                c['label'] = PO_LABEL_EN.get(c.get('label'), c.get('label'))
+    return objs, kertas, arah, w, h
+
+
 def build_sales_order():
     """Cetakan Pesanan Penjualan - konfirmasi pesanan untuk pelanggan.
 
@@ -530,6 +566,7 @@ def build_kwitansi():
 DEFAULTS = {
     'invoice': ('Invoice Default', 'INVOICE_DEFAULT', build_invoice),
     'purchase_order': ('Purchase Order Default', 'PO_DEFAULT', build_po),
+    'purchase_order_fx': ('Purchase Order (Mata Uang Asing)', 'PO_FX_DEFAULT', build_po_fx),
     'sales_order': ('Pesanan Penjualan Default', 'SO_DEFAULT', build_sales_order),
     'sales_order_produksi': ('Pesanan Penjualan Produksi Default', 'SO_PROD_DEFAULT', build_sales_order_produksi),
     'purchase_invoice': ('Faktur Pembelian Default', 'PI_DEFAULT', build_purchase_invoice),

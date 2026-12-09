@@ -26,12 +26,17 @@ def test_po_document_foreign_currency(client, auth_headers, db_session, test_use
     from models.document_management import Document
     doc = Document.query.filter_by(reference_type='purchase_order', reference_id=po.id).first()
     d = doc.document_data
-    assert d['total_text'] == 'US$ 1.000,00'
-    assert d['line_items'][0]['unit_price_text'] == 'US$ 100,00'
+    # Sejak 2026-12-09 cetakan bermata uang asing bergaya internasional dan
+    # berbahasa Inggris: "US$ 1.000,00" di dokumen yang dibaca pemasok Tiongkok
+    # bisa terbaca seribu ATAU satu koma sekian (diminta Finance).
+    assert d['total_text'] == 'US$ 1,000.00'
+    assert d['line_items'][0]['unit_price_text'] == 'US$ 100.00'
     assert d['expected_date'] == '01-12-2026'
-    assert 'ditambahkan di atas harga' in d['tax_note'] and '11%' in d['tax_note'] and d['tax_label'] == 'PPN 11%'
+    assert 'added on top of the prices' in d['tax_note'] and '11%' in d['tax_note']
+    assert d['tax_label'] == 'VAT 11%'
     assert d['supplier_contact'].startswith('Attn: Mr Li')
-    assert 'US$ 1.000,00' in doc.html_content and 'Hangzhou Uji Textile' in doc.html_content
+    assert 'US$ 1,000.00' in doc.html_content and 'Hangzhou Uji Textile' in doc.html_content
+    assert 'Description' in doc.html_content and 'Deskripsi' not in doc.html_content
 
 
 def test_po_document_idr_no_tax(client, auth_headers, db_session, test_user):
