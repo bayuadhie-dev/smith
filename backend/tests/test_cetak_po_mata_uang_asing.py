@@ -53,9 +53,8 @@ def test_terbilang_bahasa_inggris_beserta_sennya(po_usd, db_session):
     po_usd.total_amount = 26322.45
     db_session.commit()
     d = _data(po_usd)
-    assert d['terbilang'].startswith('Twenty-six thousand three hundred twenty-two')
-    assert 'and forty-five/100' in d['terbilang']
-    assert d['terbilang'].endswith('US Dollars')
+    assert d['terbilang'] == ('Twenty-six thousand three hundred twenty-two US Dollars '
+                              'and forty-five cents only'), d['terbilang']
 
 
 def test_label_dan_catatan_bahasa_inggris(po_usd):

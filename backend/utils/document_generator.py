@@ -1350,15 +1350,21 @@ def _kata_nilai(total, ccy, asing, words_name):
     """
     nama_en = {'USD': 'US Dollars', 'EUR': 'Euro', 'CNY': 'Chinese Yuan',
                'JPY': 'Japanese Yen', 'SGD': 'Singapore Dollars', 'IDR': 'Rupiah'}
+    # Nama pecahannya ikut mata uangnya. Dulu ditulis gaya cek Amerika
+    # ("and ninety-two/100 US Dollars") - lazim di sana, membingungkan di
+    # dokumen ekspor-impor; yang baku menyebut sennya dan ditutup "only"
+    # supaya tidak bisa ditambahi (ditanyakan pemilik 2026-12-09: "/100?").
+    pecahan_en = {'USD': 'cents', 'SGD': 'cents', 'EUR': 'cents', 'CNY': 'fen'}
     if not asing:
         return ((_terbilang(total).strip().capitalize() + ' ' + words_name.get(ccy, ccy))
                 if total >= 1 else f'Nol {words_name.get(ccy, ccy)}')
     bulat = int(total)
     sen = int(round((float(total) - bulat) * 100))
-    kata = _say_english(bulat).capitalize()
-    if sen:
-        kata += f' and {_say_english(sen)}/100'
-    return f'{kata} {nama_en.get(ccy, ccy)}'
+    kata = f'{_say_english(bulat).capitalize()} {nama_en.get(ccy, ccy)}'
+    pecahan = pecahan_en.get(ccy)
+    if sen and pecahan:
+        kata += f' and {_say_english(sen)} {pecahan}'
+    return kata + ' only'
 
 
 def _say_english(n):
