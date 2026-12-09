@@ -690,7 +690,8 @@ def build_po_document_data(po, printed_by=None):
         'document_number': po.po_number,
         'hdr_no': f'No. {po.po_number}',
         'hdr_date': f"Tanggal: {fmt_date(po.order_date)}",
-        'hdr_extra': f'Mata Uang: {ccy}' + (f' ({kurs_text})' if kurs_text else ''),
+        'hdr_extra': (('Currency: ' if asing else 'Mata Uang: ') + ccy
+                      + (f' ({kurs_text})' if kurs_text else '')),
         'document_date': fmt_date(po.order_date),
         'required_date': fmt_date(po.required_date),
         'expected_date': fmt_date(po.expected_date),

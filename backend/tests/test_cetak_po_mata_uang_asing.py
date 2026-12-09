@@ -63,6 +63,7 @@ def test_label_dan_catatan_bahasa_inggris(po_usd):
     assert d['tax_label'] == 'VAT'
     assert d['tax_note'].startswith('No tax')
     assert 'Equivalent to Rp' in d['tax_note'], 'nilai setara rupiah tetap gaya Indonesia'
+    assert d['hdr_extra'].startswith('Currency: USD')
     assert 'Rate 1 USD = Rp 18.404,00' in d['hdr_extra']
 
 
