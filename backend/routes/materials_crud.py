@@ -6,6 +6,36 @@ from datetime import datetime
 from utils.timezone import get_local_now, get_local_today
 from utils.master_data_usage import get_usage
 
+
+from flask import current_app  # noqa: E402
+from sqlalchemy.exc import IntegrityError  # noqa: E402
+
+
+def _supplier_atau_kosong(nilai):
+    """(nomor_pemasok, pesan_galat). Keduanya None berarti "tanpa pemasok".
+
+    Layar material mengirim `supplier_id: 0` sebagai nilai awal "belum
+    dipilih". Diteruskan apa adanya, Postgres menolaknya (tidak ada pemasok
+    bernomor 0) dan yang sampai ke pemakai cuma "Request failed with status
+    code 500" - padahal dia tidak salah apa-apa (2026-12-09).
+
+    Keberadaan pemasoknya diperiksa di sini, bukan dibiarkan basis data yang
+    menolak: pesannya jadi kalimat yang bisa dikerjakan, dan perilakunya sama
+    di Postgres maupun sqlite.
+    """
+    from models.purchasing import Supplier
+
+    try:
+        n = int(nilai)
+    except (TypeError, ValueError):
+        return None, None
+    if n <= 0:
+        return None, None
+    if not db.session.get(Supplier, n):
+        return None, 'Pemasok yang dipilih tidak ada. Kosongkan pemasoknya atau pilih dari daftar.'
+    return n, None
+
+
 materials_crud_bp = Blueprint('materials_crud', __name__)
 
 @materials_crud_bp.route('/<int:material_id>/usage', methods=['GET'])
@@ -142,7 +172,13 @@ def update_material(material_id):
         if 'is_excluded_from_mrp' in data:
             material.is_excluded_from_mrp = bool(data['is_excluded_from_mrp'])
         if 'supplier_id' in data:
-            material.supplier_id = data['supplier_id']
+            # 0 dan '' berarti BELUM DIPILIH, bukan pemasok bernomor 0. Layar
+            # Material mengirim 0 sebagai nilai awal, dan Postgres menolaknya
+            # dengan pelanggaran kunci asing yang muncul sebagai galat 500
+            # berisi SQL mentah (2026-12-09).
+            material.supplier_id, galat_pemasok = _supplier_atau_kosong(data['supplier_id'])
+            if galat_pemasok:
+                return jsonify({'error': galat_pemasok}), 400
         if 'kelompok' in data:
             material.kelompok = data['kelompok']
         if 'ppn_code' in data:
@@ -171,6 +207,20 @@ def update_material(material_id):
             'message': 'Material updated successfully',
             'material_id': material.id
         }), 200
+    except IntegrityError as e:
+        # Galat kunci asing/kembar: yang sampai ke pemakai dulu cuma potongan
+        # SQL mentah lewat status 500, padahal ini isian yang bisa dia perbaiki.
+        db.session.rollback()
+        current_app.logger.warning('Material gagal disimpan: %s', e)
+        pesan = str(getattr(e, 'orig', e))
+        if 'supplier' in pesan:
+            kata = 'Pemasok yang dipilih tidak ada. Kosongkan pemasoknya atau pilih dari daftar.'
+        elif 'unique' in pesan.lower() or 'duplicate' in pesan.lower():
+            kata = 'Kode material itu sudah dipakai barang lain.'
+        else:
+            kata = ('Data material ditolak basis data - periksa pemasok, kategori, dan '
+                    'satuannya.')
+        return jsonify({'error': kata}), 400
     except Exception as e:
         db.session.rollback()
         return jsonify({'error': str(e)}), 500
@@ -237,6 +287,20 @@ def delete_material(material_id):
             'material_id': material_id,
             'can_delete': True
         }), 200
+    except IntegrityError as e:
+        # Galat kunci asing/kembar: yang sampai ke pemakai dulu cuma potongan
+        # SQL mentah lewat status 500, padahal ini isian yang bisa dia perbaiki.
+        db.session.rollback()
+        current_app.logger.warning('Material gagal disimpan: %s', e)
+        pesan = str(getattr(e, 'orig', e))
+        if 'supplier' in pesan:
+            kata = 'Pemasok yang dipilih tidak ada. Kosongkan pemasoknya atau pilih dari daftar.'
+        elif 'unique' in pesan.lower() or 'duplicate' in pesan.lower():
+            kata = 'Kode material itu sudah dipakai barang lain.'
+        else:
+            kata = ('Data material ditolak basis data - periksa pemasok, kategori, dan '
+                    'satuannya.')
+        return jsonify({'error': kata}), 400
     except Exception as e:
         db.session.rollback()
         return jsonify({'error': str(e)}), 500
@@ -269,6 +333,10 @@ def create_material():
         if existing:
             return jsonify({'error': 'Material code already exists'}), 400
         
+        _pemasok_baru, galat_pemasok = _supplier_atau_kosong(data.get('supplier_id'))
+        if galat_pemasok:
+            return jsonify({'error': galat_pemasok}), 400
+
         # Create new material
         material = Material(
             code=data['code'],
@@ -290,7 +358,7 @@ def create_material():
             safety_stock_qty=data.get('safety_stock_qty') if data.get('safety_stock_qty') not in ('', None) else None,
             safety_stock_days=data.get('safety_stock_days') if data.get('safety_stock_days') not in ('', None) else None,
             is_excluded_from_mrp=bool(data.get('is_excluded_from_mrp', False)),
-            supplier_id=data.get('supplier_id'),
+            supplier_id=_pemasok_baru,
             min_order_qty=data.get('min_order_qty') if data.get('min_order_qty') not in ('', None) else None,
             lot_sizing_procedure=(data.get('lot_sizing_procedure') or 'EX').upper(),
             fixed_lot_size=data.get('fixed_lot_size') if data.get('fixed_lot_size') not in ('', None) else None
@@ -309,6 +377,20 @@ def create_material():
             'message': 'Material created successfully',
             'material_id': material.id
         }), 201
+    except IntegrityError as e:
+        # Galat kunci asing/kembar: yang sampai ke pemakai dulu cuma potongan
+        # SQL mentah lewat status 500, padahal ini isian yang bisa dia perbaiki.
+        db.session.rollback()
+        current_app.logger.warning('Material gagal disimpan: %s', e)
+        pesan = str(getattr(e, 'orig', e))
+        if 'supplier' in pesan:
+            kata = 'Pemasok yang dipilih tidak ada. Kosongkan pemasoknya atau pilih dari daftar.'
+        elif 'unique' in pesan.lower() or 'duplicate' in pesan.lower():
+            kata = 'Kode material itu sudah dipakai barang lain.'
+        else:
+            kata = ('Data material ditolak basis data - periksa pemasok, kategori, dan '
+                    'satuannya.')
+        return jsonify({'error': kata}), 400
     except Exception as e:
         db.session.rollback()
         return jsonify({'error': str(e)}), 500

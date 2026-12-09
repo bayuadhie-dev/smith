@@ -130,6 +130,10 @@ const MaterialCreate: React.FC = () => {
         ...formData,
         safety_stock_qty: formData.safety_stock_qty === '' ? null : formData.safety_stock_qty,
         safety_stock_days: formData.safety_stock_days === '' ? null : formData.safety_stock_days,
+        // 0 berarti belum dipilih, bukan pemasok bernomor 0 - dikirim apa
+        // adanya, basis data menolaknya dan yang sampai ke pemakai cuma
+        // "status code 500" (2026-12-09).
+        supplier_id: Number(formData.supplier_id) > 0 ? formData.supplier_id : null,
       };
       const response = await axiosInstance.post('/api/materials/', payload);
       showSuccess('Material created successfully');
