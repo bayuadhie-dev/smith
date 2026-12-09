@@ -9,6 +9,7 @@ import {
   XMarkIcon
 } from '@heroicons/react/24/outline';
 import NumberInput from '../../components/ui/NumberInput'
+import { useUomOptions } from '../../hooks/useUomOptions';
 interface MaterialFormData {
   code: string;
   name: string;
@@ -94,9 +95,7 @@ const MaterialCreate: React.FC = () => {
     ]
   };
 
-  const uomOptions = [
-    'KG', 'GRAM', 'TON', 'LITER', 'ML', 'METER', 'CM', 'MM', 'PIECE', 'ROLL', 'SHEET'
-  ];
+  const uomOptions = useUomOptions(formData.primary_uom);
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
     const { name, value, type } = e.target;

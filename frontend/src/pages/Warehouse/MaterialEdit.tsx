@@ -9,6 +9,7 @@ import {
   XMarkIcon
 } from '@heroicons/react/24/outline';
 import NumberInput from '../../components/ui/NumberInput'
+import { useUomOptions } from '../../hooks/useUomOptions';
 interface Material {
   id: number;
   code: string;
@@ -77,9 +78,7 @@ const MaterialEdit: React.FC = () => {
     ]
   };
 
-  const uomOptions = [
-    'KG', 'GRAM', 'TON', 'LITER', 'ML', 'METER', 'CM', 'MM', 'PIECE', 'ROLL', 'SHEET'
-  ];
+  const uomOptions = useUomOptions(material.primary_uom);
 
   const fetchMaterial = async () => {
     try {
