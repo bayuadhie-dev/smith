@@ -3,21 +3,38 @@ from . import db
 
 
 class StockTransfer(db.Model):
-    """Pemindahan Barang antar lokasi/gudang. Nomor IT/MM/NNNN; tiap penerimaan di tujuan bernomor IT/MM/NNNN-n."""
+    """Pemindahan Barang antar lokasi/gudang. Nomor IT/YY/MM/NNN; tiap penerimaan di tujuan bernomor <nomor>-n.
+
+    Barang yang sudah dikirim tapi belum diterima ada di PERJALANAN: sudah
+    keluar dari stok gudang asal, belum masuk stok gudang tujuan. Jumlahnya
+    dihitung dari dokumen (quantity - received_quantity pada status shipped /
+    partial), karena tidak ada baris stok yang memegangnya - lihat
+    /api/stock-transfers/in-transit dan laporan Nilai Persediaan per gudang.
+    """
     __tablename__ = 'stock_transfers'
 
     id = db.Column(db.Integer, primary_key=True)
     transfer_number = db.Column(db.String(50), unique=True, nullable=False, index=True)
+    # Tanggal kejadiannya, bukan tanggal pencatatannya: pemindahan yang terjadi
+    # kemarin harus bisa dicatat hari ini dengan tanggal kemarin, supaya kartu
+    # stok bisa dicocokkan dengan catatan tulis tangan gudang.
+    transfer_date = db.Column(db.Date, nullable=True, index=True)
     source_type = db.Column(db.String(30), nullable=False, default='manual')  # material_issue, grn, manual
     source_id = db.Column(db.Integer, nullable=True)
     source_number = db.Column(db.String(100), nullable=True)
     from_location_id = db.Column(db.Integer, db.ForeignKey('warehouse_locations.id'), nullable=False)
     to_location_id = db.Column(db.Integer, db.ForeignKey('warehouse_locations.id'), nullable=False)
-    status = db.Column(db.String(20), nullable=False, default='draft')  # draft, shipped, partial, received, cancelled
+    status = db.Column(db.String(20), nullable=False, default='draft')  # draft, shipped, partial, received, cancelled, returned
     notes = db.Column(db.Text, nullable=True)
     created_by = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False)
     shipped_by = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
     shipped_at = db.Column(db.DateTime, nullable=True)
+    # Pengiriman yang tidak sampai (barang hilang di jalan, salah kirim)
+    # dikembalikan ke gudang asal - kalau tidak, dokumennya menggantung
+    # selamanya dan barangnya tidak ada di gudang mana pun.
+    returned_by = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
+    returned_at = db.Column(db.DateTime, nullable=True)
+    return_reason = db.Column(db.Text, nullable=True)
     created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
@@ -40,6 +57,10 @@ class StockTransferLine(db.Model):
     quantity = db.Column(db.Numeric(15, 4), nullable=False)
     received_quantity = db.Column(db.Numeric(15, 4), nullable=False, default=0)
     batch_number = db.Column(db.String(100), nullable=True)
+    # Status stok yang ikut berjalan bersama barangnya. Diisi saat dikirim dari
+    # baris stok asalnya, dan dipakai saat diterima: barang karantina harus
+    # tetap karantina di gudang tujuan, tidak boleh lebur jadi stok tersedia.
+    stock_status = db.Column(db.String(20), nullable=True)
 
     transfer = db.relationship('StockTransfer', back_populates='lines')
 
@@ -50,6 +71,7 @@ class StockTransferReceipt(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     transfer_id = db.Column(db.Integer, db.ForeignKey('stock_transfers.id', ondelete='CASCADE'), nullable=False, index=True)
     receipt_number = db.Column(db.String(60), unique=True, nullable=False, index=True)
+    receipt_date = db.Column(db.Date, nullable=True, index=True)
     to_location_id = db.Column(db.Integer, db.ForeignKey('warehouse_locations.id'), nullable=False)
     notes = db.Column(db.Text, nullable=True)
     received_by = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False)

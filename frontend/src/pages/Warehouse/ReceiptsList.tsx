@@ -69,7 +69,9 @@ export default function ReceiptsList() {
             {tools.rows.map((r) => {
               const og = ORIGIN[r.origin]
               const st = (r.origin === 'grn' ? GRN_STATUS : TRANSFER_STATUS)[r.status] || { label: r.status, cls: '' }
-              const pending = r.origin === 'transfer' && (r.status === 'shipped' || r.status === 'partial')
+              // Penandanya dari server: sejak layar ini memuat dokumen penerimaan
+              // DAN kiriman yang menunggu, status saja tidak cukup membedakan.
+              const pending = r.bisa_ambil
               return (
                 <tr key={`${r.origin}${r.id}`} className="hover:bg-gray-50 dark:hover:bg-gray-700/40">
                   <td className="px-4 py-2.5"><span className={`rounded-full px-2 py-0.5 text-xs font-medium ${og.cls}`}>{og.label}</span></td>

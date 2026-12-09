@@ -16,6 +16,7 @@ export const TRANSFER_STATUS: Record<string, { label: string; cls: string }> = {
   partial: { label: 'Diterima sebagian', cls: 'bg-purple-50 text-purple-700 dark:bg-purple-900/30 dark:text-purple-300' },
   received: { label: 'Diterima', cls: 'bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300' },
   cancelled: { label: 'Dibatalkan', cls: 'bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300' },
+  returned: { label: 'Dikembalikan ke asal', cls: 'bg-rose-50 text-rose-700 dark:bg-rose-900/30 dark:text-rose-300' },
 }
 const SOURCE: Record<string, string> = { material_issue: 'Permintaan Barang', grn: 'Penerimaan Barang', packing_list: 'Packing List', manual: 'Manual' }
 
@@ -47,6 +48,13 @@ export default function StockTransferList({ receiveMode = false }: { receiveMode
     return () => { alive = false; clearTimeout(t) }
   }, [status, receiveMode])
 
+  const [jalan, setJalan] = useState<any>(null)
+  useEffect(() => {
+    axiosInstance.get('/api/stock-transfers/in-transit')
+      .then((r) => setJalan(r.data))
+      .catch(() => undefined)
+  }, [rows.length])
+
   const tools = useListTools<Row>(rows, COLUMNS, { filename: receiveMode ? 'Penerimaan_Barang' : 'Pemindahan_Barang', initialSort: { key: 'created_at', dir: 'desc' } })
   const th = 'px-4 py-2.5 text-left text-xs font-medium text-gray-500 dark:text-gray-400'
   const fmtDate = (d: string) => new Date(d).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' })
@@ -58,6 +66,18 @@ export default function StockTransferList({ receiveMode = false }: { receiveMode
         subtitle={receiveMode ? 'Pemindahan yang sudah dikirim dan menunggu diterima di gudang tujuan' : 'Pindah barang antar gudang, dari Permintaan Barang atau Penerimaan Barang'}
         actions={!receiveMode ? <Link to="/app/warehouse/transfers/new" className="btn-primary">Pemindahan baru</Link> : undefined}
       />
+      {jalan?.total_quantity > 0 && (
+        <div className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900 dark:border-blue-900 dark:bg-blue-900/20 dark:text-blue-100">
+          <span className="font-medium">{jalan.total_quantity.toLocaleString('id-ID', { maximumFractionDigits: 3 })}</span>{' '}
+          barang dalam perjalanan dari {jalan.document_count} pengiriman — sudah keluar dari gudang asal,
+          belum masuk gudang tujuan, jadi tidak terhitung di stok gudang mana pun.
+          {jalan.lines?.[0]?.umur_hari > 3 && (
+            <span className="ml-1">
+              Yang terlama sudah {jalan.lines[0].umur_hari} hari ({jalan.lines[0].transfer_number}).
+            </span>
+          )}
+        </div>
+      )}
       <ListToolbar tools={tools} placeholder="Cari nomor pemindahan atau sumber" extra={
         !receiveMode ? (
           <select value={status} onChange={(e) => setStatus(e.target.value)} className="rounded-md border border-gray-300 bg-white px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-800 dark:text-white">

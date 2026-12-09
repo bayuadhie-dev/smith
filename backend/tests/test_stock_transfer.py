@@ -29,7 +29,11 @@ def test_transfer_ship_and_partial_receive(client, auth_headers, db_session, tes
     r = client.post('/api/stock-transfers', headers=auth_headers, json=body)
     assert r.status_code == 201, r.get_json()
     t = r.get_json()
-    assert re.fullmatch(r'IT/\d{2}/0001', t['transfer_number'])
+    # IT/YY/MM/NNN - bertahun sejak 2026-12-09. Sebelumnya 'IT/MM/NNNN' tanpa
+    # tahun, jadi Desember tahun ini tidak bisa dibedakan dari Desember tahun
+    # lalu, dan nomornya dihitung sendiri dengan SELECT max + 1 yang bertabrakan
+    # kalau dua orang menyimpan bersamaan.
+    assert re.fullmatch(r'IT/\d{2}/\d{2}/\d{3}', t['transfer_number'])
     assert client.post('/api/stock-transfers', headers=auth_headers, json={**body, 'to_location_id': a.id}).status_code == 400
 
     r = client.post(f"/api/stock-transfers/{t['id']}/ship", headers=auth_headers)

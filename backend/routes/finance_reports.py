@@ -866,6 +866,12 @@ def _inv_item_key(T):
     return case((T.product_id.isnot(None), T.product_id), else_=-T.material_id)
 
 
+def _inv_kunci_angka(key):
+    """(product_id, material_id) -> kunci angka yang dipakai _inv_item_key()."""
+    pid, mid = key
+    return pid if pid else (-mid if mid else None)
+
+
 def _inv_avg_cost():
     """Biaya rata-rata tertimbang penerimaan tiap barang (dari baris masuk yang punya biaya), dipakai untuk menilai baris tanpa biaya."""
     T = _inv_models()[0]
@@ -909,6 +915,67 @@ class _ZonaLuar:
     id = ZONA_LUAR
     code = 'LUAR'
     name = 'Gudang lain / nonaktif'
+
+
+# Barang yang sudah dikirim antar gudang tapi belum diterima: tidak dipegang
+# baris stok mana pun (keluar dari asal, belum masuk tujuan), jadi dulu hilang
+# dari laporan ini sama sekali - gudang asalnya sudah berkurang, tidak ada
+# kolom yang menampungnya, dan totalnya turun tanpa sebab yang kelihatan.
+ZONA_JALAN = 'jalan'
+
+
+class _ZonaJalan:
+    id = ZONA_JALAN
+    code = 'JALAN'
+    name = 'Dalam perjalanan'
+
+
+def _dalam_perjalanan(date_to):
+    """Kuantitas per barang yang masih di perjalanan pada satu tanggal.
+
+    Dikirim sampai tanggal itu, dikurangi yang sudah diterima sampai tanggal
+    itu - dihitung dari dokumennya, karena memang tidak ada baris stok yang
+    memegangnya.
+    """
+    from models.stock_transfer import (StockTransfer, StockTransferLine, StockTransferReceipt,
+                                       StockTransferReceiptLine)
+
+    keluar = {}
+    q = (db.session.query(StockTransferLine.material_id, StockTransferLine.product_id,
+                          func.coalesce(func.sum(StockTransferLine.quantity), 0))
+         .join(StockTransfer, StockTransfer.id == StockTransferLine.transfer_id)
+         .filter(StockTransfer.status.in_(('shipped', 'partial', 'received', 'returned')),
+                 StockTransfer.shipped_at.isnot(None)))
+    q = q.filter(func.coalesce(StockTransfer.transfer_date,
+                               func.date(StockTransfer.shipped_at)) <= date_to)
+    for mid, pid, qty in q.group_by(StockTransferLine.material_id, StockTransferLine.product_id).all():
+        keluar[(pid, mid)] = keluar.get((pid, mid), 0.0) + _f(qty)
+
+    masuk = {}
+    rq = (db.session.query(StockTransferLine.material_id, StockTransferLine.product_id,
+                           func.coalesce(func.sum(StockTransferReceiptLine.quantity), 0))
+          .join(StockTransferLine, StockTransferLine.id == StockTransferReceiptLine.line_id)
+          .join(StockTransferReceipt, StockTransferReceipt.id == StockTransferReceiptLine.receipt_id)
+          .filter(func.coalesce(StockTransferReceipt.receipt_date,
+                                func.date(StockTransferReceipt.received_at)) <= date_to))
+    for mid, pid, qty in rq.group_by(StockTransferLine.material_id, StockTransferLine.product_id).all():
+        masuk[(pid, mid)] = masuk.get((pid, mid), 0.0) + _f(qty)
+
+    # Yang sudah dikembalikan ke gudang asal bukan lagi di perjalanan.
+    kembali = {}
+    T = _inv_models()[0]
+    for pid, mid, qty in db.session.query(
+            T.product_id, T.material_id, func.coalesce(func.sum(T.quantity), 0)).filter(
+            T.reference_type == 'stock_transfer_return',
+            func.date(T.transaction_date) <= date_to).group_by(T.product_id, T.material_id).all():
+        kembali[(pid, mid)] = _f(qty)
+
+    hasil = {}
+    for key in set(keluar) | set(masuk):
+        sisa = keluar.get(key, 0.0) - masuk.get(key, 0.0) - kembali.get(key, 0.0)
+        if abs(sisa) >= 0.0005:
+            hasil[key] = sisa
+    return hasil
 
 
 def _inv_items(keys, group=None, q=None, semua=False):
@@ -1303,12 +1370,24 @@ def inventory_by_warehouse():
             unit = (tv / tq) if tq > 0 else masters.get(key, 0.0)
             for cell in cells.values():
                 cell[1] = cell[0] * unit
+    # Barang dalam perjalanan masuk kolomnya sendiri. Nilainya memakai dasar yang
+    # SAMA dengan sisa laporan ini (biaya rata-rata tertimbang penerimaan), jadi
+    # kuantitas dan rupiahnya tetap sejalan dengan kolom gudang lainnya.
+    jalan = _dalam_perjalanan(date_to)
+    if jalan:
+        satuan = {k: _f(v) for k, v in db.session.query(avg.c.k, avg.c.avg).all()}
+        for key, qty in jalan.items():
+            cell = agg.setdefault(key, {}).setdefault(ZONA_JALAN, [0.0, 0.0])
+            cell[0] += qty
+            cell[1] += qty * satuan.get(_inv_kunci_angka(key), 0.0)
+
     items = _inv_items(list(agg.keys()), group, q, semua=not hide_zero)
     for key in items:
         agg.setdefault(key, {})
     zone_ids = [z.id for z in zones]
     rows = []
     ada_di_luar = False
+    ada_di_jalan = False
     for key, meta in items.items():
         by_zone = {}
         total_q = total_v = 0.0
@@ -1321,8 +1400,17 @@ def inventory_by_warehouse():
         # ikut dijumlahkan ke total tapi tidak punya kolom, jadi barisnya
         # terbaca "2.400" di atas sambil semua gudangnya bergaris datar.
         # Sekarang dikumpulkan ke kolomnya sendiri supaya kelihatan.
+        jalan_q, jalan_v = agg[key].get(ZONA_JALAN, [0.0, 0.0])
+        if abs(jalan_q) >= 0.0005 or abs(jalan_v) >= 0.005:
+            ada_di_jalan = True
+        by_zone[ZONA_JALAN] = {'qty': round(jalan_q, 3), 'value': round(jalan_v, 2)}
+        total_q += jalan_q
+        total_v += jalan_v
+
         luar_q = luar_v = 0.0
         for zid, (cq, cv) in agg[key].items():
+            if zid in (ZONA_JALAN,):
+                continue
             if zid not in zone_ids:
                 luar_q += cq
                 luar_v += cv
@@ -1343,6 +1431,12 @@ def inventory_by_warehouse():
     else:
         for r in rows:
             r['by_zone'].pop(ZONA_LUAR, None)
+    if ada_di_jalan:
+        zones = list(zones) + [_ZonaJalan()]
+        zone_ids = zone_ids + [ZONA_JALAN]
+    else:
+        for r in rows:
+            r['by_zone'].pop(ZONA_JALAN, None)
     zone_totals = {str(zid): {'qty': round(sum(r['by_zone'][str(zid)]['qty'] for r in rows), 3), 'value': round(sum(r['by_zone'][str(zid)]['value'] for r in rows), 2)} for zid in zone_ids}
     totals = {'qty': round(sum(r['total_qty'] for r in rows), 3), 'value': round(sum(r['total_value'] for r in rows), 2)}
     if _wants_xlsx():

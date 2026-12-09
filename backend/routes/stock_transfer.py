@@ -1,7 +1,19 @@
-"""Pemindahan Barang (IT/MM/NNNN) dan Terima Barang (IT/MM/NNNN-n)."""
+"""Pemindahan Barang (IT/YY/MM/NNN) dan Terima Barang (<nomor>-n).
+
+Barang keluar dari gudang asal saat DIKIRIM dan masuk gudang tujuan saat
+DITERIMA. Di antara keduanya barangnya ada di perjalanan: tidak dipegang baris
+stok mana pun, jadi jumlahnya hanya bisa dibaca dari dokumen - lihat
+`in_transit()` dan laporan Nilai Persediaan per gudang.
+
+Tiga hal yang mudah salah dan dijaga di sini:
+- status stok ikut berjalan bersama barangnya (karantina tetap karantina);
+- baris stok yang sudah dinonaktifkan tidak pernah ditambahi (barangnya akan
+  hilang dari semua laporan);
+- jumlah yang dipindahkan tidak boleh melebihi sisa dokumen sumbernya.
+"""
 from datetime import datetime
 from decimal import Decimal
-from flask import Blueprint, request, jsonify
+from flask import Blueprint, current_app, jsonify, request
 from flask_jwt_extended import jwt_required, get_jwt_identity
 from sqlalchemy import func, or_
 from models import db
@@ -9,6 +21,7 @@ from models.stock_transfer import StockTransfer, StockTransferLine, StockTransfe
 from models.warehouse import WarehouseLocation, Inventory
 from models.material_issue import MaterialIssue, MaterialIssueItem
 from models.product import Material, Product
+from utils import generate_number_v2, tanggal_dokumen
 from utils.auth_decorators import require_permission
 from utils.inventory_helpers import record_inventory_transaction
 from utils.opname_lock import check_opname_lock
@@ -23,15 +36,29 @@ def _d(v):
     return Decimal(str(v or 0))
 
 
-def _next_number(now):
-    prefix = f'IT/{now.month:02d}/'
-    rows = db.session.query(StockTransfer.transfer_number).filter(StockTransfer.transfer_number.like(f'{prefix}%')).all()
-    top = 0
-    for (n,) in rows:
-        tail = n[len(prefix):]
-        if tail.isdigit():
-            top = max(top, int(tail))
-    return f'{prefix}{top + 1:04d}'
+def _next_number(tanggal):
+    """Nomor pemindahan: IT/YY/MM/NNN, ikut TANGGAL DOKUMEN.
+
+    Dulu dihitung sendiri dengan SELECT max + 1 dan tanpa tahun ('IT/12/0001'):
+    dua orang yang menyimpan pada saat yang sama mendapat nomor yang sama, dan
+    nomor Desember tahun ini tidak bisa dibedakan dari Desember tahun lalu.
+    generate_number_v2 memakai baris penghitung yang dikunci, sama seperti
+    dokumen lain di aplikasi ini.
+    """
+    return generate_number_v2('stock_transfer', 'IT', StockTransfer, 'transfer_number',
+                              style='slashed', tanggal=tanggal)
+
+
+def _waktu_dokumen(tanggal):
+    """Tanggal dokumen jadi waktu mutasi. Kalau tanggalnya hari ini, pakai jam
+    sekarang supaya urutan kartu stok dalam satu hari tetap benar; kalau
+    bertanggal mundur, pakai akhir hari itu."""
+    if not tanggal:
+        return None
+    sekarang = get_local_now()
+    if tanggal == sekarang.date():
+        return sekarang
+    return datetime.combine(tanggal, datetime.max.time().replace(microsecond=0))
 
 
 def _loc_label(loc):
@@ -44,27 +71,82 @@ def _loc_label(loc):
 def _line_dict(l):
     return {'id': l.id, 'material_id': l.material_id, 'product_id': l.product_id, 'item_code': l.item_code, 'item_name': l.item_name,
             'uom': l.uom, 'quantity': float(l.quantity), 'received_quantity': float(l.received_quantity or 0),
-            'outstanding': float(_d(l.quantity) - _d(l.received_quantity)), 'batch_number': l.batch_number}
+            'outstanding': float(_d(l.quantity) - _d(l.received_quantity)), 'batch_number': l.batch_number,
+            'stock_status': l.stock_status}
 
 
 def _dict(t, full=False):
+    # Lokasi penerimaan yang SEBENARNYA: penerimaan boleh dialihkan ke gudang
+    # lain, dan kalau itu tidak ikut terbaca, daftar dan laporan menyebut tujuan
+    # rencana yang sudah tidak benar.
+    diterima_di = []
+    for r in t.receipts:
+        lab = _loc_label(r.to_location)
+        if lab and lab not in diterima_di:
+            diterima_di.append(lab)
     d = {'id': t.id, 'transfer_number': t.transfer_number, 'source_type': t.source_type, 'source_id': t.source_id,
          'source_number': t.source_number, 'from_location_id': t.from_location_id, 'to_location_id': t.to_location_id,
          'from_label': _loc_label(t.from_location), 'to_label': _loc_label(t.to_location), 'status': t.status, 'notes': t.notes,
+         'transfer_date': t.transfer_date.isoformat() if t.transfer_date else None,
+         'received_locations': diterima_di,
+         'outstanding': float(sum((_d(l.quantity) - _d(l.received_quantity) for l in t.lines), Decimal('0'))),
+         'return_reason': t.return_reason,
          'shipped_at': t.shipped_at.isoformat() if t.shipped_at else None, 'created_at': t.created_at.isoformat() if t.created_at else None,
          'line_count': len(t.lines), 'receipt_count': len(t.receipts)}
     if full:
         d['lines'] = [_line_dict(l) for l in t.lines]
-        d['receipts'] = [{'id': r.id, 'receipt_number': r.receipt_number, 'received_at': r.received_at.isoformat(), 'to_label': _loc_label(r.to_location),
+        d['receipts'] = [{'id': r.id, 'receipt_number': r.receipt_number, 'received_at': r.received_at.isoformat(),
+                          'receipt_date': r.receipt_date.isoformat() if r.receipt_date else None,
+                          'to_label': _loc_label(r.to_location),
                           'notes': r.notes, 'lines': [{'line_id': rl.line_id, 'quantity': float(rl.quantity)} for rl in r.lines]} for r in t.receipts]
     return d
 
 
-def _already_transferred(source_type, source_id, material_id, product_id):
+def _already_transferred(source_type, source_id, material_id, product_id, from_location_id=None):
     q = db.session.query(db.func.coalesce(db.func.sum(StockTransferLine.quantity), 0)).join(StockTransfer).filter(
-        StockTransfer.source_type == source_type, StockTransfer.source_id == source_id, StockTransfer.status != 'cancelled')
+        StockTransfer.source_type == source_type, StockTransfer.source_id == source_id,
+        StockTransfer.status.notin_(('cancelled', 'returned')))
+    if from_location_id:
+        q = q.filter(StockTransfer.from_location_id == from_location_id)
     q = q.filter(StockTransferLine.material_id == material_id) if material_id else q.filter(StockTransferLine.product_id == product_id)
     return _d(q.scalar())
+
+
+def _sisa_dokumen(source_type, source_id, from_location_id=None):
+    """Sisa yang belum dipindahkan per barang untuk satu dokumen sumber.
+
+    Angka yang SAMA dengan yang dipakai mengisi layar - dipakai juga untuk
+    memeriksa saat menyimpan, karena dulu layarnya saja yang dibatasi: lewat
+    API, 900 kg bisa dipindahkan atas penerimaan yang isinya 10 kg.
+    """
+    from models.purchasing import GoodsReceivedNote
+
+    sisa = {}
+    if source_type == 'material_issue':
+        mi = db.session.get(MaterialIssue, source_id)
+        for it in (mi.items if mi else []):
+            if not (it.material_id or it.product_id):
+                continue
+            k = (it.material_id, it.product_id)
+            sisa[k] = sisa.get(k, Decimal('0')) + _d(it.required_quantity) - _d(it.issued_quantity)
+    elif source_type == 'grn':
+        g = db.session.get(GoodsReceivedNote, source_id)
+        for it in (g.items if g else []):
+            if not (it.material_id or it.product_id):
+                continue
+            if from_location_id and it.location_id and int(it.location_id) != int(from_location_id):
+                continue
+            k = (it.material_id, it.product_id)
+            sisa[k] = sisa.get(k, Decimal('0')) + _d(it.quantity_accepted)
+    elif source_type == 'packing_list':
+        from models.production import PackingList, WorkOrder
+        pl = db.session.get(PackingList, source_id)
+        wo = db.session.get(WorkOrder, pl.work_order_id) if pl else None
+        if wo:
+            sisa[(None, wo.product_id)] = _d(wo.quantity_good or wo.quantity_produced or 0)
+    for (mid, pid) in list(sisa):
+        sisa[(mid, pid)] -= _already_transferred(source_type, source_id, mid, pid, from_location_id)
+    return sisa
 
 
 @stock_transfer_bp.route('/sources', methods=['GET'])
@@ -77,33 +159,47 @@ def sources():
     for mi in MaterialIssue.query.filter(MaterialIssue.status.in_(['pending', 'approved', 'issued'])).order_by(MaterialIssue.id.desc()).limit(200).all():
         lines = []
         for it in mi.items:
-            rem = _d(it.required_quantity) - _already_transferred('material_issue', mi.id, it.material_id, it.product_id)
+            # Yang sudah DIKELUARKAN ikut dikurangi. Pengeluaran permintaan
+            # barang memotong stok lewat FIFO (pemakaian produksi), jadi
+            # menawarkan qty-nya lagi di sini berarti memindahkan barang untuk
+            # permintaan yang sudah dilayani - dua kali untuk satu permintaan.
+            rem = (_d(it.required_quantity) - _d(it.issued_quantity)
+                   - _already_transferred('material_issue', mi.id, it.material_id, it.product_id))
             if rem > 0 and (it.material_id or it.product_id):
                 item = db.session.get(Material, it.material_id) if it.material_id else db.session.get(Product, it.product_id)
                 lines.append({'material_id': it.material_id, 'product_id': it.product_id, 'item_code': getattr(item, 'code', None),
                               'item_name': it.description, 'uom': it.uom, 'quantity': float(rem), 'batch_number': it.batch_number})
         if lines:
-            out.append({'source_type': 'material_issue', 'source_id': mi.id, 'source_number': mi.issue_number, 'from_location_id': None, 'lines': lines})
+            out.append({'source_type': 'material_issue', 'source_id': mi.id, 'key': f'material_issue:{mi.id}',
+                        'source_number': mi.issue_number, 'from_location_id': None, 'lines': lines})
     for g in GoodsReceivedNote.query.filter(GoodsReceivedNote.status == 'approved').order_by(GoodsReceivedNote.id.desc()).limit(200).all():
-        lines, loc = [], None
+        # DIPECAH PER LOKASI. Satu penerimaan bisa menaruh barangnya di beberapa
+        # gudang; dulu lokasi item PERTAMA dipakai untuk seluruh baris, jadi
+        # baris dari gudang lain pasti gagal saat dikirim ("stok tidak cukup")
+        # tanpa petunjuk apa pun.
+        per_lokasi = {}
         for it in g.items:
             if not it.location_id or not (it.material_id or it.product_id):
                 continue
             rem = _d(it.quantity_accepted) - _already_transferred('grn', g.id, it.material_id, it.product_id)
-            if rem > 0:
-                loc = loc or it.location_id
-                # Baris penerimaan tidak menyimpan kode barang sendiri - kodenya
-                # ada di master yang ditunjuknya. Membaca `it.item_code` membuat
-                # SELURUH daftar sumber gagal (500), jadi layar Pemindahan Barang
-                # tampak kosong sama sekali: tidak ada penerimaan, tidak ada
-                # permintaan, tidak ada packing list. Ketahuan 2026-11-26.
-                master = it.material or it.product
-                lines.append({'material_id': it.material_id, 'product_id': it.product_id,
-                              'item_code': getattr(master, 'code', None),
-                              'item_name': it.item_name or getattr(master, 'name', None),
-                              'uom': it.uom, 'quantity': float(rem), 'batch_number': it.batch_number})
-        if lines:
-            out.append({'source_type': 'grn', 'source_id': g.id, 'source_number': g.grn_number, 'from_location_id': loc, 'lines': lines})
+            if rem <= 0:
+                continue
+            # Baris penerimaan tidak menyimpan kode barang sendiri - kodenya
+            # ada di master yang ditunjuknya. Membaca `it.item_code` membuat
+            # SELURUH daftar sumber gagal (500), jadi layar Pemindahan Barang
+            # tampak kosong sama sekali: tidak ada penerimaan, tidak ada
+            # permintaan, tidak ada packing list. Ketahuan 2026-11-26.
+            master = it.material or it.product
+            per_lokasi.setdefault(it.location_id, []).append(
+                {'material_id': it.material_id, 'product_id': it.product_id,
+                 'item_code': getattr(master, 'code', None),
+                 'item_name': it.item_name or getattr(master, 'name', None),
+                 'uom': it.uom, 'quantity': float(rem), 'batch_number': it.batch_number})
+        for loc_id, lines in per_lokasi.items():
+            label = _loc_label(db.session.get(WarehouseLocation, loc_id))
+            out.append({'source_type': 'grn', 'source_id': g.id, 'key': f'grn:{g.id}:{loc_id}',
+                        'source_number': g.grn_number if len(per_lokasi) == 1 else f'{g.grn_number} - {label}',
+                        'from_location_id': loc_id, 'lines': lines})
     from models.production import PackingList, WorkOrder
     for pl in PackingList.query.filter(PackingList.total_karton > 0).order_by(PackingList.id.desc()).limit(200).all():
         wo = db.session.get(WorkOrder, pl.work_order_id)
@@ -112,7 +208,8 @@ def sources():
         qty = _d(wo.quantity_good or wo.quantity_produced or 0)
         rem = qty - _already_transferred('packing_list', pl.id, None, wo.product_id)
         if rem > 0:
-            out.append({'source_type': 'packing_list', 'source_id': pl.id, 'source_number': f'Packing List {wo.wo_number}', 'spk_number': wo.wo_number,
+            out.append({'source_type': 'packing_list', 'source_id': pl.id, 'key': f'packing_list:{pl.id}',
+                        'source_number': f'Packing List {wo.wo_number}', 'spk_number': wo.wo_number,
                         'from_location_id': None,
                         'lines': [{'material_id': None, 'product_id': wo.product_id, 'item_code': wo.product.code, 'item_name': wo.product.name,
                                    'uom': wo.uom, 'quantity': float(rem), 'batch_number': None}]})
@@ -133,13 +230,13 @@ def location_stock(loc_id):
     """
     baris = []
     for inv in (Inventory.query
-                .filter(Inventory.location_id == loc_id, Inventory.quantity_available > 0)
+                .filter(Inventory.location_id == loc_id, Inventory.quantity_available > 0,
+                        Inventory.is_active.is_(True))
                 .all()):
         obj = (db.session.get(Material, inv.material_id) if inv.material_id
                else db.session.get(Product, inv.product_id) if inv.product_id else None)
         if obj is None:
             continue
-        jenis_fg = getattr(obj, 'material_type', None) == 'finished_goods'
         baris.append({
             'material_id': inv.material_id, 'product_id': inv.product_id,
             'item_code': getattr(obj, 'code', None), 'item_name': getattr(obj, 'name', None),
@@ -147,9 +244,6 @@ def location_stock(loc_id):
             'quantity': float(inv.quantity_available or 0),
             'batch_number': inv.batch_number,
             'stock_status': inv.stock_status,
-            # Barang jadi tetap wajib lewat Packing List - ditandai di sini supaya
-            # layarnya bisa menjelaskan, bukan baru ditolak waktu disimpan.
-            'butuh_packing_list': jenis_fg,
         })
     baris.sort(key=lambda b: ((b['item_name'] or ''), (b['batch_number'] or '')))
     return jsonify({'lines': baris}), 200
@@ -196,6 +290,18 @@ def create_transfer():
             return jsonify({'error': 'Pilih gudang/lokasi asal dan tujuan'}), 400
         if int(frm) == int(to):
             return jsonify({'error': 'Lokasi asal dan tujuan tidak boleh sama'}), 400
+        for loc_id, label in ((frm, 'asal'), (to, 'tujuan')):
+            loc = db.session.get(WarehouseLocation, int(loc_id))
+            if not loc:
+                return jsonify({'error': f'Gudang/lokasi {label} tidak ditemukan'}), 400
+            if not loc.is_active:
+                return jsonify({'error': f'Gudang/lokasi {label} sudah tidak aktif'}), 400
+        tanggal = tanggal_dokumen(d.get('transfer_date'))
+        if d.get('transfer_date') and not tanggal:
+            return jsonify({'error': 'Tanggal pemindahan tidak valid'}), 400
+        tanggal = (tanggal.date() if hasattr(tanggal, 'date') else tanggal) or get_local_now().date()
+        if tanggal > get_local_now().date():
+            return jsonify({'error': 'Tanggal pemindahan tidak boleh di masa depan'}), 400
         lines_in = d.get('lines') or []
         if not lines_in:
             return jsonify({'error': 'Minimal satu barang'}), 400
@@ -221,26 +327,54 @@ def create_transfer():
             src_no = f'Packing List {wo.wo_number}'
         elif stype != 'manual':
             return jsonify({'error': 'Sumber tidak dikenal'}), 400
-        if stype != 'packing_list':
-            fg_ids = [l.get('product_id') for l in lines_in if l.get('product_id')]
-            if fg_ids and Product.query.filter(Product.id.in_(fg_ids), Product.material_type == 'finished_goods').first():
-                msg = 'Pemindahan barang jadi (FG) wajib dari Packing List sebagai dokumen release dan serah terima produksi ke gudang.'
-                return jsonify({'error': msg}), 400
-        t = StockTransfer(transfer_number=_next_number(get_local_now()), source_type=stype, source_id=sid if stype != 'manual' else None,
+        # Barang jadi TIDAK lagi diwajibkan lewat Packing List. Packing List itu
+        # dokumen PENGIRIMAN - isinya pemeriksaan per karton (nomor karton,
+        # bobot karton, nomor batch di karton), bukan serah terima produksi ke
+        # gudang. Mewajibkannya membuat relokasi barang jadi antar gudang
+        # (gudang penuh, pindah ke gudang ekspor) tidak mungkin dilakukan sama
+        # sekali, karena Packing List-nya memang tidak ada. Dikoreksi pemilik
+        # 2026-12-09. Pemindahan hanya menggeser stok yang SUDAH ada, jadi ini
+        # tidak bisa memunculkan barang jadi dari ketiadaan.
+
+        # Sisa dokumen sumber diperiksa di sini, bukan cuma dibatasi di layar:
+        # lewat API, 900 kg pernah bisa dipindahkan atas penerimaan berisi 10 kg.
+        sisa = _sisa_dokumen(stype, sid, int(frm)) if stype != 'manual' else None
+
+        t = StockTransfer(transfer_number=_next_number(tanggal), transfer_date=tanggal,
+                          source_type=stype, source_id=sid if stype != 'manual' else None,
                           source_number=src_no, from_location_id=int(frm), to_location_id=int(to), status='draft',
                           notes=d.get('notes'), created_by=user_id)
+        diminta = {}
         for l in lines_in:
             qty = _d(l.get('quantity'))
-            if qty <= 0 or not (l.get('material_id') or l.get('product_id')):
+            mid, pid = l.get('material_id'), l.get('product_id')
+            if qty <= 0 or not (mid or pid):
                 return jsonify({'error': 'Setiap baris butuh barang dan qty lebih dari 0'}), 400
-            t.lines.append(StockTransferLine(material_id=l.get('material_id'), product_id=l.get('product_id'), item_code=l.get('item_code'),
-                                             item_name=l.get('item_name') or '-', uom=l.get('uom'), quantity=qty, batch_number=l.get('batch_number') or None))
+            if mid and pid:
+                return jsonify({'error': 'Satu baris tidak boleh sekaligus bahan dan produk'}), 400
+            barang = db.session.get(Material, int(mid)) if mid else db.session.get(Product, int(pid))
+            if not barang:
+                return jsonify({'error': f'Barang pada baris "{l.get("item_name") or "-"}" tidak ditemukan'}), 400
+            if sisa is not None:
+                k = (int(mid) if mid else None, int(pid) if pid else None)
+                diminta[k] = diminta.get(k, Decimal('0')) + qty
+                if diminta[k] > sisa.get(k, Decimal('0')) + Q:
+                    return jsonify({'error': f'{barang.name}: sisa yang belum dipindahkan dari '
+                                             f'{src_no} hanya {float(sisa.get(k, 0)):g} {barang.primary_uom or ""}'
+                                             .strip()}), 400
+            t.lines.append(StockTransferLine(material_id=mid, product_id=pid,
+                                             item_code=l.get('item_code') or barang.code,
+                                             item_name=l.get('item_name') or barang.name,
+                                             uom=l.get('uom') or barang.primary_uom, quantity=qty,
+                                             batch_number=l.get('batch_number') or None))
         db.session.add(t)
         db.session.commit()
         return jsonify({'message': f'Pemindahan {t.transfer_number} dibuat', **_dict(t, full=True)}), 201
-    except Exception as e:
+    except Exception:
         db.session.rollback()
-        return jsonify({'error': str(e)}), 500
+        current_app.logger.exception('Gagal membuat pemindahan barang')
+        return jsonify({'error': 'Pemindahan gagal disimpan. Periksa isian barang dan gudangnya; '
+                                 'kalau tetap gagal, laporkan nomor waktunya supaya bisa dilacak di log.'}), 500
 
 
 @stock_transfer_bp.route('/<int:tid>/ship', methods=['POST'])
@@ -262,8 +396,12 @@ def ship_transfer(tid):
         new_lines = []
         for l in list(t.lines):
             need = _d(l.quantity)
+            # is_active ikut disaring: baris stok yang sudah dinonaktifkan tidak
+            # boleh dikuras diam-diam - isinya tidak terbaca laporan mana pun,
+            # jadi mengambil dari situ membuat selisih yang tidak bisa dijelaskan.
             q = Inventory.query.filter(Inventory.location_id == t.from_location_id, Inventory.material_id == l.material_id,
-                                       Inventory.product_id == l.product_id, Inventory.quantity_available > 0)
+                                       Inventory.product_id == l.product_id, Inventory.quantity_available > 0,
+                                       Inventory.is_active.is_(True))
             if l.batch_number:
                 q = q.filter(Inventory.batch_number == l.batch_number)
             rows = q.order_by(Inventory.expiry_date.asc().nullslast(), Inventory.id.asc()).with_for_update().all()
@@ -283,12 +421,16 @@ def ship_transfer(tid):
                                              product_id=l.product_id, from_location_id=t.from_location_id, to_location_id=t.to_location_id,
                                              batch_number=r.batch_number, lot_number=r.lot_number, reference_type='stock_transfer',
                                              reference_id=t.id, reference_number=t.transfer_number, created_by=user_id,
+                                             transaction_date=_waktu_dokumen(t.transfer_date),
                                              notes=f'Pemindahan {t.transfer_number}')
+                # Status stok ikut berjalan bersama barangnya: barang karantina
+                # harus tetap karantina di gudang tujuan.
                 if first:
-                    l.quantity, l.batch_number, first = take, r.batch_number, False
+                    l.quantity, l.batch_number, l.stock_status, first = take, r.batch_number, r.stock_status, False
                 else:
                     new_lines.append(StockTransferLine(transfer_id=t.id, material_id=l.material_id, product_id=l.product_id, item_code=l.item_code,
-                                                       item_name=l.item_name, uom=l.uom, quantity=take, batch_number=r.batch_number))
+                                                       item_name=l.item_name, uom=l.uom, quantity=take, batch_number=r.batch_number,
+                                                       stock_status=r.stock_status))
                 need -= take
         for nl in new_lines:
             t.lines.append(nl)
@@ -314,9 +456,21 @@ def receive_transfer(tid):
         if t.status not in ('shipped', 'partial'):
             return jsonify({'error': 'Pemindahan ini belum dikirim atau sudah diterima semua'}), 400
         to_loc = int(d.get('to_location_id') or t.to_location_id)
+        lok_tujuan = db.session.get(WarehouseLocation, to_loc)
+        if not lok_tujuan or not lok_tujuan.is_active:
+            return jsonify({'error': 'Gudang/lokasi penerimaan tidak ditemukan atau sudah tidak aktif'}), 400
         lock = check_opname_lock(location_id=to_loc)
         if lock['locked']:
             return jsonify({'error': lock['message']}), 423
+        tgl = tanggal_dokumen(d.get('receipt_date'))
+        if d.get('receipt_date') and not tgl:
+            return jsonify({'error': 'Tanggal penerimaan tidak valid'}), 400
+        tgl = (tgl.date() if hasattr(tgl, 'date') else tgl) or get_local_now().date()
+        if tgl > get_local_now().date():
+            return jsonify({'error': 'Tanggal penerimaan tidak boleh di masa depan'}), 400
+        if t.transfer_date and tgl < t.transfer_date:
+            return jsonify({'error': f'Tanggal penerimaan tidak boleh mendahului tanggal '
+                                     f'pengirimannya ({t.transfer_date:%d-%m-%Y})'}), 400
         by_id = {l.id: l for l in t.lines}
         picks = [(by_id.get(int(x.get('line_id'))), _d(x.get('quantity'))) for x in (d.get('lines') or []) if _d(x.get('quantity')) > 0]
         if not picks or any(l is None for l, _ in picks):
@@ -324,7 +478,16 @@ def receive_transfer(tid):
         for l, qty in picks:
             if qty > _d(l.quantity) - _d(l.received_quantity) + Q:
                 return jsonify({'error': f'Qty {l.item_name} melebihi sisa yang belum diterima'}), 400
-        receipt = StockTransferReceipt(transfer_id=t.id, receipt_number=f'{t.transfer_number}-{len(t.receipts) + 1}', to_location_id=to_loc,
+        # Urutan penerimaan dihitung dari nomor yang SUDAH ada, bukan dari jumlah
+        # barisnya - supaya tidak mengulang nomor kalau suatu saat ada baris
+        # penerimaan yang dibuang.
+        urut = 0
+        for r_ in t.receipts:
+            ekor = (r_.receipt_number or '').rsplit('-', 1)[-1]
+            if ekor.isdigit():
+                urut = max(urut, int(ekor))
+        receipt = StockTransferReceipt(transfer_id=t.id, receipt_number=f'{t.transfer_number}-{urut + 1}',
+                                       receipt_date=tgl, to_location_id=to_loc,
                                        notes=d.get('notes'), received_by=user_id)
         db.session.add(receipt)
         db.session.flush()
@@ -332,8 +495,15 @@ def receive_transfer(tid):
         for l, qty in picks:
             src = Inventory.query.filter_by(location_id=t.from_location_id, material_id=l.material_id, product_id=l.product_id,
                                             batch_number=l.batch_number).first()
+            status = l.stock_status or (src.stock_status if src else 'available')
+            # Baris tujuan dicari dengan STATUS yang sama dan hanya yang AKTIF:
+            #  - tanpa status, barang karantina dijumlahkan ke baris 'available'
+            #    dan jadi stok siap pakai hanya karena dipindah gudang;
+            #  - tanpa is_active, barangnya masuk ke baris nonaktif yang tidak
+            #    terbaca laporan mana pun - diterima tapi hilang dari sistem.
             inv = Inventory.query.filter_by(location_id=to_loc, material_id=l.material_id, product_id=l.product_id,
-                                            batch_number=l.batch_number).with_for_update().first()
+                                            batch_number=l.batch_number, stock_status=status,
+                                            is_active=True).with_for_update().first()
             if inv:
                 inv.quantity_on_hand = _d(inv.quantity_on_hand) + qty
                 inv.quantity_available = _d(inv.quantity_available) + qty
@@ -341,7 +511,7 @@ def receive_transfer(tid):
                 db.session.add(Inventory(material_id=l.material_id, product_id=l.product_id, location_id=to_loc, quantity_on_hand=qty,
                                          quantity_available=qty, batch_number=l.batch_number, lot_number=src.lot_number if src else None,
                                          production_date=src.production_date if src else None, expiry_date=src.expiry_date if src else None,
-                                         stock_status=src.stock_status if src else 'available', is_active=True, created_by=user_id))
+                                         stock_status=status, is_active=True, created_by=user_id))
             if dest:
                 dest.occupied = float(dest.occupied or 0) + float(qty)
             l.received_quantity = _d(l.received_quantity) + qty
@@ -349,7 +519,9 @@ def receive_transfer(tid):
             record_inventory_transaction(transaction_type='transfer_in', direction='in', quantity=float(qty), material_id=l.material_id,
                                          product_id=l.product_id, from_location_id=t.from_location_id, to_location_id=to_loc,
                                          batch_number=l.batch_number, reference_type='stock_transfer', reference_id=t.id,
-                                         reference_number=receipt.receipt_number, created_by=user_id, notes=f'Terima Barang {receipt.receipt_number}')
+                                         reference_number=receipt.receipt_number, created_by=user_id,
+                                         transaction_date=_waktu_dokumen(tgl),
+                                         notes=f'Terima Barang {receipt.receipt_number}')
         db.session.flush()
         t.status = 'received' if all(_d(x.received_quantity) >= _d(x.quantity) - Q for x in t.lines) else 'partial'
         db.session.commit()
@@ -357,6 +529,113 @@ def receive_transfer(tid):
     except Exception as e:
         db.session.rollback()
         return jsonify({'error': str(e)}), 500
+
+
+@stock_transfer_bp.route('/<int:tid>/return', methods=['POST'])
+@jwt_required()
+@require_permission('warehouse.create')
+def return_transfer(tid):
+    """Kembalikan sisa pengiriman ke gudang asal.
+
+    Untuk pengiriman yang tidak sampai: barang hilang di jalan, salah kirim,
+    atau gudang tujuan menolak. Tanpa ini dokumennya menggantung di status
+    "dikirim" selamanya dan barangnya tidak ada di gudang mana pun - keluar dari
+    asal, belum masuk tujuan - jadi hilang dari Nilai Persediaan tanpa jurnal
+    apa pun yang menjelaskannya.
+    """
+    try:
+        user_id = int(get_jwt_identity())
+        d = request.get_json(silent=True) or {}
+        t = db.session.get(StockTransfer, tid)
+        if not t:
+            return jsonify({'error': 'Pemindahan tidak ditemukan'}), 404
+        if t.status not in ('shipped', 'partial'):
+            return jsonify({'error': 'Hanya pengiriman yang sudah jalan dan belum selesai diterima '
+                                     'yang bisa dikembalikan'}), 400
+        alasan = (d.get('reason') or '').strip()
+        if not alasan:
+            return jsonify({'error': 'Tulis alasan pengembaliannya - barangnya sudah keluar dari gudang, '
+                                     'jejaknya harus bisa dijelaskan'}), 400
+        lock = check_opname_lock(location_id=t.from_location_id)
+        if lock['locked']:
+            return jsonify({'error': lock['message']}), 423
+
+        tgl = tanggal_dokumen(d.get('return_date'))
+        tgl = (tgl.date() if hasattr(tgl, 'date') else tgl) or get_local_now().date()
+        dikembalikan = Decimal('0')
+        for l in t.lines:
+            sisa = _d(l.quantity) - _d(l.received_quantity)
+            if sisa <= 0:
+                continue
+            status = l.stock_status or 'available'
+            inv = Inventory.query.filter_by(location_id=t.from_location_id, material_id=l.material_id,
+                                            product_id=l.product_id, batch_number=l.batch_number,
+                                            stock_status=status, is_active=True).with_for_update().first()
+            if inv:
+                inv.quantity_on_hand = _d(inv.quantity_on_hand) + sisa
+                inv.quantity_available = _d(inv.quantity_available) + sisa
+            else:
+                db.session.add(Inventory(material_id=l.material_id, product_id=l.product_id,
+                                         location_id=t.from_location_id, quantity_on_hand=sisa,
+                                         quantity_available=sisa, batch_number=l.batch_number,
+                                         stock_status=status, is_active=True, created_by=user_id))
+            asal = db.session.get(WarehouseLocation, t.from_location_id)
+            if asal:
+                asal.occupied = float(asal.occupied or 0) + float(sisa)
+            record_inventory_transaction(transaction_type='transfer_return', direction='in',
+                                         quantity=float(sisa), material_id=l.material_id,
+                                         product_id=l.product_id, from_location_id=t.to_location_id,
+                                         to_location_id=t.from_location_id, batch_number=l.batch_number,
+                                         reference_type='stock_transfer_return', reference_id=t.id,
+                                         reference_number=t.transfer_number, created_by=user_id,
+                                         transaction_date=_waktu_dokumen(tgl),
+                                         notes=f'Pengembalian pemindahan {t.transfer_number}: {alasan}'[:255])
+            dikembalikan += sisa
+        if dikembalikan <= 0:
+            return jsonify({'error': 'Tidak ada sisa yang bisa dikembalikan - semuanya sudah diterima'}), 400
+        # 'returned' kalau belum ada yang diterima sama sekali; kalau sebagian sudah
+        # diterima, dokumennya tetap selesai - sisanya sudah kembali ke asal.
+        t.status = 'returned' if not any(_d(x.received_quantity) > 0 for x in t.lines) else 'received'
+        t.returned_by, t.returned_at, t.return_reason = user_id, datetime.utcnow(), alasan
+        db.session.commit()
+        return jsonify({'message': f'Sisa {float(dikembalikan):g} dikembalikan ke gudang asal',
+                        **_dict(t, full=True)}), 200
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception('Gagal mengembalikan pemindahan barang')
+        return jsonify({'error': 'Pengembalian gagal disimpan'}), 500
+
+
+@stock_transfer_bp.route('/in-transit', methods=['GET'])
+@jwt_required()
+@require_permission('warehouse.view', 'finance.view')
+def in_transit():
+    """Barang yang sudah dikirim tapi belum diterima.
+
+    Barang ini tidak dipegang baris stok mana pun, jadi tidak terbaca Nilai
+    Persediaan maupun daftar stok per gudang: sudah keluar dari asal, belum
+    masuk tujuan. Satu-satunya tempat jumlahnya bisa dibaca adalah dokumennya.
+    """
+    baris, total = [], Decimal('0')
+    for t in StockTransfer.query.filter(StockTransfer.status.in_(('shipped', 'partial'))).all():
+        for l in t.lines:
+            sisa = _d(l.quantity) - _d(l.received_quantity)
+            if sisa <= 0:
+                continue
+            total += sisa
+            baris.append({
+                'transfer_id': t.id, 'transfer_number': t.transfer_number,
+                'transfer_date': t.transfer_date.isoformat() if t.transfer_date else None,
+                'shipped_at': t.shipped_at.isoformat() if t.shipped_at else None,
+                'from_label': _loc_label(t.from_location), 'to_label': _loc_label(t.to_location),
+                'item_code': l.item_code, 'item_name': l.item_name, 'uom': l.uom,
+                'batch_number': l.batch_number, 'stock_status': l.stock_status,
+                'quantity': float(sisa),
+                'umur_hari': (get_local_now().date() - t.transfer_date).days if t.transfer_date else None,
+            })
+    baris.sort(key=lambda b: (-(b['umur_hari'] or 0), b['item_name'] or ''))
+    return jsonify({'lines': baris, 'total_quantity': float(total), 'document_count':
+                    len({b['transfer_id'] for b in baris})}), 200
 
 
 @stock_transfer_bp.route('/<int:tid>/cancel', methods=['POST'])
@@ -595,15 +874,36 @@ def receipts():
                     lab = _loc_label(db.session.get(WarehouseLocation, it.location_id))
                     if lab and lab not in locs:
                         locs.append(lab)
-            rows.append({'origin': 'grn', 'id': g.id, 'number': g.grn_number, 'source_number': g.purchase_order.po_number if g.purchase_order else None,
+            rows.append({'origin': 'grn', 'id': g.id, 'number': g.grn_number, 'bisa_ambil': False, 'source_number': g.purchase_order.po_number if g.purchase_order else None,
                          'date': g.receipt_date.isoformat() if g.receipt_date else None,
                          'from_label': g.supplier.company_name if getattr(g, 'supplier', None) else None, 'to_label': ', '.join(locs) or '-',
                          'status': g.status, 'href': f'/app/purchasing/grn/{g.id}'})
     if origin in (None, '', 'transfer'):
-        for t in StockTransfer.query.filter(StockTransfer.status != 'cancelled', StockTransfer.status != 'draft').order_by(StockTransfer.id.desc()).limit(1000).all():
-            rows.append({'origin': 'transfer', 'id': t.id, 'number': t.transfer_number, 'source_number': t.source_number,
-                         'date': (t.shipped_at or t.created_at).isoformat(), 'from_label': _loc_label(t.from_location), 'to_label': _loc_label(t.to_location),
-                         'status': t.status, 'href': f'/app/warehouse/transfers/{t.id}'})
+        # DOKUMEN PENERIMAANNYA, bukan pengirimannya. Dulu layar ini menampilkan
+        # baris pemindahan bertanggal KIRIM, jadi nomor penerimaan resminya
+        # (IT/26/12/001-1, -2) tidak pernah muncul dan barang yang dikirim 30
+        # Nov lalu diterima 2 Des tertulis 30 Nov di layar penerimaan.
+        for r in (StockTransferReceipt.query.join(StockTransfer)
+                  .order_by(StockTransferReceipt.id.desc()).limit(1000).all()):
+            t = r.transfer
+            rows.append({'origin': 'transfer', 'id': t.id, 'number': r.receipt_number,
+                         'source_number': t.transfer_number,
+                         'date': (r.receipt_date or r.received_at.date()).isoformat(),
+                         'from_label': _loc_label(t.from_location), 'to_label': _loc_label(r.to_location),
+                         'status': t.status, 'bisa_ambil': False,
+                         'href': f'/app/warehouse/transfers/{t.id}'})
+        # Yang masih menunggu diterima tetap tampil - ini yang punya tombol Ambil.
+        for t in (StockTransfer.query.filter(StockTransfer.status.in_(('shipped', 'partial')))
+                  .order_by(StockTransfer.id.desc()).limit(1000).all()):
+            rows.append({'origin': 'transfer', 'id': t.id, 'number': t.transfer_number,
+                         'source_number': t.source_number,
+                         'date': (t.transfer_date.isoformat() if t.transfer_date
+                                  else (t.shipped_at or t.created_at).isoformat()),
+                         'from_label': _loc_label(t.from_location), 'to_label': _loc_label(t.to_location),
+                         # Hanya baris kiriman yang menunggu yang boleh punya tombol
+                         # Ambil - baris dokumen penerimaan sudah selesai diambil.
+                         'status': t.status, 'bisa_ambil': True,
+                         'href': f'/app/warehouse/transfers/{t.id}'})
     if status:
         rows = [r for r in rows if r['status'] == status]
     if s:

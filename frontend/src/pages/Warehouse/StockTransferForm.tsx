@@ -6,7 +6,9 @@ import { showError, showSuccess } from '../../components/ui'
 import NumberInput from '../../components/ui/NumberInput'
 
 interface SrcLine { material_id: number | null; product_id: number | null; item_code: string | null; item_name: string; uom: string | null; quantity: number; batch_number: string | null }
-interface Source { source_type: string; source_id: number; source_number: string; from_location_id: number | null; lines: SrcLine[] }
+const kunci = (s: Source) => s.key || `${s.source_type}:${s.source_id}`
+
+interface Source { source_type: string; source_id: number; key?: string; source_number: string; from_location_id: number | null; lines: SrcLine[] }
 interface Loc { id: number; location_code: string; zone_name?: string }
 
 export default function StockTransferForm() {
@@ -22,6 +24,9 @@ export default function StockTransferForm() {
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
   const [notes, setNotes] = useState('')
+  // Tanggal kejadiannya. Pemindahan yang terjadi kemarin harus bisa dicatat
+  // bertanggal kemarin, supaya kartu stoknya cocok dengan catatan gudang.
+  const [tanggal, setTanggal] = useState(new Date().toISOString().slice(0, 10))
   const [qty, setQty] = useState<Record<number, string>>({})
   const [busy, setBusy] = useState(false)
 
@@ -42,7 +47,7 @@ export default function StockTransferForm() {
         ? { source_type: 'manual', source_id: 0, source_number: 'Tanpa dokumen', from_location_id: Number(from) || null, lines: stokAsal }
         : null
     }
-    return list.find((s) => `${s.source_type}:${s.source_id}` === srcKey) || null
+    return list.find((s) => kunci(s) === srcKey) || null
   }, [list, srcKey, srcKind, stokAsal, from])
 
   // Stok gudang asal dimuat ulang tiap gudangnya diganti.
@@ -70,11 +75,13 @@ export default function StockTransferForm() {
     if (!from || !to) return showError('Pilih gudang/lokasi asal dan tujuan')
     const lines = src.lines.map((l, i) => ({ ...l, quantity: Number(qty[i]) || 0 })).filter((l) => l.quantity > 0)
     if (!lines.length) return showError('Isi qty minimal satu barang')
+    const lebih = src.lines.find((l, i) => (Number(qty[i]) || 0) > l.quantity + 0.0001)
+    if (lebih) return showError(`${lebih.item_name}: maksimal ${lebih.quantity.toLocaleString('id-ID')} ${lebih.uom || ''}`)
     setBusy(true)
     try {
       const r = await axiosInstance.post('/api/stock-transfers', {
         source_type: src.source_type, source_id: src.source_id || undefined,
-        from_location_id: Number(from), to_location_id: Number(to), notes, lines,
+        from_location_id: Number(from), to_location_id: Number(to), transfer_date: tanggal, notes, lines,
       })
       showSuccess(`Pemindahan ${r.data.transfer_number} dibuat`)
       navigate(`/app/warehouse/transfers/${r.data.id}`)
@@ -103,7 +110,7 @@ export default function StockTransferForm() {
             <label className={lbl}>{srcKind === 'grn' ? 'No. Penerimaan Barang' : srcKind === 'packing_list' ? 'Packing List (No. SPK)' : 'No. Permintaan Barang'}</label>
             <select className={sel} value={srcKey} onChange={(e) => setSrcKey(e.target.value)}>
               <option value="">Pilih...</option>
-              {list.map((s) => <option key={`${s.source_type}:${s.source_id}`} value={`${s.source_type}:${s.source_id}`}>{s.source_number} ({s.lines.length} barang)</option>)}
+              {list.map((s) => <option key={kunci(s)} value={kunci(s)}>{s.source_number} ({s.lines.length} barang)</option>)}
             </select>
             {list.length === 0 && <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">Tidak ada {srcKind === 'grn' ? 'penerimaan' : srcKind === 'packing_list' ? 'Packing List' : 'permintaan'} yang masih punya qty belum dipindahkan.</p>}
           </div>
@@ -115,6 +122,11 @@ export default function StockTransferForm() {
               </p>
             </div>
           )}
+          <div>
+            <label className={lbl}>Tanggal pemindahan</label>
+            <input type="date" className={sel} value={tanggal} max={new Date().toISOString().slice(0, 10)}
+                   onChange={(e) => setTanggal(e.target.value)} />
+          </div>
           <div>
             <label className={lbl}>Gudang/lokasi asal</label>
             <select className={sel} value={from} onChange={(e) => setFrom(e.target.value)}>
@@ -135,7 +147,7 @@ export default function StockTransferForm() {
           <div className="overflow-x-auto">
             <table className="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-700">
               <thead className="bg-gray-50 dark:bg-gray-900"><tr>
-                <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 dark:text-gray-400">Barang</th><th className="px-3 py-2 text-left text-xs font-medium text-gray-500 dark:text-gray-400">Batch</th>
+                <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 dark:text-gray-400">Barang</th><th className="px-3 py-2 text-left text-xs font-medium text-gray-500 dark:text-gray-400">Batch</th><th className="px-3 py-2 text-left text-xs font-medium text-gray-500 dark:text-gray-400">Status</th>
                 <th className="px-3 py-2 text-right text-xs font-medium text-gray-500 dark:text-gray-400">{srcKind === 'stok' ? 'Stok tersedia' : 'Diminta'}</th><th className="px-3 py-2 text-right text-xs font-medium text-gray-500 dark:text-gray-400">Dipindahkan</th>
               </tr></thead>
               <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
@@ -143,13 +155,15 @@ export default function StockTransferForm() {
                   <tr key={i}>
                     <td className="px-3 py-2 text-gray-800 dark:text-gray-200">{l.item_code ? `${l.item_code} - ` : ''}{l.item_name}</td>
                     <td className="px-3 py-2 text-gray-600 dark:text-gray-300">{l.batch_number || '-'}</td>
+                    <td className="px-3 py-2 text-xs">
+                      {(l as any).stock_status && (l as any).stock_status !== 'available' ? (
+                        <span className="rounded-full bg-amber-50 px-2 py-0.5 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300"
+                              title="Status ini ikut pindah ke gudang tujuan">{(l as any).stock_status}</span>
+                      ) : <span className="text-gray-400">tersedia</span>}
+                    </td>
                     <td className="px-3 py-2 text-right tabular-nums">{l.quantity.toLocaleString('id-ID', { maximumFractionDigits: 4 })} {l.uom}</td>
                     <td className="w-40 px-3 py-2">
-                      {(l as any).butuh_packing_list ? (
-                        <span className="text-xs text-amber-700 dark:text-amber-300" title="Barang jadi wajib lewat Packing List">Lewat Packing List</span>
-                      ) : (
-                        <NumberInput className="w-full rounded-md border border-gray-300 px-2 py-1 text-right dark:border-gray-600 dark:bg-gray-800" value={qty[i] ?? ''} onChange={(e: any) => setQty((q) => ({ ...q, [i]: e.target.value }))} />
-                      )}
+                      <NumberInput className="w-full rounded-md border border-gray-300 px-2 py-1 text-right dark:border-gray-600 dark:bg-gray-800" value={qty[i] ?? ''} onChange={(e: any) => setQty((q) => ({ ...q, [i]: e.target.value }))} />
                     </td>
                   </tr>
                 ))}

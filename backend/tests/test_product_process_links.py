@@ -21,7 +21,7 @@ def test_auto_link_by_name(client, auth_headers, db_session):
     assert client.get(f'/api/products-new/{fg.id}', headers=auth_headers).get_json()['product']['wip_product_id'] == wip.id
 
 
-def test_create_wo_prepares_package_and_fg_transfer_needs_packing_list(client, auth_headers, db_session):
+def test_create_wo_prepares_package_and_fg_transfer_is_allowed(client, auth_headers, db_session):
     from models.production import WorkOrder
     fg = _p(db_session, '4020109001', 'PAKET UJI 50S')
     wip = _p(db_session, '3050109001', 'WIP PAKET UJI 50S')
@@ -43,6 +43,12 @@ def test_create_wo_prepares_package_and_fg_transfer_needs_packing_list(client, a
     a = WarehouseLocation(location_code='PKA', zone_id=z.id, rack='R', level='1', position='1', capacity=100, capacity_uom='PCS', is_active=True)
     b = WarehouseLocation(location_code='PKB', zone_id=z.id, rack='R', level='1', position='2', capacity=100, capacity_uom='PCS', is_active=True)
     db_session.add_all([a, b]); db_session.commit()
+    # Barang jadi boleh dipindah antar gudang tanpa Packing List sejak 2026-12-09:
+    # Packing List itu dokumen pengiriman (pemeriksaan per karton), bukan serah
+    # terima produksi ke gudang. Gagalnya nanti di langkah KIRIM kalau stoknya
+    # memang belum ada - bukan ditolak di muka.
     t = client.post('/api/stock-transfers', headers=auth_headers, json={
         'from_location_id': a.id, 'to_location_id': b.id, 'lines': [{'product_id': fg.id, 'item_name': fg.name, 'quantity': 5}]})
-    assert t.status_code == 400 and 'Packing List' in t.get_json()['error']
+    assert t.status_code == 201, t.get_json()
+    kirim = client.post(f'/api/stock-transfers/{t.get_json()["id"]}/ship', headers=auth_headers, json={})
+    assert kirim.status_code == 400 and 'tidak cukup' in kirim.get_json()['error']

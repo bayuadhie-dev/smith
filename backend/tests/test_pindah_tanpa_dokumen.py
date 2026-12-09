@@ -6,7 +6,15 @@ gudang - bahan trial di Gudang Persiapan, misalnya - tidak punya satu pun dari
 ketiganya, jadi gudang tidak punya jalan memindahkannya (keluhan 2026-11-26).
 
 Backend sebenarnya sudah menerima `source_type='manual'`; yang belum ada daftar
-isi gudang asalnya. Tes ini menjaga daftar itu dan aturan barang jadi.
+isi gudang asalnya. Tes ini menjaga daftar itu.
+
+2026-12-09: aturan "barang jadi wajib lewat Packing List" DICABUT. Packing List
+itu dokumen PENGIRIMAN - isinya pemeriksaan per karton (nomor karton, bobot
+karton, nomor batch di karton), bukan serah terima produksi ke gudang
+(dikoreksi pemilik). Aturan itu membuat relokasi barang jadi antar gudang
+mustahil dilakukan, karena Packing List-nya memang tidak ada. Pemindahan hanya
+menggeser stok yang sudah ada, jadi mencabutnya tidak bisa memunculkan barang
+jadi dari ketiadaan.
 """
 from datetime import datetime
 
@@ -60,9 +68,10 @@ def test_isi_gudang_asal_bisa_dibaca_lengkap_dengan_batchnya(client, auth_header
     assert kode['BHN-PDH']['uom'] == 'KG'
     # Batch yang sudah habis tidak ikut ditawarkan.
     assert all(b['batch_number'] != 'BAL-KOSONG' for b in baris)
-    # Barang jadi ikut terlihat, tapi ditandai wajib lewat Packing List.
-    assert kode['FG-PDH']['butuh_packing_list'] is True
-    assert kode['BHN-PDH']['butuh_packing_list'] is False
+    # Barang jadi ikut terlihat dan ikut bisa dipindah - tidak lagi ditandai
+    # "wajib lewat Packing List" (lihat catatan di kepala berkas).
+    assert 'FG-PDH' in kode
+    assert 'butuh_packing_list' not in kode['FG-PDH']
 
 
 def test_pemindahan_tanpa_dokumen_bisa_dibuat(client, auth_headers, gudang_terisi):
@@ -84,7 +93,9 @@ def test_pemindahan_tanpa_dokumen_bisa_dibuat(client, auth_headers, gudang_teris
     assert float(t.lines[0].quantity) == 120
 
 
-def test_barang_jadi_tetap_wajib_lewat_packing_list(client, auth_headers, gudang_terisi):
+def test_barang_jadi_boleh_dipindah_tanpa_packing_list(client, auth_headers, gudang_terisi):
+    """Gudang barang jadi penuh, barangnya perlu pindah ke gudang lain. Packing
+    List-nya tidak ada dan tidak seharusnya ada - itu dokumen pengiriman."""
     _, jadi, lok_a, lok_b = gudang_terisi
 
     r = client.post('/api/stock-transfers', headers=auth_headers, json={
@@ -93,5 +104,4 @@ def test_barang_jadi_tetap_wajib_lewat_packing_list(client, auth_headers, gudang
                    'quantity': 10, 'batch_number': 'FG-9'}],
     })
 
-    assert r.status_code == 400
-    assert 'packing list' in r.get_json()['error'].lower()
+    assert r.status_code == 201, r.get_json()
