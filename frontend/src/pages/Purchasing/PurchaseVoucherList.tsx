@@ -27,6 +27,8 @@ interface BonRow {
   total_amount: number
   bukti_kurang: string[]
   status: string
+  sudah_dibeli: boolean
+  kurang_untuk_diminta: string[]
   journal_number: string | null
   created_by_name: string | null
   reject_reason: string | null
@@ -48,7 +50,9 @@ const BAYAR: Record<string, string> = {
   hutang_pemasok: 'Hutang pemasok', kas_kecil: 'Kas kecil',
 }
 const STATUS: Record<string, { label: string; kelas: string }> = {
-  diajukan: { label: 'Menunggu Finance', kelas: 'bg-amber-50 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300' },
+  diminta: { label: 'Minta dibelikan', kelas: 'bg-sky-50 text-sky-700 dark:bg-sky-900/30 dark:text-sky-300' },
+  disetujui: { label: 'Disetujui, belum dibelanjakan', kelas: 'bg-indigo-50 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-300' },
+  dibelikan: { label: 'Sudah dibeli, menunggu Finance', kelas: 'bg-amber-50 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300' },
   posted: { label: 'Terjurnal', kelas: 'bg-primary-50 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300' },
   ditolak: { label: 'Ditolak', kelas: 'bg-red-50 text-red-700 dark:bg-red-900/30 dark:text-red-300' },
   cancelled: { label: 'Dibatalkan', kelas: 'bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300' },
@@ -87,6 +91,9 @@ export default function PurchaseVoucherList() {
   const [akunHutang, setAkunHutang] = useState('')
   const [alasanTolak, setAlasanTolak] = useState('')
   const [tautanBaru, setTautanBaru] = useState('')
+  const [hargaAsli, setHargaAsli] = useState<Record<number, string>>({})
+  const [uangDari, setUangDari] = useState('bayar_sendiri')
+  const [noNota, setNoNota] = useState('')
   const [perBaris, setPerBaris] = useState<Record<number, { account_id?: string; location_id?: string }>>({})
 
   const load = useCallback(() => {
@@ -114,6 +121,7 @@ export default function PurchaseVoucherList() {
     setOpen(id)
     setPerBaris({})
     setAkunKas(''); setFund(''); setAkunHutang(''); setAlasanTolak(''); setTautanBaru('')
+    setHargaAsli({}); setNoNota(''); setUangDari(row.settlement_request || 'bayar_sendiri')
     try {
       const r = await axiosInstance.get(`/api/purchase-vouchers/${id}`)
       setDetail((p) => ({ ...p, [id]: r.data }))
@@ -226,6 +234,35 @@ export default function PurchaseVoucherList() {
     } finally { setKerja(false) }
   }
 
+  const setujui = async (row: BonRow) => {
+    setKerja(true)
+    try {
+      await axiosInstance.post(`/api/purchase-vouchers/${row.id}/setujui`, {})
+      toast.success(`${row.number} disetujui — silakan dibelanjakan`)
+      setOpen(null); load()
+    } catch (err: any) {
+      toast.error(err.response?.data?.error || 'Gagal menyetujui')
+    } finally { setKerja(false) }
+  }
+
+  const sudahBelanja = async (row: BonRow) => {
+    const d = detail[row.id]
+    if (!d) return
+    const prices: Record<string, number> = {}
+    for (const it of d.items || []) prices[String(it.id)] = Number(hargaAsli[it.id]) || 0
+    setKerja(true)
+    try {
+      await axiosInstance.post(`/api/purchase-vouchers/${row.id}/dibelanjakan`, {
+        prices, settlement_request: uangDari, reference_number: noNota || undefined,
+      })
+      toast.success(`${row.number} dicatat sudah dibelanjakan — lampirkan notanya`)
+      await muatRincian(row.id)
+      load()
+    } catch (err: any) {
+      toast.error(err.response?.data?.error || 'Gagal mencatat belanja')
+    } finally { setKerja(false) }
+  }
+
   const tolak = async (row: BonRow) => {
     if (!alasanTolak.trim()) { toast.error('Tulis alasan penolakannya dulu'); return }
     setKerja(true)
@@ -262,7 +299,10 @@ export default function PurchaseVoucherList() {
 
   if (loading) return <LoadingSpinner />
 
-  const menunggu = rows.filter((r) => r.status === 'diajukan')
+  // Dua tumpukan berbeda: yang menunggu persetujuan belanja, dan yang sudah
+  // dibeli lalu menunggu dijurnalkan.
+  const perluSetuju = rows.filter((r) => r.status === 'diminta')
+  const menunggu = rows.filter((r) => r.status === 'dibelikan')
 
   return (
     <div className="space-y-6 p-4 sm:p-6">
@@ -284,9 +324,15 @@ export default function PurchaseVoucherList() {
         </Link>
       </div>
 
+      {bolehProses && perluSetuju.length > 0 && (
+        <div className="rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900 dark:border-sky-900 dark:bg-sky-900/20 dark:text-sky-100">
+          {perluSetuju.length} permintaan belanja menunggu persetujuan — barangnya belum dibeli,
+          jadi belum ada notanya. Buka rinciannya untuk menyetujui.
+        </div>
+      )}
       {bolehProses && menunggu.length > 0 && (
         <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 dark:border-amber-900 dark:bg-amber-900/20 dark:text-amber-200">
-          {menunggu.length} bon menunggu diproses, total{' '}
+          {menunggu.length} bon sudah dibelanjakan dan menunggu dijurnalkan, total{' '}
           {money(menunggu.reduce((a, r) => a + r.total_amount, 0))}. Buka rinciannya untuk
           menentukan akun dan menjurnalnya.
         </div>
@@ -330,7 +376,7 @@ export default function PurchaseVoucherList() {
                         <span className={`rounded-full px-2 py-0.5 text-xs ${STATUS[r.status]?.kelas || ''}`}>
                           {STATUS[r.status]?.label || r.status}
                         </span>
-                        {r.status === 'diajukan' && (r.bukti_kurang || []).length > 0 && (
+                        {r.status === 'dibelikan' && (r.bukti_kurang || []).length > 0 && (
                           <div className="mt-1 text-[10px] text-red-600 dark:text-red-400">bukti belum lengkap</div>
                         )}
                       </td>
@@ -338,9 +384,12 @@ export default function PurchaseVoucherList() {
                         <div className="flex flex-wrap justify-end gap-2">
                           <button type="button" onClick={() => lihat(r)}
                                   className="text-xs font-medium text-primary-700 hover:underline dark:text-primary-300">
-                            {open === r.id ? 'Tutup' : (bolehProses && r.status === 'diajukan' ? 'Proses' : 'Rincian')}
+                            {open === r.id ? 'Tutup'
+                              : r.status === 'diminta' && bolehProses ? 'Setujui'
+                              : ['diminta', 'disetujui'].includes(r.status) ? 'Sudah dibelanjakan'
+                              : bolehProses && r.status === 'dibelikan' ? 'Proses' : 'Rincian'}
                           </button>
-                          {['diajukan', 'posted'].includes(r.status) && (
+                          {r.status !== 'cancelled' && r.status !== 'ditolak' && (
                             <button type="button" onClick={() => batalkan(r)}
                                     className="text-xs font-medium text-red-600 hover:underline dark:text-red-400">
                               Batalkan
@@ -370,7 +419,7 @@ export default function PurchaseVoucherList() {
                                   <th className="px-2 py-1 text-right">Harga satuan</th>
                                   <th className="px-2 py-1 text-right">Jumlah harga</th>
                                   <th className="px-2 py-1">
-                                    {bolehProses && r.status === 'diajukan' ? 'Masuk gudang / akun biaya' : 'Masuk stok / akun'}
+                                    {bolehProses && r.status === 'dibelikan' ? 'Masuk gudang / akun biaya' : 'Masuk stok / akun'}
                                   </th>
                                   <th className="px-2 py-1">Keterangan</th>
                                 </tr>
@@ -388,7 +437,7 @@ export default function PurchaseVoucherList() {
                                     <td className="px-2 py-1 text-right tabular-nums">{money(it.unit_price)}</td>
                                     <td className="px-2 py-1 text-right tabular-nums">{money(it.total_price)}</td>
                                     <td className="px-2 py-1">
-                                      {bolehProses && r.status === 'diajukan' && opsi ? (
+                                      {bolehProses && r.status === 'dibelikan' && opsi ? (
                                         <div className="flex min-w-[260px] flex-col gap-1">
                                           {it.bisa_masuk_stok && (
                                             <select className="input-field py-1 text-xs"
@@ -450,14 +499,14 @@ export default function PurchaseVoucherList() {
                                       </button>
                                     )}
                                     <span className="text-gray-400">{a.uploaded_by_name || ''}</span>
-                                    {r.status === 'diajukan' && (
+                                    {!['posted', 'ditolak', 'cancelled'].includes(r.status) && (
                                       <button type="button" onClick={() => hapusBukti(r, a.id)}
                                               className="text-gray-400 hover:text-red-600">hapus</button>
                                     )}
                                   </li>
                                 ))}
                               </ul>
-                              {r.status === 'diajukan' && (
+                              {!['posted', 'ditolak', 'cancelled'].includes(r.status) && (
                                 <div className="mt-2 grid gap-2 md:grid-cols-2">
                                   <input type="file" accept="image/*,.pdf" className="input-field py-1 text-xs"
                                          onChange={(e) => {
@@ -479,7 +528,87 @@ export default function PurchaseVoucherList() {
                             </div>
                           )}
 
-                          {bolehProses && r.status === 'diajukan' && d && opsi && (
+                          {['diminta', 'disetujui'].includes(r.status) && d && (
+                            <div className="mt-3 rounded-lg border border-sky-200 bg-sky-50 p-3 dark:border-sky-900 dark:bg-sky-900/20">
+                              <div className="mb-2 text-xs font-medium text-sky-900 dark:text-sky-100">
+                                {r.status === 'diminta'
+                                  ? 'Barangnya belum dibeli — harganya masih perkiraan.'
+                                  : 'Sudah disetujui. Begitu dibelanjakan, isi harga sebenarnya di bawah.'}
+                                {(r.kurang_untuk_diminta || []).length > 0 && (
+                                  <span className="ml-2 rounded-full bg-red-50 px-2 py-0.5 text-[10px] font-normal text-red-700 dark:bg-red-900/30 dark:text-red-300">
+                                    kurang: {(r.kurang_untuk_diminta || []).join('; ')}
+                                  </span>
+                                )}
+                              </div>
+
+                              <div className="overflow-x-auto">
+                                <table className="min-w-full text-xs">
+                                  <thead className="text-left uppercase text-gray-500 dark:text-gray-400">
+                                    <tr>
+                                      <th className="px-2 py-1">Barang</th>
+                                      <th className="px-2 py-1">Deskripsi</th>
+                                      <th className="px-2 py-1 text-right">Jumlah</th>
+                                      <th className="px-2 py-1 text-right">Perkiraan</th>
+                                      <th className="px-2 py-1 text-right">Harga sebenarnya</th>
+                                    </tr>
+                                  </thead>
+                                  <tbody>
+                                    {(d.items || []).map((it: any) => (
+                                      <tr key={it.id}>
+                                        <td className="px-2 py-1">{it.item_name}</td>
+                                        <td className="px-2 py-1 text-gray-500 dark:text-gray-400">{it.notes || '-'}</td>
+                                        <td className="px-2 py-1 text-right tabular-nums">
+                                          {Number(it.quantity).toLocaleString('id-ID')} {it.uom || ''}
+                                        </td>
+                                        <td className="px-2 py-1 text-right tabular-nums">
+                                          {money(it.estimated_unit_price || 0)}
+                                        </td>
+                                        <td className="px-2 py-1">
+                                          <input className="input-field w-32 py-1 text-right text-xs"
+                                                 inputMode="decimal"
+                                                 placeholder={String(it.estimated_unit_price || 0)}
+                                                 value={hargaAsli[it.id] ?? ''}
+                                                 onChange={(e) => setHargaAsli((pp) => ({ ...pp, [it.id]: e.target.value }))} />
+                                        </td>
+                                      </tr>
+                                    ))}
+                                  </tbody>
+                                </table>
+                              </div>
+
+                              <div className="mt-3 grid gap-2 md:grid-cols-3">
+                                <label className="text-xs">
+                                  <div className="mb-1 text-gray-500 dark:text-gray-400">Uangnya dari mana</div>
+                                  <select className="input-field py-1 text-xs" value={uangDari}
+                                          onChange={(e) => setUangDari(e.target.value)}>
+                                    {Object.entries(UANG_DARI).map(([k, v]) => (
+                                      <option key={k} value={k}>{v}</option>
+                                    ))}
+                                  </select>
+                                </label>
+                                <label className="text-xs">
+                                  <div className="mb-1 text-gray-500 dark:text-gray-400">No. nota / struk</div>
+                                  <input className="input-field py-1 text-xs" value={noNota}
+                                         onChange={(e) => setNoNota(e.target.value)} />
+                                </label>
+                              </div>
+
+                              <div className="mt-3 flex flex-wrap justify-end gap-2">
+                                {bolehProses && r.status === 'diminta' && (
+                                  <button type="button" className="btn-secondary py-1.5 text-xs disabled:opacity-50"
+                                          disabled={kerja} onClick={() => setujui(r)}>
+                                    Setujui permintaan
+                                  </button>
+                                )}
+                                <button type="button" className="btn-primary py-1.5 text-xs disabled:opacity-50"
+                                        disabled={kerja} onClick={() => sudahBelanja(r)}>
+                                  {kerja ? 'Menyimpan…' : 'Sudah dibelanjakan'}
+                                </button>
+                              </div>
+                            </div>
+                          )}
+
+                          {bolehProses && r.status === 'dibelikan' && d && opsi && (
                             <div className="mt-3 rounded-lg border border-gray-200 bg-white p-3 dark:border-gray-700 dark:bg-gray-800">
                               <div className="mb-2 text-xs font-medium text-gray-900 dark:text-white">
                                 Penyelesaian uangnya

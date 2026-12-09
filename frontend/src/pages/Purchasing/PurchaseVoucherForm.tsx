@@ -36,6 +36,9 @@ export default function PurchaseVoucherForm() {
   const [simpan, setSimpan] = useState(false)
   const [berkas, setBerkas] = useState<File[]>([])
   const [tautan, setTautan] = useState('')
+  // Pertanyaan pertama, bukan isian di tengah: "minta dibelikan" dan "sudah
+  // saya beli" dua kejadian yang berbeda, dan yang pertama belum punya nota.
+  const [sudahDibeli, setSudahDibeli] = useState(false)
   const [f, setF] = useState({
     voucher_date: today(),
     source_type: 'toko',
@@ -80,8 +83,8 @@ export default function PurchaseVoucherForm() {
   // perusahaan cukup tautannya - tombol Ajukan tetap mati walau server akan
   // menerimanya.
   const perluTautan = f.source_type === 'online'
-  const perluBerkas = f.settlement_request === 'bayar_sendiri'
-    || ['toko', 'lainnya', 'supplier'].includes(f.source_type)
+  const perluBerkas = sudahDibeli && (f.settlement_request === 'bayar_sendiri'
+    || ['toko', 'lainnya', 'supplier'].includes(f.source_type))
   const labelBerkas = f.settlement_request === 'bayar_sendiri'
     ? 'Invoice/nota yang Anda bayar sendiri (PDF atau tangkapan layar)'
     : f.source_type === 'supplier' ? 'Nota atau invoice pemasok' : 'Foto nota toko'
@@ -98,6 +101,8 @@ export default function PurchaseVoucherForm() {
     try {
       const res = await axiosInstance.post('/api/purchase-vouchers', {
         ...f,
+        sudah_dibeli: sudahDibeli,
+        settlement_request: sudahDibeli ? f.settlement_request : undefined,
         supplier_id: f.supplier_id ? Number(f.supplier_id) : undefined,
         items: baris.map((b) => ({
           product_id: b.barang?.kind === 'product' ? b.barang.id : undefined,
@@ -129,7 +134,9 @@ export default function PurchaseVoucherForm() {
           + `${gagal.join(', ')}. Buka rincian bonnya dan unggah lagi — tanpa bukti `
           + 'bonnya tidak bisa diproses Finance.')
       } else {
-        toast.success(`Bon ${res.data?.number} diajukan beserta buktinya, menunggu Finance`)
+        toast.success(sudahDibeli
+          ? `Bon ${res.data?.number} diajukan beserta buktinya, menunggu Finance`
+          : `Permintaan ${res.data?.number} diajukan, menunggu persetujuan Finance`)
       }
       navigate('/app/purchasing/bon-pembelian')
     } catch (err: any) {
@@ -144,19 +151,42 @@ export default function PurchaseVoucherForm() {
       <div>
         <div className="fn-label mb-1.5">PEMBELIAN · BON</div>
         <h1 className="text-[28px] font-semibold leading-tight tracking-tight text-gray-900 dark:text-white">
-          Ajukan Bon Pembelian Barang
+          {sudahDibeli ? 'Bon Pembelian Barang' : 'Minta Dibelikan Barang'}
         </h1>
         <p className="text-sm text-gray-500 dark:text-gray-400">
-          Untuk belanja yang tidak lewat PO: beli di toko, pasar, atau online. Isi apa yang Anda
-          beli dan berapa harganya — akun biaya, gudang, dan jurnalnya ditentukan Finance saat
-          bon ini diproses.
+          Untuk belanja yang tidak lewat PO: beli di toko, pasar, atau online. Akun biaya,
+          gudang, dan jurnalnya ditentukan Finance — Anda cukup mengisi apa barangnya.
         </p>
       </div>
 
       <div className="rounded-xl border border-gray-200 p-4 dark:border-gray-700">
+        <div className="mb-4">
+          <div className="mb-1.5 text-sm font-medium text-gray-900 dark:text-white">
+            Barangnya sudah dibeli atau belum?
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {[
+              { nilai: false, judul: 'Belum — minta dibelikan',
+                ket: 'Isi perkiraan harganya. Nota menyusul setelah dibelanjakan.' },
+              { nilai: true, judul: 'Sudah saya beli',
+                ket: 'Isi harga sebenarnya dan lampirkan notanya sekarang.' },
+            ].map((o) => (
+              <button key={String(o.nilai)} type="button" onClick={() => setSudahDibeli(o.nilai)}
+                className={`flex-1 rounded-lg border px-3 py-2 text-left text-sm ${
+                  sudahDibeli === o.nilai
+                    ? 'border-blue-600 bg-blue-50 text-blue-900 dark:bg-blue-900/30 dark:text-blue-100'
+                    : 'border-gray-300 text-gray-600 dark:border-gray-600 dark:text-gray-300'}`}>
+                <span className="block font-medium">{o.judul}</span>
+                <span className="block text-xs opacity-80">{o.ket}</span>
+              </button>
+            ))}
+          </div>
+        </div>
         <div className="grid gap-4 md:grid-cols-3">
           <label className="text-sm">
-            <div className="mb-1 text-gray-500 dark:text-gray-400">Tanggal belanja</div>
+            <div className="mb-1 text-gray-500 dark:text-gray-400">
+              {sudahDibeli ? 'Tanggal belanja' : 'Tanggal permintaan'}
+            </div>
             <input type="date" className="input-field" value={f.voucher_date}
                    onChange={(e) => set('voucher_date', e.target.value)} required />
           </label>
@@ -199,13 +229,15 @@ export default function PurchaseVoucherForm() {
               {opsi.keperluan.map((o: Opsi) => <option key={o.key} value={o.key}>{o.label}</option>)}
             </select>
           </label>
-          <label className="text-sm">
-            <div className="mb-1 text-gray-500 dark:text-gray-400">Uangnya dari mana</div>
-            <select className="input-field" value={f.settlement_request}
-                    onChange={(e) => set('settlement_request', e.target.value)}>
-              {opsi.uang_dari.map((o: Opsi) => <option key={o.key} value={o.key}>{o.label}</option>)}
-            </select>
-          </label>
+          {sudahDibeli && (
+            <label className="text-sm">
+              <div className="mb-1 text-gray-500 dark:text-gray-400">Uangnya dari mana</div>
+              <select className="input-field" value={f.settlement_request}
+                      onChange={(e) => set('settlement_request', e.target.value)}>
+                {opsi.uang_dari.map((o: Opsi) => <option key={o.key} value={o.key}>{o.label}</option>)}
+              </select>
+            </label>
+          )}
         </div>
 
         <div className="mt-4 grid gap-4 md:grid-cols-2">
@@ -281,38 +313,49 @@ export default function PurchaseVoucherForm() {
                          onChange={(e) => ubah(b.kunci, { uom: e.target.value })} />
                 </label>
                 <label className="text-sm">
-                  <div className="mb-1 text-gray-500 dark:text-gray-400">Harga satuan</div>
+                  <div className="mb-1 text-gray-500 dark:text-gray-400">
+                    {sudahDibeli ? 'Harga satuan' : 'Perkiraan harga satuan'}
+                  </div>
                   <NumberInput className="input-field" value={b.unit_price}
                                onChange={(e) => ubah(b.kunci, { unit_price: e.target.value })} />
                 </label>
                 <div className="text-sm">
-                  <div className="mb-1 text-gray-500 dark:text-gray-400">Jumlah harga</div>
+                  <div className="mb-1 text-gray-500 dark:text-gray-400">
+                    {sudahDibeli ? 'Jumlah harga' : 'Perkiraan jumlah'}
+                  </div>
                   <div className="input-field bg-gray-50 tabular-nums dark:bg-gray-800">
                     {rp((Number(b.quantity) || 0) * (Number(b.unit_price) || 0))}
                   </div>
                 </div>
               </div>
               <label className="mt-3 block text-sm">
-                <div className="mb-1 text-gray-500 dark:text-gray-400">Keterangan baris</div>
-                <input className="input-field" value={b.notes} placeholder="mis. untuk mesin 3"
+                <div className="mb-1 text-gray-500 dark:text-gray-400">Deskripsi barang *</div>
+                <input className="input-field" value={b.notes} required
+                       placeholder="ukuran, merek, bahan, atau untuk apa — yang belanja belum tentu Anda"
                        onChange={(e) => ubah(b.kunci, { notes: e.target.value })} />
               </label>
             </div>
           ))}
         </div>
         <div className="flex items-center justify-between border-t border-gray-200 px-4 py-3 dark:border-gray-700">
-          <span className="text-sm text-gray-500 dark:text-gray-400">Total bon</span>
+          <span className="text-sm text-gray-500 dark:text-gray-400">
+            {sudahDibeli ? 'Total bon' : 'Perkiraan total'}
+          </span>
           <span className="text-lg font-semibold tabular-nums text-gray-900 dark:text-white">{rp(total)}</span>
         </div>
       </div>
 
       <div className="rounded-xl border border-gray-200 p-4 dark:border-gray-700">
-        <div className="mb-1 text-sm font-medium text-gray-900 dark:text-white">Bukti belanja</div>
+        <div className="mb-1 text-sm font-medium text-gray-900 dark:text-white">
+          {sudahDibeli ? 'Bukti belanja' : 'Tautan barang yang diminta'}
+        </div>
         <p className="mb-3 text-xs text-gray-500 dark:text-gray-400">
-          Harus ada bukti bahwa belanjanya benar-benar terjadi — Finance tidak bisa
-          menjurnalkan bon tanpa ini.
+          {sudahDibeli
+            ? 'Harus ada bukti bahwa belanjanya benar-benar terjadi — Finance tidak bisa menjurnalkan bon tanpa ini.'
+            : 'Belum perlu nota — barangnya memang belum dibeli. Kalau belanjanya online, tautannya wajib supaya yang belanja tidak salah barang.'}
         </p>
         <div className="grid gap-4 md:grid-cols-2">
+          {sudahDibeli && (
           <label className="text-sm">
             <div className="mb-1 text-gray-500 dark:text-gray-400">{labelBerkas}</div>
             <input type="file" multiple accept="image/*,.pdf" className="input-field py-1.5"
@@ -335,6 +378,7 @@ export default function PurchaseVoucherForm() {
               </ul>
             )}
           </label>
+          )}
           {(
             <label className="text-sm">
               <div className="mb-1 text-gray-500 dark:text-gray-400">
@@ -357,7 +401,7 @@ export default function PurchaseVoucherForm() {
                 onClick={() => navigate('/app/purchasing/bon-pembelian')}>Batal</button>
         <button type="submit" className="btn-primary disabled:opacity-50"
                 disabled={simpan || total <= 0 || buktiKurang.length > 0}>
-          {simpan ? 'Mengajukan…' : 'Ajukan bon'}
+          {simpan ? 'Mengajukan…' : (sudahDibeli ? 'Ajukan bon' : 'Ajukan permintaan')}
         </button>
       </div>
     </form>

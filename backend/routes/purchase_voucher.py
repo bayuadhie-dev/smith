@@ -1,12 +1,21 @@
 """Bon Pembelian Barang - belanja di luar jalur PO -> Penerimaan -> Faktur.
 
-Dua peran, dua layar:
+Satu bon, dua tahap - karena "minta dibelikan perusahaan" dan "saya sudah
+beli, ganti uang saya" itu dua kejadian berbeda. Mewajibkan nota di setiap bon
+membuat yang pertama mustahil diisi: barangnya belum dibeli, notanya memang
+belum ada, jadi yang tersisa cuma jalur penggantian uang (koreksi pemilik
+2026-12-09: "kalo pembelian barang terus harus menyertakan setiap nota,
+bukankah itu malah masuknya reimburse?").
 
-1. Yang belanja (siapa pun yang punya akun - staff admin, gudang, IT) hanya
-   mengisi apa yang dia tahu: tanggal, beli di mana, barangnya apa saja,
-   harganya, untuk keperluan apa, dan uangnya dari mana. TIDAK ada akun
-   perkiraan, TIDAK ada gudang, TIDAK ada jurnal. Bonnya berstatus 'diajukan'
-   dan belum menyentuh buku besar.
+    diminta -> disetujui -> dibelikan -> posted
+
+Yang barangnya sudah terlanjur dibeli sendiri lahir langsung di 'dibelikan'.
+
+1. Yang mengajukan (siapa pun yang punya akun - staff admin, gudang, IT) hanya
+   mengisi apa yang dia tahu: tanggal, beli di mana, barangnya apa saja beserta
+   DESKRIPSINYA, harganya (perkiraan kalau belum dibeli), untuk keperluan apa,
+   dan - kalau sudah dibeli - uangnya dari mana. TIDAK ada akun perkiraan,
+   TIDAK ada gudang, TIDAK ada jurnal.
 
 2. Finance memproses: menentukan akun beban per baris (sudah terisi dari
    pemetaan keperluan), menentukan barang mana yang masuk gudang, dan
@@ -27,9 +36,9 @@ from werkzeug.utils import secure_filename
 from flask_jwt_extended import get_jwt_identity, jwt_required
 
 from models import db
-from models.purchase_voucher import (CARA_BAYAR, KEPERLUAN, KEPERLUAN_LABEL, SUMBER, UANG_DARI,
-                                    PurchaseVoucher, PurchaseVoucherAttachment,
-                                    PurchaseVoucherItem)
+from models.purchase_voucher import (CARA_BAYAR, KEPERLUAN, KEPERLUAN_LABEL, STATUS_BERNOTA,
+                                    SUMBER, UANG_DARI, PurchaseVoucher,
+                                    PurchaseVoucherAttachment, PurchaseVoucherItem)
 from utils import generate_number_v2, tanggal_dokumen
 from utils.auth_decorators import require_permission
 
@@ -95,6 +104,12 @@ def _boleh_lihat_semua():
     return _boleh('purchasing.view', 'finance.view')
 
 
+def _perkiraan(v):
+    """Nilai perkiraan bon yang barangnya belum dibeli."""
+    return round(sum(float(b.estimated_unit_price or 0) * float(b.quantity or 0)
+                     for b in v.items), 2)
+
+
 def _kabari_finance(v):
     """Beri tahu yang boleh memproses bahwa ada bon menunggu.
 
@@ -116,9 +131,17 @@ def _kabari_finance(v):
         ids = sorted(set(ids))
         if not ids:
             return
-        nilai = f'Rp {float(v.total_amount or 0):,.0f}'.replace(',', '.')
+        # Pesannya mengikuti tahapnya: permintaan yang belum dibeli menunggu
+        # PERSETUJUAN dan nilainya masih perkiraan; yang sudah dibelanjakan
+        # menunggu dijurnalkan dengan nilai sebenarnya.
+        if v.status == 'diminta':
+            judul = f'Permintaan belanja {v.number} menunggu persetujuan'
+            nilai = f'perkiraan Rp {_perkiraan(v):,.0f}'.replace(',', '.')
+        else:
+            judul = f'Bon pembelian {v.number} menunggu dijurnalkan'
+            nilai = f'Rp {float(v.total_amount or 0):,.0f}'.replace(',', '.')
         send_notification_bulk(
-            ids, f'Bon pembelian {v.number} menunggu diproses',
+            ids, judul,
             f'{v.source_name} - {nilai}. {KEPERLUAN_LABEL.get(v.expense_kind, v.expense_kind)}.',
             category='finance', notification_type='info',
             action_url='/app/purchasing/bon-pembelian',
@@ -376,7 +399,7 @@ def detail(vid):
     d['boleh_proses'] = _boleh_proses()
     # Usulan akun beban dari keperluan belanjanya, supaya layar Finance sudah
     # terisi dan tidak perlu menebak-nebak tiap bon.
-    if d['boleh_proses'] and v.status == 'diajukan':
+    if d['boleh_proses'] and v.status in STATUS_BERNOTA and v.status != 'posted':
         usul = _akun_keperluan(v.expense_kind)
         d['usulan_akun_beban'] = usul
         d['usulan_cara_bayar'] = UANG_DARI.get(v.settlement_request)
@@ -386,8 +409,8 @@ def detail(vid):
 # ─────────────────────────────────────────────
 # Buat + jurnal
 # ─────────────────────────────────────────────
-def _baca_baris(data):
-    """Baca baris barang. Tiap baris wajib punya nama dan nilai."""
+def _baca_baris(data, sudah_dibeli=True):
+    """Baca baris barang. Tiap baris wajib punya nama, deskripsi, dan nilai."""
     from models.product import Material, Product
 
     masuk = data.get('items') or []
@@ -417,17 +440,29 @@ def _baca_baris(data):
         if harga < 0:
             raise BonError(f'Baris {n}: harga tidak boleh minus')
 
+        # Deskripsi wajib: yang belanja bukan yang minta, jadi "obeng set" saja
+        # tidak cukup untuk dibawa ke toko (diminta pemilik 2026-12-09).
+        deskripsi = (b.get('notes') or '').strip()
+        if not deskripsi:
+            raise BonError(f'Baris {n}: isi deskripsi barangnya - ukuran, merek, bahan, '
+                           'atau untuk apa. Yang belanja belum tentu Anda sendiri.')
+
         # Akun beban dan gudang TIDAK diisi di sini - itu keputusan Finance saat
         # memproses. Yang belanja cuma tahu barang, jumlah, dan harganya.
         keluar.append(PurchaseVoucherItem(
             line_number=n, product_id=pid, material_id=mid, item_name=nama[:255],
             quantity=qty, uom=(b.get('uom') or getattr(barang, 'primary_uom', None)),
-            unit_price=harga, total_price=round(qty * harga, 2),
-            notes=(b.get('notes') or '').strip() or None))
+            estimated_unit_price=harga,
+            # Barang yang belum dibeli belum punya harga sebenarnya - angka yang
+            # diisi sekarang baru perkiraan, dan nilai bonnya nol sampai
+            # betul-betul dibelanjakan.
+            unit_price=harga if sudah_dibeli else 0,
+            total_price=round(qty * harga, 2) if sudah_dibeli else 0,
+            notes=deskripsi[:255]))
     return keluar
 
 
-def _baca_kepala(data):
+def _baca_kepala(data, sudah_dibeli=True):
     from models.purchasing import Supplier
 
     sumber = (data.get('source_type') or 'toko').lower()
@@ -443,7 +478,7 @@ def _baca_kepala(data):
     uang = (data.get('settlement_request') or '').lower() or None
     if uang and uang not in UANG_DARI:
         raise BonError(f'Pilihan "uangnya dari mana" tidak dikenal: {uang}')
-    if not uang:
+    if not uang and sudah_dibeli:
         raise BonError('Isi uangnya dari mana - dibayar sendiri dulu, kas kecil, '
                        'dibayar perusahaan, atau ditagih pemasok')
 
@@ -532,11 +567,15 @@ def buat():
     apa pun, jadi tidak ada yang bisa rusak dari sini."""
     user_id = int(get_jwt_identity())
     data = request.get_json() or {}
-    kepala = _baca_kepala(data)
-    baris = _baca_baris(data)
-    total = round(sum(float(b.total_price) for b in baris), 2)
-    if total <= 0:
-        raise BonError('Nilai bon harus lebih dari 0')
+    # Dua jalur dalam satu bon. "Minta dibelikan" belum punya nota dan belum
+    # punya harga sebenarnya; "sudah saya beli" punya keduanya sejak awal.
+    sudah_dibeli = bool(data.get('sudah_dibeli'))
+    kepala = _baca_kepala(data, sudah_dibeli)
+    baris = _baca_baris(data, sudah_dibeli)
+    perkiraan = round(sum(float(b.estimated_unit_price or 0) * float(b.quantity) for b in baris), 2)
+    if perkiraan <= 0:
+        raise BonError('Isi harga barangnya - perkiraan pun boleh kalau belum dibeli')
+    total = round(sum(float(b.total_price) for b in baris), 2) if sudah_dibeli else 0
 
     v = PurchaseVoucher(
         number=generate_number_v2('purchase_voucher', 'BON', PurchaseVoucher, 'number',
@@ -549,12 +588,100 @@ def buat():
         settlement_request=kepala['settlement_request'],
         reference_number=kepala['reference_number'],
         notes=kepala['notes'], total_amount=total,
-        status='diajukan', created_by=user_id)
+        status='dibelikan' if sudah_dibeli else 'diminta', created_by=user_id)
+    if sudah_dibeli:
+        v.bought_by, v.bought_at = user_id, datetime.utcnow()
     v.items = baris
     db.session.add(v)
     db.session.commit()
     _kabari_finance(v)
     return jsonify(v.to_dict()), 201
+
+
+# ─────────────────────────────────────────────
+# Langkah 1b: Finance menyetujui permintaan, lalu barangnya dibelanjakan
+# ─────────────────────────────────────────────
+@purchase_voucher_bp.route('/<int:vid>/setujui', methods=['POST'])
+@jwt_required()
+@require_permission('finance.create', 'finance.post')
+def setujui(vid):
+    """Finance menyetujui bahwa barangnya boleh dibeli.
+
+    Belum ada jurnal dan belum ada uang keluar - ini cuma izin belanja.
+    Notanya menyusul setelah betul-betul dibelanjakan.
+    """
+    user_id = int(get_jwt_identity())
+    v = db.session.get(PurchaseVoucher, vid)
+    if not v:
+        raise BonError('Bon tidak ditemukan', 404)
+    if v.status != 'diminta':
+        raise BonError(f'Bon ini berstatus {v.status}, hanya permintaan yang belum '
+                       'disetujui yang bisa disetujui', 409)
+    kurang = v.kurang_untuk_diminta
+    if kurang:
+        raise BonError('Belum bisa disetujui: ' + '; '.join(kurang) +
+                       '. Tanpa itu yang belanja harus menebak barang mana yang dimaksud.')
+    v.status, v.approved_by, v.approved_at = 'disetujui', user_id, datetime.utcnow()
+    db.session.commit()
+    nilai = f'Rp {_perkiraan(v):,.0f}'.replace(',', '.')
+    _kabari_pengaju(v, f'Bon {v.number} disetujui',
+                    f'{nilai} - silakan dibelanjakan, lalu isi harga sebenarnya '
+                    f'dan lampirkan notanya.')
+    return jsonify(v.to_dict())
+
+
+@purchase_voucher_bp.route('/<int:vid>/dibelanjakan', methods=['POST'])
+@jwt_required()
+def dibelanjakan(vid):
+    """Barangnya sudah dibeli: isi harga SEBENARNYA per baris.
+
+    Boleh diisi yang mengajukan atau siapa pun yang biasa belanja - yang minta
+    dan yang belanja sering bukan orang yang sama. Notanya dilampirkan lewat
+    endpoint bukti seperti biasa; Finance tetap tidak bisa menjurnalkan sebelum
+    buktinya lengkap.
+    """
+    user_id = int(get_jwt_identity())
+    data = request.get_json() or {}
+    v = db.session.get(PurchaseVoucher, vid)
+    if not v:
+        raise BonError('Bon tidak ditemukan', 404)
+    if v.status not in ('diminta', 'disetujui'):
+        raise BonError(f'Bon ini berstatus {v.status}, sudah lewat tahap belanja', 409)
+    if v.created_by != user_id and not (_boleh_proses() or _boleh('purchasing.create')):
+        raise BonError('Bon ini diajukan orang lain', 403)
+
+    harga = {str(k): val for k, val in (data.get('prices') or {}).items()}
+    if not harga:
+        raise BonError('Isi harga sebenarnya untuk tiap barang')
+    total = 0.0
+    for b in v.items:
+        nilai = harga.get(str(b.id), harga.get(str(b.line_number)))
+        if nilai in (None, ''):
+            raise BonError(f'Baris {b.line_number} ({b.item_name}) belum diisi harga sebenarnya')
+        nilai = _f(nilai)
+        if nilai < 0:
+            raise BonError(f'Baris {b.line_number}: harga tidak boleh minus')
+        b.unit_price = nilai
+        b.total_price = round(float(b.quantity) * nilai, 2)
+        total += b.total_price
+    if total <= 0:
+        raise BonError('Nilai belanjanya harus lebih dari 0')
+
+    uang = (data.get('settlement_request') or v.settlement_request or '').lower() or None
+    if uang and uang not in UANG_DARI:
+        raise BonError(f'Pilihan "uangnya dari mana" tidak dikenal: {uang}')
+    if not uang:
+        raise BonError('Isi uangnya dari mana - dibayar sendiri dulu, kas kecil, '
+                       'dibayar perusahaan, atau ditagih pemasok')
+    v.settlement_request = uang
+    nota = (data.get('reference_number') or '').strip()
+    if nota:
+        v.reference_number = nota[:100]
+    v.total_amount = round(total, 2)
+    v.status, v.bought_by, v.bought_at = 'dibelikan', user_id, datetime.utcnow()
+    db.session.commit()
+    _kabari_finance(v)
+    return jsonify(v.to_dict())
 
 
 # ─────────────────────────────────────────────
@@ -580,9 +707,15 @@ def proses(vid):
     v = db.session.get(PurchaseVoucher, vid)
     if not v:
         raise BonError('Bon tidak ditemukan', 404)
-    if v.status != 'diajukan':
-        raise BonError(f'Bon ini berstatus {v.status}, hanya bon yang masih diajukan '
-                       'yang bisa diproses', 409)
+    if v.status == 'diminta':
+        raise BonError('Barangnya belum dibeli. Setujui dulu, lalu isi harga sebenarnya '
+                       'dan lampirkan notanya lewat "Sudah dibelanjakan".', 409)
+    if v.status == 'disetujui':
+        raise BonError('Sudah disetujui tapi belum dibelanjakan. Isi harga sebenarnya dan '
+                       'lampirkan notanya lewat "Sudah dibelanjakan".', 409)
+    if v.status != 'dibelikan':
+        raise BonError(f'Bon ini berstatus {v.status}, hanya bon yang sudah dibelanjakan '
+                       'yang bisa dijurnalkan', 409)
     if is_period_locked(v.voucher_date, transaction_type='journal_entry'):
         raise BonError(f'Periode {v.voucher_date:%Y-%m} sudah ditutup, bon bertanggal itu '
                        'tidak bisa dijurnal', 409)
@@ -702,7 +835,7 @@ def _bon_untuk_bukti(vid):
         raise BonError('Bon tidak ditemukan', 404)
     if v.created_by != get_jwt_identity() and not _boleh_proses():
         raise BonError('Bon ini bukan milik Anda', 403)
-    if v.status != 'diajukan':
+    if v.status in ('posted', 'ditolak', 'cancelled'):
         raise BonError(f'Bon ini berstatus {v.status}, buktinya tidak bisa diubah lagi', 409)
     return v
 
@@ -821,9 +954,8 @@ def tolak(vid):
     v = db.session.get(PurchaseVoucher, vid)
     if not v:
         raise BonError('Bon tidak ditemukan', 404)
-    if v.status != 'diajukan':
-        raise BonError(f'Bon ini berstatus {v.status}, hanya bon yang masih diajukan '
-                       'yang bisa ditolak', 409)
+    if v.status in ('posted', 'ditolak', 'cancelled'):
+        raise BonError(f'Bon ini berstatus {v.status}, sudah tidak bisa ditolak lagi', 409)
     alasan = ((request.get_json(silent=True) or {}).get('reason') or '').strip()
     if not alasan:
         raise BonError('Tulis alasan penolakannya')
@@ -857,7 +989,7 @@ def batalkan(vid):
 
     alasan = ((request.get_json(silent=True) or {}).get('reason') or '').strip()
 
-    if v.status == 'diajukan':
+    if v.status != 'posted':
         if v.created_by != user_id and not _boleh_proses():
             raise BonError('Bon ini diajukan orang lain', 403)
         v.status = 'cancelled'

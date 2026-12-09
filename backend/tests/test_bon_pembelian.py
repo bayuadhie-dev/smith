@@ -65,20 +65,47 @@ def dunia(db_session):
 
 
 def _ajukan(client, headers, dunia, **ubah):
-    """Bon sebagaimana diisi orang yang belanja: tanpa akun, tanpa gudang."""
+    """Bon yang barangnya SUDAH dibeli sendiri - tanpa akun, tanpa gudang."""
     body = {
-        'voucher_date': date.today().isoformat(),
+        'voucher_date': date.today().isoformat(), 'sudah_dibeli': True,
         'source_type': 'online', 'source_name': 'Tokopedia - Toko Sinar',
         'expense_kind': 'peralatan_kerja', 'settlement_request': 'bayar_sendiri',
         'reference_number': 'INV/TKP/9911', 'notes': 'ditalangi Pak Yanto',
         'items': [
-            {'material_id': dunia['bahan'].id, 'quantity': 10, 'unit_price': 50000},
+            {'material_id': dunia['bahan'].id, 'quantity': 10, 'unit_price': 50000,
+             'notes': 'rayon 1.5D untuk trial'},
             {'item_name': 'Obeng set 12 mata', 'quantity': 2, 'unit_price': 75000,
-             'notes': 'untuk mesin 3'},
+             'notes': 'mata CRV, untuk mesin 3'},
         ],
     }
     body.update(ubah)
     return client.post('/api/purchase-vouchers', headers=headers, json=body)
+
+
+def _minta(client, headers, dunia, **ubah):
+    """Bon "tolong belikan": belum dibeli, tanpa nota, harga masih perkiraan."""
+    body = {
+        'voucher_date': date.today().isoformat(), 'sudah_dibeli': False,
+        'source_type': 'toko', 'source_name': 'Toko Besi Jaya',
+        'expense_kind': 'peralatan_kerja',
+        'notes': 'untuk perbaikan mesin 3',
+        'items': [{'item_name': 'Obeng set 12 mata', 'quantity': 2, 'unit_price': 75000,
+                   'notes': 'mata CRV, minimal 12 mata'}],
+    }
+    body.update(ubah)
+    return client.post('/api/purchase-vouchers', headers=headers, json=body)
+
+
+def _setujui(client, headers, vid):
+    return client.post(f'/api/purchase-vouchers/{vid}/setujui', headers=headers, json={})
+
+
+def _dibelanjakan(client, headers, vid, harga, **ubah):
+    d = client.get(f'/api/purchase-vouchers/{vid}', headers=headers).get_json()
+    body = {'prices': {str(b['id']): harga for b in d['items']},
+            'settlement_request': 'bayar_sendiri'}
+    body.update(ubah)
+    return client.post(f'/api/purchase-vouchers/{vid}/dibelanjakan', headers=headers, json=body)
 
 
 def _bukti_berkas(client, headers, vid, nama='nota.jpg'):
@@ -128,7 +155,7 @@ def test_mengajukan_bon_tidak_minta_akun_atau_gudang(client, auth_headers, dunia
     r = _ajukan(client, auth_headers, dunia)
     assert r.status_code == 201, r.get_json()
     d = r.get_json()
-    assert d['status'] == 'diajukan'
+    assert d['status'] == 'dibelikan'
     assert d['total_amount'] == pytest.approx(650000)
     assert d['expense_kind_label'] == 'Peralatan dan perkakas kerja'
     # Tidak satu pun baris punya akun atau gudang - itu belum diputuskan.
@@ -161,11 +188,12 @@ def test_ditagih_pemasok_harus_menyebut_pemasoknya(client, auth_headers, dunia):
 
 
 def test_nama_barang_dan_nilai_tetap_diperiksa(client, auth_headers, dunia):
-    r = _ajukan(client, auth_headers, dunia, items=[{'quantity': 1, 'unit_price': 1000}])
+    r = _ajukan(client, auth_headers, dunia, items=[{'quantity': 1, 'unit_price': 1000, 'notes': 'x'}])
     assert r.status_code == 400
     assert 'nama barang' in r.get_json()['error'].lower()
     r = _ajukan(client, auth_headers, dunia,
-                items=[{'item_name': 'Obeng', 'quantity': 0, 'unit_price': 1000}])
+                items=[{'item_name': 'Obeng', 'quantity': 0, 'unit_price': 1000,
+                       'notes': 'mata CRV'}])
     assert r.status_code == 400
 
 
@@ -225,7 +253,8 @@ def test_akun_biaya_terisi_dari_keperluan_dan_diingat(client, auth_headers, duni
 
     # Bon kedua: Finance tidak menyebut akun apa pun, tapi tetap terjurnal.
     v2 = _ajukan(client, auth_headers, dunia,
-                 items=[{'item_name': 'Toolkit jaringan', 'quantity': 1, 'unit_price': 300000}]
+                 items=[{'item_name': 'Toolkit jaringan', 'quantity': 1, 'unit_price': 300000,
+                         'notes': 'crimping tool + tester'}]
                  ).get_json()['id']
     _lengkapi_bukti(client, auth_headers, v2)
     sebelum = _saldo('620201-B')
@@ -236,7 +265,8 @@ def test_akun_biaya_terisi_dari_keperluan_dan_diingat(client, auth_headers, duni
 
 def test_keperluan_tanpa_akun_memberi_pesan_yang_bisa_dikerjakan(client, auth_headers, dunia):
     vid = _ajukan(client, auth_headers, dunia, expense_kind='sampling',
-                  items=[{'item_name': 'Kain uji', 'quantity': 1, 'unit_price': 50000}]
+                  items=[{'item_name': 'Kain uji', 'quantity': 1, 'unit_price': 50000,
+                          'notes': 'spunlace 50 gsm untuk uji'}]
                   ).get_json()['id']
     _lengkapi_bukti(client, auth_headers, vid)
     r = _proses(client, auth_headers, vid, bank_account_id=dunia['akun']['1101-B'].id)
@@ -254,7 +284,8 @@ def test_cara_bayar_mengikuti_jawaban_pengaju_kalau_finance_diam(client, auth_he
                                         account_id=dunia['akun']['200004-B'].id))
     db.session.commit()
     vid = _ajukan(client, auth_headers, dunia,
-                  items=[{'item_name': 'Obeng set', 'quantity': 1, 'unit_price': 120000}]
+                  items=[{'item_name': 'Obeng set', 'quantity': 1, 'unit_price': 120000,
+                          'notes': 'mata CRV 12 pcs'}]
                   ).get_json()['id']
     _lengkapi_bukti(client, auth_headers, vid)
     r = client.post(f'/api/purchase-vouchers/{vid}/proses', headers=auth_headers,
@@ -383,7 +414,7 @@ def test_bon_yang_diajukan_mengabari_yang_boleh_memproses(client, auth_headers, 
     vid = _ajukan(client, auth_headers, dunia).get_json()['id']
     pesan = _notif(vid)
     assert pesan, 'tidak ada pemberitahuan terkirim saat bon diajukan'
-    assert any('menunggu diproses' in n.title for n in pesan)
+    assert any('menunggu dijurnalkan' in n.title for n in pesan)
 
 
 def test_penolakan_mengabari_pengajunya_beserta_alasannya(client, auth_headers, dunia):
@@ -497,7 +528,8 @@ def test_talangan_karyawan_dititipkan_ke_alur_reimburse(client, auth_headers, db
     db.session.commit()
 
     vid = _ajukan(client, auth_headers, dunia, source_type='toko', source_name='Toko Besi',
-                  items=[{'item_name': 'Obeng set', 'quantity': 1, 'unit_price': 120000}]
+                  items=[{'item_name': 'Obeng set', 'quantity': 1, 'unit_price': 120000,
+                          'notes': 'mata CRV 12 pcs'}]
                   ).get_json()['id']
     _bukti_berkas(client, auth_headers, vid)
     sebelum = Expense.query.count()
@@ -522,7 +554,8 @@ def test_pengaju_tanpa_data_karyawan_diberi_tahu_bukan_didiamkan(client, auth_he
     Employee.query.update({Employee.user_id: None})
     db.session.commit()
     vid = _ajukan(client, auth_headers, dunia, source_type='toko', source_name='Toko Besi',
-                  items=[{'item_name': 'Obeng set', 'quantity': 1, 'unit_price': 90000}]
+                  items=[{'item_name': 'Obeng set', 'quantity': 1, 'unit_price': 90000,
+                          'notes': 'mata CRV 12 pcs'}]
                   ).get_json()['id']
     _bukti_berkas(client, auth_headers, vid)
     r = _proses(client, auth_headers, vid, payment_method='talangan_karyawan',
@@ -544,3 +577,110 @@ def test_belanja_online_yang_dibayar_perusahaan_cukup_tautannya(client, auth_hea
                 lines={'1': {'location_id': dunia['lokasi'].id},
                        '2': {'account_id': dunia['akun']['620201-B'].id}})
     assert r.status_code == 200, r.get_json()
+
+
+# ── Tahap "minta dibelikan": belum dibeli, belum ada notanya ─────────────────
+
+def test_minta_dibelikan_tidak_perlu_nota(client, auth_headers, dunia):
+    """Koreksi pemilik 2026-12-09: "kalo pembelian barang terus harus
+    menyertakan setiap nota, bukankah itu malah masuknya reimburse bukan kita
+    minta ke perusahaan buat beliin?" Barangnya belum dibeli - notanya memang
+    belum ada."""
+    r = _minta(client, auth_headers, dunia)
+    assert r.status_code == 201, r.get_json()
+    d = r.get_json()
+    assert d['status'] == 'diminta'
+    assert d['bukti_kurang'] == [], 'nota tidak boleh diminta sebelum barangnya dibeli'
+    assert d['sudah_dibeli'] is False
+    # Harganya masih perkiraan: nilai bon belum ada sampai betul-betul dibelanjakan.
+    assert d['total_amount'] == 0
+    assert d['items'][0]['estimated_unit_price'] == pytest.approx(75000)
+    assert d['items'][0]['unit_price'] == 0
+
+
+def test_minta_dibelikan_tidak_menanyakan_uangnya_dari_mana(client, auth_headers, dunia):
+    """Belum dibeli berarti belum ada uang yang keluar dari kantong siapa pun."""
+    r = _minta(client, auth_headers, dunia, settlement_request=None)
+    assert r.status_code == 201, r.get_json()
+
+
+def test_belanja_online_wajib_menyertakan_tautannya_sebelum_disetujui(client, auth_headers, dunia):
+    """Tautan bukan bukti di tahap ini - tanpa itu yang belanja harus menebak
+    barang mana yang dimaksud."""
+    vid = _minta(client, auth_headers, dunia, source_type='online',
+                 source_name='Tokopedia').get_json()['id']
+    r = _setujui(client, auth_headers, vid)
+    assert r.status_code == 400 and 'tautan' in r.get_json()['error'].lower()
+    _bukti_tautan(client, auth_headers, vid)
+    assert _setujui(client, auth_headers, vid).status_code == 200
+
+
+def test_permintaan_belum_bisa_dijurnalkan_sebelum_dibelanjakan(client, auth_headers, dunia):
+    vid = _minta(client, auth_headers, dunia).get_json()['id']
+    r = _proses(client, auth_headers, vid, bank_account_id=dunia['akun']['1101-B'].id)
+    assert r.status_code == 409 and 'belum dibeli' in r.get_json()['error'].lower()
+    _setujui(client, auth_headers, vid)
+    r = _proses(client, auth_headers, vid, bank_account_id=dunia['akun']['1101-B'].id)
+    assert r.status_code == 409 and 'belum dibelanjakan' in r.get_json()['error'].lower()
+
+
+def test_alur_penuh_minta_setujui_belanja_jurnal(client, auth_headers, dunia):
+    """Harga sebenarnya boleh beda dari perkiraan - itu gunanya dua tahap."""
+    vid = _minta(client, auth_headers, dunia).get_json()['id']
+    assert _setujui(client, auth_headers, vid).get_json()['status'] == 'disetujui'
+
+    r = _dibelanjakan(client, auth_headers, vid, 82000, reference_number='NOTA-7781')
+    assert r.status_code == 200, r.get_json()
+    d = r.get_json()
+    assert d['status'] == 'dibelikan'
+    assert d['total_amount'] == pytest.approx(164000)      # 2 x 82.000, bukan perkiraan 150.000
+    assert d['reference_number'] == 'NOTA-7781'
+    # Sekarang notanya baru wajib.
+    assert d['bukti_kurang'] == ['invoice atau nota yang dibayar sendiri (PDF atau tangkapan layar)']
+
+    _bukti_berkas(client, auth_headers, vid)
+    r = _proses(client, auth_headers, vid, payment_method='kas_bank',
+                bank_account_id=dunia['akun']['1101-B'].id,
+                lines={'1': {'account_id': dunia['akun']['620201-B'].id}})
+    assert r.status_code == 200, r.get_json()
+    assert _saldo('620201-B') == pytest.approx(164000)
+
+
+def test_yang_belanja_boleh_orang_lain(client, auth_headers, dunia, db_session):
+    """Yang minta dan yang belanja sering bukan orang yang sama."""
+    vid = _minta(client, auth_headers, dunia).get_json()['id']
+    _setujui(client, auth_headers, vid)
+    r = _dibelanjakan(client, auth_headers, vid, 80000)
+    assert r.status_code == 200, r.get_json()
+    from models.purchase_voucher import PurchaseVoucher
+    v = db.session.get(PurchaseVoucher, vid)
+    assert v.bought_by is not None and v.bought_at is not None
+
+
+def test_harga_sebenarnya_wajib_lengkap(client, auth_headers, dunia):
+    vid = _minta(client, auth_headers, dunia).get_json()['id']
+    _setujui(client, auth_headers, vid)
+    r = client.post(f'/api/purchase-vouchers/{vid}/dibelanjakan', headers=auth_headers,
+                    json={'prices': {}, 'settlement_request': 'bayar_sendiri'})
+    assert r.status_code == 400
+
+
+def test_permintaan_mengabari_finance_sebagai_permintaan(client, auth_headers, dunia):
+    vid = _minta(client, auth_headers, dunia).get_json()['id']
+    assert any('menunggu persetujuan' in n.title for n in _notif(vid))
+    _setujui(client, auth_headers, vid)
+    assert any('disetujui' in n.title for n in _notif(vid)), 'pengajunya harus dikabari'
+
+
+def test_deskripsi_barang_wajib(client, auth_headers, dunia):
+    """Diminta pemilik: yang belanja belum tentu yang minta."""
+    r = _minta(client, auth_headers, dunia,
+               items=[{'item_name': 'Obeng set', 'quantity': 1, 'unit_price': 75000}])
+    assert r.status_code == 400 and 'deskripsi' in r.get_json()['error'].lower()
+
+
+def test_permintaan_bisa_dibatalkan_pengajunya(client, auth_headers, dunia):
+    vid = _minta(client, auth_headers, dunia).get_json()['id']
+    r = client.post(f'/api/purchase-vouchers/{vid}/cancel', headers=auth_headers,
+                    json={'reason': 'tidak jadi butuh'})
+    assert r.status_code == 200 and r.get_json()['status'] == 'cancelled'

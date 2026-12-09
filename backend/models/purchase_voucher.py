@@ -27,14 +27,31 @@ from . import db
 
 SUMBER = ('supplier', 'online', 'toko', 'lainnya')
 CARA_BAYAR = ('kas_bank', 'talangan_karyawan', 'hutang_pemasok', 'kas_kecil')
-STATUS = ('diajukan', 'posted', 'ditolak', 'cancelled')
+# Satu bon, dua tahap - karena "minta dibelikan perusahaan" dan "saya sudah
+# beli, ganti uang saya" itu dua kejadian yang berbeda:
+#
+#   diminta    belum dibeli. Deskripsi barang + harga PERKIRAAN + tautan kalau
+#              mau beli online. TIDAK ada nota, karena memang belum ada - inilah
+#              yang dulu salah: mewajibkan nota membuat permintaan "tolong
+#              belikan" mustahil diisi (koreksi pemilik 2026-12-09).
+#   disetujui  Finance setuju barangnya dibeli.
+#   dibelikan  sudah dibeli: harga SEBENARNYA sudah diisi dan notanya ada.
+#              Bon yang barangnya sudah terlanjur dibeli sendiri lahir langsung
+#              di tahap ini.
+#   posted     Finance sudah menjurnalkannya.
+STATUS = ('diminta', 'disetujui', 'dibelikan', 'posted', 'ditolak', 'cancelled')
 
-# Bukti yang wajib ada sebelum Finance boleh menjurnalkan bon:
+# Tahap yang notanya sudah harus ada. Sebelum ini, memintanya tidak masuk akal.
+STATUS_BERNOTA = ('dibelikan', 'posted')
+
+# Bukti yang wajib sebelum Finance boleh menjurnalkan, menurut cara belanjanya:
 #   - beli online           -> tautan lapaknya (pesanan/produk)
 #   - beli di toko/pasar    -> foto nota toko
 #   - dibayar sendiri dulu  -> invoice/nota, PDF atau tangkapan layar
-# Dua-duanya bisa berlaku sekaligus (belanja online yang ditalangi sendiri
-# butuh tautan DAN bukti bayarnya), dan itu memang maksudnya.
+# Bisa berlaku sekaligus (belanja online yang ditalangi sendiri butuh tautan
+# DAN bukti bayarnya), dan itu memang maksudnya. Tautan untuk belanja online
+# diminta sejak tahap `diminta` - bukan sebagai bukti, tapi supaya yang
+# belanja tahu persis barang mana yang dimaksud.
 
 # Jawaban "uangnya dari mana" dalam bahasa orang yang belanja, bukan bahasa
 # akuntansi. Finance yang menerjemahkannya jadi cara bayar + akun saat
@@ -92,10 +109,16 @@ class PurchaseVoucher(db.Model):
     notes = db.Column(db.Text, nullable=True)
     total_amount = db.Column(db.Numeric(18, 2), nullable=False, default=0)
 
-    status = db.Column(db.String(20), nullable=False, default='diajukan', index=True)
+    status = db.Column(db.String(20), nullable=False, default='diminta', index=True)
     journal_number = db.Column(db.String(50), nullable=True)
 
     created_by = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False)
+    # Finance menyetujui bahwa barangnya boleh dibeli (tahap `diminta`).
+    approved_by = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
+    approved_at = db.Column(db.DateTime, nullable=True)
+    # Siapa yang akhirnya belanja dan kapan - bisa orang lain dari yang minta.
+    bought_by = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
+    bought_at = db.Column(db.DateTime, nullable=True)
     posted_by = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
     posted_at = db.Column(db.DateTime, nullable=True)
     rejected_by = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
@@ -118,9 +141,26 @@ class PurchaseVoucher(db.Model):
                                   order_by='PurchaseVoucherAttachment.id')
 
     @property
+    def kurang_untuk_diminta(self):
+        """Yang masih kurang supaya permintaannya bisa dikerjakan orang lain.
+        Belanja online tanpa tautan berarti yang belanja harus menebak barang
+        mana yang dimaksud."""
+        kurang = []
+        if self.source_type == 'online' and not any(a.kind == 'link' for a in self.attachments):
+            kurang.append('tautan lapak/pesanan online')
+        return kurang
+
+    @property
     def bukti_kurang(self):
         """Bukti apa yang masih kurang sebelum bon ini boleh dijurnalkan.
-        Daftar kosong berarti lengkap."""
+        Daftar kosong berarti lengkap.
+
+        Bon yang barangnya BELUM dibeli tidak dinilai di sini - notanya memang
+        belum ada, dan memintanya di tahap itu yang membuat permintaan "tolong
+        belikan" mustahil diisi.
+        """
+        if self.status not in STATUS_BERNOTA:
+            return []
         ada_berkas = any(a.kind == 'file' for a in self.attachments)
         ada_tautan = any(a.kind == 'link' for a in self.attachments)
         kurang = []
@@ -164,6 +204,10 @@ class PurchaseVoucher(db.Model):
             'cancel_reason': self.cancel_reason,
         }
         d['bukti_kurang'] = self.bukti_kurang
+        d['kurang_untuk_diminta'] = self.kurang_untuk_diminta
+        d['sudah_dibeli'] = self.status in STATUS_BERNOTA
+        d['approved_at'] = self.approved_at.isoformat() if self.approved_at else None
+        d['bought_at'] = self.bought_at.isoformat() if self.bought_at else None
         if with_items:
             d['items'] = [i.to_dict() for i in self.items]
             d['attachments'] = [a.to_dict() for a in self.attachments]
@@ -191,6 +235,10 @@ class PurchaseVoucherItem(db.Model):
 
     quantity = db.Column(db.Numeric(15, 3), nullable=False, default=1)
     uom = db.Column(db.String(20), nullable=True)
+    # Harga PERKIRAAN diisi saat barangnya belum dibeli; `unit_price` baru
+    # terisi setelah betul-betul dibelanjakan. Untuk bon yang barangnya sudah
+    # terlanjur dibeli, keduanya sama sejak awal.
+    estimated_unit_price = db.Column(db.Numeric(18, 2), nullable=True)
     unit_price = db.Column(db.Numeric(18, 2), nullable=False, default=0)
     total_price = db.Column(db.Numeric(18, 2), nullable=False, default=0)
 
@@ -224,6 +272,8 @@ class PurchaseVoucherItem(db.Model):
             'item_code': getattr(barang, 'code', None),
             'item_name': self.item_name,
             'quantity': float(self.quantity or 0), 'uom': self.uom,
+            'estimated_unit_price': (float(self.estimated_unit_price)
+                                     if self.estimated_unit_price is not None else None),
             'unit_price': float(self.unit_price or 0),
             'total_price': float(self.total_price or 0),
             'location_id': self.location_id,
