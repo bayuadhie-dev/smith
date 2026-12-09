@@ -462,3 +462,30 @@ def test_gudang_dengan_stok_nol_dihitung_kosong(client, auth_headers, gudang, db
     lokasi = {l['label']: l for l in client.get('/api/stock-transfers/locations',
                                                 headers=auth_headers).get_json()['locations']}
     assert lokasi['Gudang B Logika / LOG-B-01']['item_count'] == 0
+
+
+# ── Layar Mutasi (WMS) ───────────────────────────────────────────────────────
+
+def test_mutasi_pemindahan_berkode_gerakan_311(client, auth_headers, gudang):
+    """Di layar Mutasi, pemindahan harus terbaca sebagai gerakan 311 - bukan
+    "999 - Lainnya". Dulu hanya tipe 'transfer' gaya lama yang dikenali,
+    padahal layar Pemindahan Barang menulis transfer_out/transfer_in."""
+    from models.wms_advanced import InventoryTransaction
+
+    tid = _buat(client, auth_headers, gudang).get_json()['id']
+    _kirim(client, auth_headers, tid)
+    _terima(client, auth_headers, tid)
+    kode = {t.transaction_type: t.movement_type for t in
+            InventoryTransaction.query.filter_by(reference_type='stock_transfer').all()}
+    assert kode == {'transfer_out': '311', 'transfer_in': '311'}, kode
+
+
+def test_pengembalian_kiriman_juga_berkode_311(client, auth_headers, gudang):
+    from models.wms_advanced import InventoryTransaction
+
+    tid = _buat(client, auth_headers, gudang).get_json()['id']
+    _kirim(client, auth_headers, tid)
+    client.post(f'/api/stock-transfers/{tid}/return', headers=auth_headers,
+                json={'reason': 'tidak sampai'})
+    t = InventoryTransaction.query.filter_by(reference_type='stock_transfer_return').first()
+    assert t and t.movement_type == '311'

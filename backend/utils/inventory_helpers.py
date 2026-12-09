@@ -24,7 +24,12 @@ def derive_movement_type_code(txn):
         return '131', 'Penerimaan Barang Jadi Produksi'
     if ref == 'material_issue' and direction == 'out':
         return '261', 'Pengeluaran Bahan Baku ke SPK'
-    if t == 'transfer':
+    if t in ('transfer', 'transfer_out', 'transfer_in', 'transfer_return'):
+        # Pemindahan Barang menulis DUA baris ('transfer_out' lalu 'transfer_in'),
+        # dan pengembalian kiriman yang tidak sampai menulis 'transfer_return'.
+        # Hanya 'transfer' gaya lama yang dikenali di sini, jadi semua pemindahan
+        # lewat layar Pemindahan Barang tersimpan sebagai '999 - Lainnya' dan
+        # tidak bisa disaring sebagai transfer di layar Mutasi (2026-12-09).
         return '311', 'Transfer Antar Gudang/Lokasi'
     if t == 'qc_disposition_out':
         return '321', 'Ubah Status Batch (keluar)'

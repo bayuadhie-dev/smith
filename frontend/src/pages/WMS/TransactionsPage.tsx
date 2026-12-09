@@ -55,7 +55,13 @@ const typeLabels: Record<string, string> = {
   sales_delivery: 'Pengiriman',
   stock_in: 'Stok Masuk',
   stock_out: 'Stok Keluar',
-  transfer: 'Transfer',
+  // Pemindahan Barang menulis dua baris: 'transfer_out' lalu 'transfer_in'.
+  // Dulu hanya 'transfer' gaya lama yang ada di sini, jadi penyaring "Transfer"
+  // tidak pernah cocok dengan satu pun pemindahan yang sebenarnya.
+  transfer_out: 'Pemindahan Keluar',
+  transfer_in: 'Pemindahan Masuk',
+  transfer_return: 'Pemindahan Dikembalikan',
+  transfer: 'Transfer (lama)',
   adjustment: 'Penyesuaian',
   fg_conversion: 'Konversi FG',
   wip_in: 'WIP Masuk',
