@@ -702,13 +702,23 @@ def build_po_document_data(po, printed_by=None):
     return document_data
 
 
-def generate_purchase_invoice_document(invoice_id, user_id):
-    """Printable Faktur Pembelian (purchase invoice)."""
-    from models.finance import Invoice, Account
+def build_purchase_invoice_document_data(inv, user_id, item_ids=None):
+    """Isi dokumen Faktur Pembelian, dengan pilihan barang mana yang ikut dicetak.
 
-    inv = db.session.get(Invoice, invoice_id)
-    if not inv or inv.invoice_type != 'purchase':
-        raise ValueError('Faktur pembelian tidak ditemukan')
+    `item_ids` kosong = seluruh baris (perilaku lama, keluarannya tidak berubah
+    sedikit pun). Kalau diisi, hanya baris itu yang masuk dan angkanya dihitung
+    ulang DARI BARIS YANG DIPILIH - bukan diambil dari kepala faktur, karena
+    nilai faktur penuh di samping daftar barang yang sebagian adalah dokumen
+    yang berbohong.
+
+    PPN ikut dari baris terpilih dan tidak pernah dibagi rata: di basis data
+    ini tidak ada satu pun faktur pembelian yang PPN-nya cuma ada di kepala
+    (dicek 2026-12-09, 25 faktur), jadi menjumlahkan baris selalu benar.
+
+    Cetakan sebagian ditandai di dokumennya - nomor, catatan, dan nilai faktur
+    seluruhnya ikut tertulis supaya tidak bisa disangka faktur utuh.
+    """
+    from models.finance import Account
 
     ccy = (inv.currency or 'IDR').upper()
     symbols = {'IDR': 'Rp', 'USD': 'US$', 'EUR': 'EUR', 'CNY': 'CNY', 'JPY': 'JPY', 'SGD': 'S$'}
@@ -725,8 +735,14 @@ def generate_purchase_invoice_document(invoice_id, user_id):
 
     supplier = inv.supplier
     po = inv.purchase_order
+    dipilih = set(int(x) for x in item_ids) if item_ids else None
+    terpakai = [it for it in inv.items if dipilih is None or it.id in dipilih]
+    if dipilih is not None and not terpakai:
+        raise ValueError('Pilih minimal satu barang untuk dicetak')
+    sebagian = dipilih is not None and len(terpakai) < len(list(inv.items))
+
     line_items, dpp, tax = [], 0.0, 0.0
-    for item in inv.items:
+    for item in terpakai:
         base = float(item.quantity or 0) * float(item.unit_price or 0) - float(item.discount_amount or 0)
         dpp += base
         tax += float(item.tax_amount or 0)
@@ -738,8 +754,17 @@ def generate_purchase_invoice_document(invoice_id, user_id):
             'quantity': float(item.quantity or 0), 'uom': item.uom or '',
             'unit_price_text': money(item.unit_price), 'subtotal_text': money(base),
         })
-    total = float(inv.total_amount or 0)
-    tax = tax or float(inv.tax_amount or 0)
+    total_faktur = float(inv.total_amount or 0)
+    if sebagian:
+        # Angka cetakan sebagian dihitung dari baris terpilih saja. Potongan di
+        # tingkat faktur tidak ikut - potongan itu milik faktur utuh, membaginya
+        # ke sebagian baris berarti mengarang angka.
+        total = dpp + tax
+        potongan = 0.0
+    else:
+        total = total_faktur
+        tax = tax or float(inv.tax_amount or 0)
+        potongan = float(inv.discount_amount or 0)
     contact = ' | '.join(x for x in [
         f'Attn: {supplier.contact_person}' if supplier and supplier.contact_person else '',
         f'Telp: {supplier.phone or supplier.mobile}' if supplier and (supplier.phone or supplier.mobile) else '',
@@ -751,7 +776,8 @@ def generate_purchase_invoice_document(invoice_id, user_id):
         'document_number': inv.invoice_number,
         'hdr_no': f'No. {inv.invoice_number}',
         'hdr_date': f'Tanggal: {fmt_date(inv.invoice_date)}',
-        'hdr_extra': f'Mata Uang: {ccy}',
+        'hdr_extra': (f'Mata Uang: {ccy}' if not sebagian
+                      else f'Mata Uang: {ccy} | CETAKAN SEBAGIAN: {len(terpakai)} dari {len(list(inv.items))} baris'),
         'document_date': fmt_date(inv.invoice_date),
         'due_date': fmt_date(inv.due_date),
         'supplier_invoice_number': inv.supplier_invoice_number or '',
@@ -761,9 +787,12 @@ def generate_purchase_invoice_document(invoice_id, user_id):
         'supplier_address': getattr(supplier, 'address', '') or '' if supplier else '',
         'supplier_contact': contact,
         'supplier_tax_id': (f'NPWP: {supplier.tax_id}' if supplier and getattr(supplier, 'tax_id', None) else ''),
-        'notes': inv.notes or '',
+        'notes': ((inv.notes or '') if not sebagian else
+                  ((inv.notes + '\n') if (inv.notes or '').strip() else '')
+                  + f'CETAKAN SEBAGIAN - {len(terpakai)} dari {len(list(inv.items))} baris faktur ini. '
+                    f'Nilai faktur seluruhnya {money(total_faktur)}.'),
         'subtotal_label': 'Subtotal', 'tax_label': 'PPN',
-        'subtotal_text': money(dpp), 'discount_text': money(inv.discount_amount or 0), 'tax_text': money(tax), 'total_text': money(total),
+        'subtotal_text': money(dpp), 'discount_text': money(potongan), 'tax_text': money(tax), 'total_text': money(total),
         'terbilang': (_terbilang(total).strip().capitalize() + ' ' + words_name.get(ccy, ccy)) if total >= 1 else f'Nol {words_name.get(ccy, ccy)}',
         'line_items': line_items,
         'prepared_by_name': _nama_user(inv.created_by_user or db.session.get(User, user_id)),
@@ -771,11 +800,30 @@ def generate_purchase_invoice_document(invoice_id, user_id):
         'approved_by_name': _pi_penyetuju[0],
         'approved_by_title': _pi_penyetuju[1],
         'company': get_company_context(),
+        'cetakan_sebagian': bool(sebagian),
+        'jumlah_baris_dicetak': len(terpakai),
+        'jumlah_baris_faktur': len(list(inv.items)),
     }
+    return document_data
+
+
+def generate_purchase_invoice_document(invoice_id, user_id, item_ids=None):
+    """Printable Faktur Pembelian (purchase invoice)."""
+    from models.finance import Invoice
+
+    inv = db.session.get(Invoice, invoice_id)
+    if not inv or inv.invoice_type != 'purchase':
+        raise ValueError('Faktur pembelian tidak ditemukan')
+
+    supplier = inv.supplier
+    document_data = build_purchase_invoice_document_data(inv, user_id, item_ids)
+    sebagian = document_data.get('cetakan_sebagian')
     template = ensure_default_template(user_id, 'purchase_invoice')
     document = Document(
         document_number=generate_number('DOC-PI', Document, 'document_number'),
-        document_title=f'Faktur Pembelian {inv.invoice_number} - {supplier.company_name if supplier else ""}',
+        document_title=(f'Faktur Pembelian {inv.invoice_number} - {supplier.company_name if supplier else ""}'
+                        + (f' (sebagian: {document_data["jumlah_baris_dicetak"]}'
+                           f'/{document_data["jumlah_baris_faktur"]} baris)' if sebagian else '')),
         document_type='purchase_invoice',
         template_version_id=template.current_version_id,
         document_data=document_data,
@@ -784,8 +832,12 @@ def generate_purchase_invoice_document(invoice_id, user_id):
     document.html_content = render_template_version_to_html(template.current_version, document_data)
     db.session.add(document)
     db.session.flush()
-    db.session.add(DocumentLog(document_id=document.id, activity_type='auto_generated',
-                               activity_description=f'Faktur pembelian {inv.invoice_number} dicetak', user_id=user_id))
+    db.session.add(DocumentLog(
+        document_id=document.id, activity_type='auto_generated',
+        activity_description=(f'Faktur pembelian {inv.invoice_number} dicetak'
+                              + (f' - sebagian, {document_data["jumlah_baris_dicetak"]} dari '
+                                 f'{document_data["jumlah_baris_faktur"]} baris' if sebagian else '')),
+        user_id=user_id))
     db.session.commit()
     return document
 

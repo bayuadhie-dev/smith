@@ -1143,13 +1143,79 @@ def generate_from_purchase_requisition(pr_id):
         return jsonify({'error': str(e)}), 500
 
 
+@document_bp.route('/purchase-invoice/<int:invoice_id>/preview', methods=['POST'])
+@jwt_required()
+@require_permission('documents.create')
+def preview_purchase_invoice(invoice_id):
+    """Pratinjau faktur pembelian beserta daftar barang yang bisa dicentang.
+
+    TIDAK menyimpan apa pun. Memakai pembangun data yang SAMA dengan cetakan
+    aslinya, jadi yang dilihat di layar persis yang akan tercetak - dan mencoba
+    beberapa pilihan barang tidak meninggalkan tumpukan dokumen setengah jadi.
+    """
+    from models.finance import Invoice
+    from utils.document_generator import (build_purchase_invoice_document_data,
+                                          ensure_default_template,
+                                          render_template_version_to_html)
+
+    inv = db.session.get(Invoice, invoice_id)
+    if not inv or inv.invoice_type != 'purchase':
+        return jsonify({'error': 'Faktur pembelian tidak ditemukan'}), 404
+
+    data = request.get_json(silent=True) or {}
+    pilihan = data.get('item_ids')
+    if pilihan is not None:
+        sah = {it.id for it in inv.items}
+        pilihan = [int(x) for x in pilihan if int(x) in sah]
+        if not pilihan:
+            return jsonify({'error': 'Pilih minimal satu barang untuk dicetak'}), 400
+
+    user_id = get_jwt_identity()
+    try:
+        document_data = build_purchase_invoice_document_data(inv, user_id, pilihan)
+    except ValueError as e:
+        return jsonify({'error': str(e)}), 400
+    template = ensure_default_template(user_id, 'purchase_invoice')
+    html = render_template_version_to_html(template.current_version, document_data)
+
+    def nama(it):
+        if it.description:
+            return it.description
+        if it.product:
+            return it.product.name
+        return getattr(getattr(it, 'material', None), 'name', '') or '(tanpa nama)'
+
+    barang = [{
+        'id': it.id,
+        'name': nama(it),
+        'quantity': float(it.quantity or 0),
+        'uom': it.uom or '',
+        'unit_price': float(it.unit_price or 0),
+        'subtotal': round(float(it.quantity or 0) * float(it.unit_price or 0)
+                          - float(it.discount_amount or 0), 2),
+        'tax_amount': float(it.tax_amount or 0),
+        'selected': pilihan is None or it.id in pilihan,
+    } for it in inv.items]
+
+    return jsonify({
+        'html': html, 'items': barang,
+        'invoice_number': inv.invoice_number,
+        'invoice_total': float(inv.total_amount or 0),
+        'partial': bool(document_data.get('cetakan_sebagian')),
+        'printed_lines': document_data.get('jumlah_baris_dicetak'),
+        'total_lines': document_data.get('jumlah_baris_faktur'),
+    }), 200
+
+
 @document_bp.route('/generate-from-purchase-invoice/<int:invoice_id>', methods=['POST'])
 @jwt_required()
 @require_permission('documents.create')
 def generate_from_purchase_invoice(invoice_id):
     try:
         from utils.document_generator import generate_purchase_invoice_document
-        document = generate_purchase_invoice_document(invoice_id, get_jwt_identity())
+        data = request.get_json(silent=True) or {}
+        document = generate_purchase_invoice_document(invoice_id, get_jwt_identity(),
+                                                      data.get('item_ids'))
         return jsonify({'message': 'Faktur pembelian dibuat', 'document_id': document.id,
                         'document_number': document.document_number}), 201
     except ValueError as e:

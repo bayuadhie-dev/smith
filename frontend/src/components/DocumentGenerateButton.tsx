@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { DocumentTextIcon, PrinterIcon, EyeIcon } from '@heroicons/react/24/outline';
 import axiosInstance from '../utils/axiosConfig';
 import { toast } from 'react-hot-toast';
+import PurchaseInvoicePrintDialog from './PurchaseInvoicePrintDialog';
 
 interface DocumentGenerateButtonProps {
   transactionType: 'sales_order' | 'sales_order_print' | 'sales_order_produksi' | 'work_order' | 'purchase_order' | 'invoice' | 'purchase_invoice' | 'three_way_match' | 'payment' | 'shipping_order' | 'grn' | 'purchase_requisition' | 'reimbursement';
@@ -21,6 +22,9 @@ export default function DocumentGenerateButton({
   const [loading, setLoading] = useState(false);
   const [generatedDocId, setGeneratedDocId] = useState<number | null>(null);
   const [previewHtml, setPreviewHtml] = useState<string | null>(null);
+  // Faktur pembelian punya layar cetaknya sendiri: barangnya bisa dicentang
+  // dulu, dan pratinjaunya tidak menyimpan dokumen apa pun (2026-12-09).
+  const [pilihBarang, setPilihBarang] = useState(false);
 
   const getDocumentType = () => {
     switch (transactionType) {
@@ -139,6 +143,27 @@ export default function DocumentGenerateButton({
   };
 
   const { type } = getDocumentType();
+
+  if (transactionType === 'purchase_invoice') {
+    return (
+      <>
+        <button
+          onClick={() => setPilihBarang(true)}
+          className="inline-flex items-center px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700"
+        >
+          <PrinterIcon className="h-5 w-5 mr-2" />
+          {label || `Cetak ${type}`}
+        </button>
+        {pilihBarang && (
+          <PurchaseInvoicePrintDialog
+            invoiceId={transactionId}
+            invoiceNumber={transactionNumber}
+            onClose={() => setPilihBarang(false)}
+          />
+        )}
+      </>
+    );
+  }
 
   return (
     <div className="flex items-center space-x-2 flex-wrap">
