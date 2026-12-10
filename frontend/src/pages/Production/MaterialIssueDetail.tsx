@@ -22,6 +22,7 @@ interface MaterialIssueItem {
   material_name: string
   description: string
   required_quantity: number
+  required_date?: string | null
   issued_quantity: number
   returned_quantity: number
   pending_quantity: number
@@ -42,6 +43,8 @@ interface MaterialIssue {
   issue_number: string
   work_order_id: number
   wo_number: string
+  from_zone_name?: string | null
+  to_zone_name?: string | null
   sales_order_id: number | null
   so_number: string | null
   production_plan_id: number | null
@@ -377,10 +380,22 @@ const MaterialIssueDetail: React.FC = () => {
               <span className="font-medium">{issue.issue_number}</span>
             </div>
             <div className="flex justify-between">
+              <span className="text-gray-600 dark:text-gray-300">Gudang pengirim</span>
+              <span className="font-medium">{issue.from_zone_name || '-'}</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-gray-600 dark:text-gray-300">Gudang tujuan</span>
+              <span className="font-medium">{issue.to_zone_name || '-'}</span>
+            </div>
+            <div className="flex justify-between">
               <span className="text-gray-600 dark:text-gray-300">SPK</span>
-              <Link to={`/app/production/work-orders/${issue.work_order_id}`} className="font-medium text-blue-600 hover:underline dark:text-blue-400">
-                {issue.wo_number}
-              </Link>
+              {issue.work_order_id ? (
+                <Link to={`/app/production/work-orders/${issue.work_order_id}`} className="font-medium text-blue-600 hover:underline dark:text-blue-400">
+                  {issue.wo_number}
+                </Link>
+              ) : (
+                <span className="font-medium text-gray-400">tanpa SPK</span>
+              )}
             </div>
             <div className="flex justify-between">
               <span className="text-gray-600 dark:text-gray-300">Produk</span>
@@ -466,6 +481,7 @@ const MaterialIssueDetail: React.FC = () => {
                 <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">#</th>
                 <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">Material</th>
                 <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">Lokasi</th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">Tgl Diminta</th>
                 <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">Dibutuhkan</th>
                 <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">Dikeluarkan</th>
                 <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">Sisa</th>
@@ -498,6 +514,11 @@ const MaterialIssueDetail: React.FC = () => {
                     ) : (
                       <span className="text-gray-400">-</span>
                     )}
+                  </td>
+                  <td className="px-4 py-3 whitespace-nowrap text-sm text-gray-600 dark:text-gray-300">
+                    {item.required_date
+                      ? new Date(item.required_date).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' })
+                      : <span className="text-gray-400">-</span>}
                   </td>
                   <td className="px-4 py-3 whitespace-nowrap text-right font-medium">
                     {item.required_quantity.toLocaleString()} {item.uom}

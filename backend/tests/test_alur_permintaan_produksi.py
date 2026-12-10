@@ -155,13 +155,19 @@ def test_sisa_permintaan_memperhitungkan_yang_masih_di_jalan(client, auth_header
 
 
 def test_terima_barang_adalah_dokumen_bernomor_sendiri(client, auth_headers, dunia):
+    """Terima Barang dokumen tersendiri, bernomor NOMOR KIRIMNYA + "-1".
+
+    Sempat diubah ke seri sendiri (TB/YY/MM/NNN) pada 2026-12-10 atas dugaan
+    saya tentang Accurate; tangkapan layar Accurate milik Falmaco menunjukkan
+    IT-26/12/007 dan IT-26/12/007-1, jadi dikembalikan ke bentuk berpasangan.
+    """
     import re
 
     tid = _kirim_barang(client, auth_headers, dunia)
     _terima_barang(client, auth_headers, tid)
     d = client.get(f'/api/stock-transfers/{tid}', headers=auth_headers).get_json()
     assert re.fullmatch(r'KB/\d{2}/\d{2}/\d{3}', d['transfer_number'])
-    assert re.fullmatch(r'TB/\d{2}/\d{2}/\d{3}', d['receipts'][0]['receipt_number'])
+    assert d['receipts'][0]['receipt_number'] == f"{d['transfer_number']}-1"
 
 
 def test_memulai_spk_tidak_lagi_memindahkan_bahan_diam_diam(client, auth_headers, dunia):

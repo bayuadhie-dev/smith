@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import axiosInstance from '../../utils/axiosConfig'
 import { PageHeader } from '../../components/ui/PageKit'
 import { showError } from '../../components/ui'
-import { TRANSFER_STATUS } from './StockTransferList'
+import { TRANSFER_STATUS } from './transferStatus'
 import { useListTools, type ListColumn } from '../../hooks/useListTools'
 import { ListToolbar, SortTh } from '../../components/ui/ListTools'
 

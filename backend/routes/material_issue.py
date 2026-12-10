@@ -90,6 +90,10 @@ def get_material_issue(id):
                 'production_plan_id': mi.production_plan_id,
                 'plan_number': mi.production_plan.plan_number if mi.production_plan_id and mi.production_plan else None,
                 'trigger_source': mi.trigger_source,
+                'from_zone_id': mi.from_zone_id,
+                'from_zone_name': mi.from_zone.name if mi.from_zone else None,
+                'to_zone_id': mi.to_zone_id,
+                'to_zone_name': mi.to_zone.name if mi.to_zone else None,
                 'product_name': product_name,
                 'issue_date': mi.issue_date.isoformat() if mi.issue_date else None,
                 'required_date': mi.required_date.isoformat() if mi.required_date else None,
@@ -113,6 +117,7 @@ def get_material_issue(id):
                     'material_code': item.material.code if item.material else None,
                     'material_name': item.material.name if item.material else None,
                     'description': item.description,
+                    'required_date': item.required_date.isoformat() if item.required_date else None,
                     'required_quantity': float(item.required_quantity),
                     'issued_quantity': float(item.issued_quantity or 0),
                     'returned_quantity': float(item.returned_quantity or 0),
@@ -157,15 +162,6 @@ def create_material_issue():
         sales_order_id = data.get('sales_order_id')
         production_plan_id = data.get('production_plan_id')
 
-        # At least one source document is required. Enforced here at the
-        # endpoint level (not a DB constraint) — work_order_id alone used to be
-        # mandatory, now any one of work_order_id/sales_order_id/production_plan_id
-        # satisfies the requirement.
-        if not work_order_id and not sales_order_id and not production_plan_id:
-            return error_response(
-                'At least one of work_order_id, sales_order_id, production_plan_id is required'
-            ), 400
-
         if work_order_id:
             wo = db.session.get(WorkOrder, work_order_id)
             if not wo:
@@ -184,6 +180,28 @@ def create_material_issue():
             plan = db.session.get(ProductionPlan, production_plan_id)
             if not plan:
                 return error_response('Production plan not found'), 404
+
+        # Permintaan Barang itu dokumen ANTAR GUDANG: "gudang X, tolong kirimkan
+        # barang ini". Yang wajib karena itu gudang asalnya, bukan dokumen
+        # sumbernya - SPK boleh kosong (permintaan perawatan, sampel, trial),
+        # persis seperti Accurate yang tidak mengenal SPK sama sekali.
+        # Penelusuran biaya ke pesanan produksi tidak ikut hilang: yang
+        # menempelkan biaya ke SPK adalah Pemakaian Barang, bukan permintaan ini.
+        from models.warehouse import WarehouseZone
+
+        dari = data.get('from_zone_id')
+        zona_asal = db.session.get(WarehouseZone, dari) if dari else None
+        if not zona_asal:
+            return error_response('Pilih gudang yang diminta mengirim barangnya'), 400
+        if not zona_asal.is_active:
+            return error_response(f'{zona_asal.name} sudah tidak aktif'), 400
+
+        tujuan = data.get('to_zone_id')
+        zona_tujuan = db.session.get(WarehouseZone, tujuan) if tujuan else None
+        if tujuan and not zona_tujuan:
+            return error_response('Gudang tujuan tidak ditemukan'), 400
+        if zona_tujuan and zona_tujuan.id == zona_asal.id:
+            return error_response('Gudang tujuan tidak boleh sama dengan gudang asal'), 400
 
         # Tanggal dokumennya, bukan tanggal pencatatannya. Formulirnya sudah
         # lama mengirim `issue_date` dan di sini dibuang: permintaan yang
@@ -217,8 +235,16 @@ def create_material_issue():
             except (TypeError, ValueError):
                 return error_response(f'Baris {n}: jumlah yang diminta harus lebih dari 0'), 400
 
-        # Generate issue number
-        issue_number = generate_number('MI', MaterialIssue, 'issue_number', tanggal=tgl)
+        # Nomornya boleh ditulis sendiri - di Accurate saklar "Nomor #" mematikan
+        # penomoran otomatis dan kolomnya jadi bisa diketik. Yang kembar ditolak
+        # supaya dua dokumen tidak pernah bernomor sama.
+        manual = (data.get('issue_number') or '').strip()
+        if manual:
+            if MaterialIssue.query.filter_by(issue_number=manual).first():
+                return error_response(f'Nomor {manual} sudah dipakai permintaan lain'), 409
+            issue_number = manual[:100]
+        else:
+            issue_number = generate_number('MI', MaterialIssue, 'issue_number', tanggal=tgl)
 
         # Create material issue
         mi = MaterialIssue(
@@ -227,6 +253,8 @@ def create_material_issue():
             sales_order_id=sales_order_id,
             production_plan_id=production_plan_id,
             trigger_source=data.get('trigger_source', 'manual'),
+            from_zone_id=zona_asal.id,
+            to_zone_id=zona_tujuan.id if zona_tujuan else None,
             issue_date=tgl,
             requested_by=user_id,
             status='pending',
@@ -250,6 +278,7 @@ def create_material_issue():
                 description=item_data.get('description', material.name),
                 required_quantity=item_data['required_quantity'],
                 uom=item_data.get('uom', material.primary_uom),
+                required_date=(tanggal_dokumen(item_data.get('required_date')) or tgl).date(),
                 warehouse_location_id=item_data.get('warehouse_location_id'),
                 batch_number=item_data.get('batch_number'),
                 unit_cost=material.unit_cost if hasattr(material, 'unit_cost') else None,
@@ -340,7 +369,13 @@ def pilihan_permintaan():
                 WarehouseZone.is_active == True)  # noqa: E712
         .order_by(WarehouseZone.name, WarehouseLocation.location_code).all()]
 
-    return jsonify({'materials': bahan, 'work_orders': spk, 'locations': lokasi}), 200
+    # GUDANG, bukan lokasi rak: yang diminta mengirim barang itu gudangnya.
+    gudang = [{'id': z.id, 'code': z.code, 'name': z.name, 'zone_type': z.zone_type}
+              for z in WarehouseZone.query.filter(WarehouseZone.is_active == True)  # noqa: E712
+              .order_by(WarehouseZone.name).all()]
+
+    return jsonify({'materials': bahan, 'work_orders': spk, 'locations': lokasi,
+                    'zones': gudang}), 200
 
 
 @material_issue_bp.route('/material-issues/bom-lines/<int:work_order_id>', methods=['GET'])

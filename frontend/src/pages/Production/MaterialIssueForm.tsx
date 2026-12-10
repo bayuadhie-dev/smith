@@ -1,88 +1,79 @@
 /**
- * Permintaan Barang - bentuk pengisiannya mengikuti Accurate.
+ * Permintaan Barang - disamakan dengan Accurate Online, dari tangkapan layar
+ * Accurate milik PT Falmaco (2026-12-10), bukan dari ingatan.
  *
- * Yang lama: satu KARTU bertumpuk per baris barang, dengan tombol "Tambah
- * Item" yang menerbitkan kartu baru, label besar-besar, dan daftar barang yang
- * diambil dari `/api/materials` TANPA per_page - bawaannya 20 baris, dari
- * 1.400-an barang Fengsheng. Barang yang mau diminta hampir pasti tidak ada di
- * pilihannya, dan tidak ada apa pun di layar yang memberi tahu kenapa.
+ * Bentuk aslinya di sana:
  *
- * Yang sekarang, sama seperti Accurate: kepala dokumen ringkas di atas, lalu
- * SATU tabel yang diisi per sel. Baris kosong di bawah selalu ada - begitu
- * barangnya dipilih, baris kosong berikutnya muncul sendiri, jadi tidak ada
- * tombol "tambah baris" yang perlu dicari. Satuan terisi sendiri dari
- * barangnya, stok gudang tercetak di sebelahnya (Accurate menyebutnya kuantitas
- * gudang), dan tombol "Ambil" mengisi barisnya dari BOM SPK - itu idiom
- * Accurate: Ambil mengisi formulir, bukan langsung membuat dokumen.
+ *   Tanggal *  [__________]                 Nomor # * [saklar] [_________]
+ *   Tipe Permintaan [Kirim Barang] [GUDANG EPD]              [Ambil v]
+ *   ------------------------------------------------------------------
+ *   [Cari/Pilih Barang & Jasa...  ]            Q   1 Barang (6) *
+ *   | Nama Barang | Kode # | Kuantitas | Satuan | Tgl Diminta |
  *
- * Diminta pemilik 2026-12-10: "cara inputnya masih ga sama dengan accurate".
+ * Tiga hal yang buatan saya sebelumnya salah dan dibetulkan di sini:
+ *
+ * 1. BARANGNYA DICARI DI SATU KOTAK DI ATAS TABEL, dan hasil pilihannya jadi
+ *    baris. Sebelumnya tiap baris punya pemilihnya sendiri - itu bentuk lain
+ *    sama sekali, dan itu yang paling terasa "bukan Accurate".
+ * 2. Kolomnya persis: Nama Barang, Kode #, Kuantitas, Satuan, Tgl Diminta.
+ *    Tanggal diminta ada PER BARIS, bukan satu untuk seluruh dokumen.
+ * 3. Gudang yang diminta mengirim ada di KEPALA dokumen, sebelah Tipe
+ *    Permintaan - bukan kolom per baris.
+ *
+ * Yang sengaja beda, dan alasannya: Tipe Permintaan di sini tetap "Kirim
+ * Barang" karena pembelian punya modulnya sendiri (Permintaan Pembelian/PR);
+ * SPK boleh kosong seperti Accurate, tapi kalau diisi tombol Ambil bisa
+ * mengisikan barisnya dari BOM SPK itu - penghematan yang tidak ada di
+ * Accurate karena Accurate memang tidak mengenal SPK.
  */
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { ArrowDownOnSquareIcon, TrashIcon } from '@heroicons/react/24/outline'
+import { MagnifyingGlassIcon, TrashIcon } from '@heroicons/react/24/outline'
 import axiosInstance from '../../utils/axiosConfig'
 import SearchableSelect from '../../components/SearchableSelect'
 import NumberInput from '../../components/ui/NumberInput'
 import { PageHeader } from '../../components/ui/PageKit'
 import { showError, showSuccess } from '../../components/ui'
 
-interface Bahan { id: number; code: string; name: string; uom: string | null; category: string | null; stock_available: number }
-interface Spk { id: number; wo_number: string; quantity: number; uom: string | null; product_code: string | null; product_name: string | null }
-interface Lokasi { id: number; label: string; zone_type: string | null }
+interface Bahan { id: number; code: string; name: string; uom: string | null; stock_available: number }
+interface Spk { id: number; wo_number: string; product_code: string | null; product_name: string | null }
+interface Gudang { id: number; code: string; name: string; zone_type: string | null }
 
 interface Baris {
-  material_id: number | null
-  description: string
-  required_quantity: string
+  material_id: number
+  item_code: string
+  item_name: string
   uom: string
-  warehouse_location_id: number | null
-  notes: string
-  /** Terisi kalau barisnya datang dari BOM - dipakai untuk catatan di layar saja. */
+  quantity: string
+  tgl_diminta: string
+  /** Kebutuhan menurut BOM, dicetak kecil kalau angkanya diubah tangan. */
   bom_quantity?: number
-}
-
-const KOSONG: Baris = {
-  material_id: null, description: '', required_quantity: '', uom: '',
-  warehouse_location_id: null, notes: '',
 }
 
 const hariIni = () => new Date().toISOString().slice(0, 10)
 const angka = (n: number, d = 4) => n.toLocaleString('id-ID', { maximumFractionDigits: d })
-
-const JENIS = [
-  { value: 'production', label: 'Produksi' },
-  { value: 'maintenance', label: 'Perawatan' },
-  { value: 'rework', label: 'Pengerjaan ulang' },
-  { value: 'sample', label: 'Sampel / uji' },
-]
-const PRIORITAS = [
-  { value: 'low', label: 'Rendah' },
-  { value: 'normal', label: 'Normal' },
-  { value: 'high', label: 'Tinggi' },
-  { value: 'urgent', label: 'Sangat mendesak' },
-]
 
 export default function MaterialIssueForm() {
   const navigate = useNavigate()
 
   const [bahan, setBahan] = useState<Bahan[]>([])
   const [spks, setSpks] = useState<Spk[]>([])
-  const [lokasi, setLokasi] = useState<Lokasi[]>([])
+  const [gudang, setGudang] = useState<Gudang[]>([])
   const [memuat, setMemuat] = useState(true)
 
-  const [spk, setSpk] = useState<number | null>(null)
-  const [jenis, setJenis] = useState('production')
-  const [prioritas, setPrioritas] = useState('normal')
   const [tanggal, setTanggal] = useState(hariIni())
-  const [perlu, setPerlu] = useState('')
-  const [departemen, setDepartemen] = useState('')
-  const [catatan, setCatatan] = useState('')
-
-  const [baris, setBaris] = useState<Baris[]>([{ ...KOSONG }])
-  // Nomor dokumennya kelihatan sejak formulirnya dibuka, seperti Accurate - dan
-  // ikut berubah kalau tanggalnya dipindah ke bulan lain, karena periode
-  // nomornya mengikuti tanggal dokumen. Yang terbit sungguhan saat disimpan.
+  const [nomorOtomatis, setNomorOtomatis] = useState(true)
   const [nomor, setNomor] = useState('')
+  const [nomorManual, setNomorManual] = useState('')
+  const [dariGudang, setDariGudang] = useState<number | null>(null)
+  const [keGudang, setKeGudang] = useState<number | null>(null)
+
+  const [spk, setSpk] = useState<number | null>(null)
+  const [prioritas, setPrioritas] = useState('normal')
+  const [catatan, setCatatan] = useState('')
+  const [infoLain, setInfoLain] = useState(false)
+
+  const [baris, setBaris] = useState<Baris[]>([])
   const [ambilBusy, setAmbilBusy] = useState(false)
   const [busy, setBusy] = useState(false)
 
@@ -91,12 +82,13 @@ export default function MaterialIssueForm() {
       .then((r) => {
         setBahan(r.data.materials || [])
         setSpks(r.data.work_orders || [])
-        setLokasi(r.data.locations || [])
+        setGudang(r.data.zones || [])
       })
-      .catch(() => showError('Daftar barang dan SPK gagal dimuat'))
+      .catch(() => showError('Daftar barang dan gudang gagal dimuat'))
       .finally(() => setMemuat(false))
   }, [])
 
+  // Nomornya kelihatan sejak formulirnya dibuka dan ikut periode tanggalnya.
   useEffect(() => {
     axiosInstance.get('/api/production/material-issues/next-number', { params: { tanggal } })
       .then((r) => setNomor(r.data.next_number || ''))
@@ -105,38 +97,33 @@ export default function MaterialIssueForm() {
 
   const petaBahan = useMemo(() => new Map(bahan.map((b) => [b.id, b])), [bahan])
   const spkDipilih = useMemo(() => spks.find((s) => s.id === spk) || null, [spks, spk])
-  const pilihanBahan = useMemo(
-    () => bahan.map((b) => ({ id: b.id, code: b.code, name: b.name })), [bahan])
+  // Stok ikut tertulis di pilihannya - Accurate tidak punya kolom stok di
+  // tabelnya, tapi yang meminta tetap perlu tahu barangnya ada atau tidak.
+  const pilihanBahan = useMemo(() => bahan.map((b) => ({
+    id: b.id, code: b.code,
+    name: `${b.name}${b.stock_available > 0 ? `  ·  stok ${angka(b.stock_available)} ${b.uom || ''}` : '  ·  stok kosong'}`,
+  })), [bahan])
 
-  /** Baris terakhir selalu kosong: begitu diisi, baris berikutnya muncul sendiri. */
-  const ubah = (i: number, isi: Partial<Baris>) => {
-    setBaris((lama) => {
-      const baru = lama.map((b, n) => (n === i ? { ...b, ...isi } : b))
-      const akhir = baru[baru.length - 1]
-      if (akhir.material_id || akhir.description.trim() || akhir.required_quantity) {
-        baru.push({ ...KOSONG })
-      }
-      return baru
-    })
-  }
-
-  const pilihBahan = (i: number, id: number | string | null) => {
+  /** Kotak "Cari/Pilih Barang & Jasa": yang dipilih jadi baris baru di bawah. */
+  const tambahBaris = (id: number | string | null) => {
     const b = id ? petaBahan.get(Number(id)) : undefined
-    ubah(i, {
-      material_id: b ? b.id : null,
-      description: b ? b.name : '',
-      uom: b?.uom || '',
-    })
+    if (!b) return
+    if (baris.some((x) => x.material_id === b.id)) {
+      return showError(`${b.name} sudah ada di daftar - ubah kuantitasnya saja`)
+    }
+    setBaris((lama) => [...lama, {
+      material_id: b.id, item_code: b.code, item_name: b.name,
+      uom: b.uom || '', quantity: '', tgl_diminta: tanggal,
+    }])
   }
 
-  const hapus = (i: number) => setBaris((lama) => {
-    const sisa = lama.filter((_, n) => n !== i)
-    return sisa.length ? sisa : [{ ...KOSONG }]
-  })
+  const ubah = (i: number, isi: Partial<Baris>) =>
+    setBaris((lama) => lama.map((b, n) => (n === i ? { ...b, ...isi } : b)))
+  const hapus = (i: number) => setBaris((lama) => lama.filter((_, n) => n !== i))
 
-  /** Idiom Accurate: "Ambil" MENGISI formulirnya, yang mengisi masih bisa mengubah. */
+  /** Ambil: mengisi barisnya dari BOM SPK, bukan membuat dokumen sendiri. */
   const ambilBom = async () => {
-    if (!spk) return showError('Pilih SPK dulu, barisnya diambil dari BOM SPK itu')
+    if (!spk) return showError('Pilih SPK dulu di Info lainnya - barisnya diambil dari BOM SPK itu')
     setAmbilBusy(true)
     try {
       const r = await axiosInstance.get(`/api/production/material-issues/bom-lines/${spk}`)
@@ -145,59 +132,43 @@ export default function MaterialIssueForm() {
         return showError(r.data.message
           || 'Tidak ada sisa kebutuhan BOM untuk SPK ini - semuanya sudah pernah diminta')
       }
-      setBaris([
-        ...garis.map((l: any) => ({
-          material_id: l.material_id,
-          description: l.description,
-          required_quantity: String(l.required_quantity),
-          uom: l.uom || '',
-          warehouse_location_id: null,
-          notes: '',
-          bom_quantity: l.bom_quantity,
-        })),
-        { ...KOSONG },
-      ])
-      showSuccess(`${garis.length} baris diambil dari BOM ${r.data.bom_name || ''}`.trim())
+      setBaris(garis.map((l: any) => ({
+        material_id: l.material_id, item_code: l.item_code || '', item_name: l.description,
+        uom: l.uom || '', quantity: String(l.required_quantity), tgl_diminta: tanggal,
+        bom_quantity: l.bom_quantity,
+      })))
+      showSuccess(`${garis.length} barang diambil dari BOM ${r.data.bom_name || ''}`.trim())
     } catch (e: any) {
       showError(e?.response?.data?.error || 'Gagal mengambil baris dari BOM')
     } finally { setAmbilBusy(false) }
   }
 
-  const terisi = useMemo(
-    () => baris.filter((b) => b.material_id && Number(b.required_quantity) > 0), [baris])
-  const totalQty = terisi.reduce((t, b) => t + Number(b.required_quantity || 0), 0)
-  // Satuan boleh bercampur dalam satu permintaan, jadi totalnya hanya berarti
-  // kalau satuannya sama - kalau tidak, satuannya tidak ditulis.
-  const satuanSama = terisi.length > 0 && terisi.every((b) => b.uom === terisi[0].uom)
+  const terisi = useMemo(() => baris.filter((b) => Number(b.quantity) > 0), [baris])
+  const totalQty = terisi.reduce((t, b) => t + Number(b.quantity || 0), 0)
 
   const simpan = async (lanjutBaru: boolean) => {
-    if (!spk) return showError('Pilih SPK yang bahannya diminta')
-    if (!terisi.length) return showError('Isi minimal satu barang beserta jumlahnya')
-    const setengah = baris.find((b) => (b.material_id && !(Number(b.required_quantity) > 0))
-      || (!b.material_id && Number(b.required_quantity) > 0))
-    if (setengah) {
-      return showError(setengah.material_id
-        ? `${setengah.description}: jumlahnya belum diisi`
-        : 'Ada baris berjumlah tapi barangnya belum dipilih')
-    }
+    if (!dariGudang) return showError('Pilih gudang yang diminta mengirim barangnya')
+    if (!baris.length) return showError('Belum ada barang. Cari barangnya di kotak pencarian di atas tabel.')
+    const kosong = baris.find((b) => !(Number(b.quantity) > 0))
+    if (kosong) return showError(`${kosong.item_name}: kuantitasnya belum diisi`)
+    if (!nomorOtomatis && !nomorManual.trim()) return showError('Nomor permintaannya belum diisi')
     setBusy(true)
     try {
       const r = await axiosInstance.post('/api/production/material-issues', {
-        work_order_id: spk, issue_date: tanggal, required_date: perlu || undefined,
-        issue_type: jenis, priority: prioritas, department: departemen || undefined,
-        notes: catatan || undefined,
-        items: terisi.map((b) => ({
-          material_id: b.material_id, description: b.description,
-          required_quantity: Number(b.required_quantity), uom: b.uom,
-          warehouse_location_id: b.warehouse_location_id || undefined,
-          notes: b.notes || undefined,
+        issue_number: nomorOtomatis ? undefined : nomorManual.trim(),
+        from_zone_id: dariGudang, to_zone_id: keGudang || undefined,
+        issue_date: tanggal, work_order_id: spk || undefined,
+        priority: prioritas, notes: catatan || undefined,
+        items: baris.map((b) => ({
+          material_id: b.material_id, description: b.item_name,
+          required_quantity: Number(b.quantity), uom: b.uom,
+          required_date: b.tgl_diminta || undefined,
         })),
       })
       const nomorBaru = r.data?.data?.issue_number || r.data?.issue_number || ''
       showSuccess(`Permintaan ${nomorBaru} disimpan`.replace('  ', ' '))
       if (lanjutBaru) {
-        setBaris([{ ...KOSONG }]); setCatatan(''); setPerlu('')
-        // Nomor yang tadi ditampilkan sudah terpakai - pratinjaunya dimajukan.
+        setBaris([]); setCatatan(''); setNomorManual('')
         axiosInstance.get('/api/production/material-issues/next-number', { params: { tanggal } })
           .then((n) => setNomor(n.data.next_number || '')).catch(() => setNomor(''))
       } else {
@@ -210,194 +181,209 @@ export default function MaterialIssueForm() {
     } finally { setBusy(false) }
   }
 
-  const inp = 'w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-800 dark:text-white'
-  const sel = 'w-full rounded-md border border-gray-300 bg-white px-2 py-1.5 text-sm dark:border-gray-600 dark:bg-gray-800 dark:text-white'
-  const lbl = 'mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400'
-  const th = 'px-2 py-2 text-left text-xs font-medium text-gray-500 dark:text-gray-400'
+  const kotak = 'w-full rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm dark:border-gray-600 dark:bg-gray-800 dark:text-white'
+  const mati = 'w-full rounded-md border border-gray-200 bg-gray-50 px-3 py-1.5 text-sm text-gray-600 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-300'
+  const lbl = 'text-sm text-gray-600 dark:text-gray-300'
+  const th = 'px-3 py-2 text-xs font-medium text-white'
 
   return (
     <div className="space-y-4 p-6">
       <PageHeader
-        eyebrow="PRODUKSI · PERMINTAAN BARANG"
-        title="Permintaan Barang Baru"
-        subtitle="Produksi meminta bahan ke gudang — nomornya terbit sendiri saat disimpan, mengikuti tanggal dokumennya"
-        actions={nomor ? (
-          <span className="rounded-md bg-gray-100 px-3 py-1.5 text-sm font-medium tabular-nums text-gray-700 dark:bg-gray-700 dark:text-gray-200"
-                title="Nomor yang akan dipakai. Terbit sungguhan saat disimpan.">
-            {nomor}
-          </span>
-        ) : undefined}
+        eyebrow="PERSEDIAAN · PERMINTAAN BARANG"
+        title="Permintaan Barang"
+        subtitle="Minta barang dikirim dari gudang lain. Permintaan belum menggerakkan stok — gudang mengirimnya lewat Pemindahan Barang."
       />
 
-      <div className="fn-card space-y-3 p-4">
-        <div className="grid gap-3 md:grid-cols-3">
-          <div className="md:col-span-2">
-            <label className={lbl}>SPK *</label>
-            <SearchableSelect
-              options={spks.map((s) => ({ id: s.id, code: s.wo_number, name: s.product_name || '' }))}
-              value={spk}
-              onChange={(v) => setSpk(v ? Number(v) : null)}
-              placeholder={memuat ? 'Memuat SPK...' : 'Cari nomor SPK atau nama produk'}
-            />
-            {spkDipilih && (
-              <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                {spkDipilih.product_code ? `${spkDipilih.product_code} — ` : ''}
-                {spkDipilih.product_name} · rencana {angka(spkDipilih.quantity, 2)} {spkDipilih.uom}
-              </p>
-            )}
-          </div>
-          <div>
-            <label className={lbl}>Tanggal *</label>
-            <input type="date" className={inp} value={tanggal} max={hariIni()}
+      {/* Kepala dokumen - tata letaknya mengikuti Accurate: tanggal & tipe di
+          kiri, nomor di kanan, tombol Ambil di kanan bawah kepala. */}
+      <div className="fn-card p-4">
+        <div className="grid gap-x-8 gap-y-3 lg:grid-cols-2">
+          <div className="grid grid-cols-[9rem_1fr] items-center gap-3">
+            <label className={lbl}>Tanggal <span className="text-rose-500">*</span></label>
+            <input type="date" className={kotak} value={tanggal} max={hariIni()}
                    onChange={(e) => setTanggal(e.target.value)} />
+
+            <label className={lbl}>Tipe Permintaan</label>
+            <div className="grid grid-cols-2 gap-2">
+              <input className={mati} value="Kirim Barang" readOnly
+                     title="Pembelian barang dicatat di Permintaan Pembelian (PR), bukan di sini" />
+              <select className={kotak} value={dariGudang ?? ''}
+                      onChange={(e) => setDariGudang(e.target.value ? Number(e.target.value) : null)}>
+                <option value="">{memuat ? 'Memuat gudang...' : 'Gudang pengirim *'}</option>
+                {gudang.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+              </select>
+            </div>
           </div>
-          <div>
-            <label className={lbl}>Jenis permintaan</label>
-            <select className={inp} value={jenis} onChange={(e) => setJenis(e.target.value)}>
-              {JENIS.map((j) => <option key={j.value} value={j.value}>{j.label}</option>)}
+
+          <div className="grid grid-cols-[9rem_1fr] items-center gap-3">
+            <label className={lbl}>Nomor # <span className="text-rose-500">*</span></label>
+            <div className="flex items-center gap-2">
+              <button type="button" role="switch" aria-checked={nomorOtomatis}
+                      onClick={() => setNomorOtomatis((v) => !v)}
+                      title={nomorOtomatis ? 'Nomor otomatis. Klik untuk menulis sendiri.' : 'Nomor ditulis sendiri. Klik untuk kembali otomatis.'}
+                      className={`relative h-5 w-10 shrink-0 rounded-full transition-colors ${nomorOtomatis ? 'bg-blue-600' : 'bg-gray-300 dark:bg-gray-600'}`}>
+                <span className={`absolute top-0.5 h-4 w-4 rounded-full bg-white transition-all ${nomorOtomatis ? 'left-[1.375rem]' : 'left-0.5'}`} />
+              </button>
+              {nomorOtomatis ? (
+                <input className={mati} value={nomor} readOnly />
+              ) : (
+                <input className={kotak} value={nomorManual} placeholder="Tulis nomornya"
+                       onChange={(e) => setNomorManual(e.target.value)} />
+              )}
+            </div>
+
+            <label className={lbl}>Gudang tujuan</label>
+            <select className={kotak} value={keGudang ?? ''}
+                    onChange={(e) => setKeGudang(e.target.value ? Number(e.target.value) : null)}>
+              <option value="">Belum ditentukan</option>
+              {gudang.filter((g) => g.id !== dariGudang).map((g) => (
+                <option key={g.id} value={g.id}>{g.name}{g.zone_type === 'production' ? ' (area produksi)' : ''}</option>
+              ))}
             </select>
-          </div>
-          <div>
-            <label className={lbl}>Tanggal diperlukan</label>
-            <input type="date" className={inp} value={perlu} min={tanggal}
-                   onChange={(e) => setPerlu(e.target.value)} />
-          </div>
-          <div>
-            <label className={lbl}>Prioritas</label>
-            <select className={inp} value={prioritas} onChange={(e) => setPrioritas(e.target.value)}>
-              {PRIORITAS.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
-            </select>
-          </div>
-          <div className="md:col-span-2">
-            <label className={lbl}>Keterangan</label>
-            <input className={inp} value={catatan} onChange={(e) => setCatatan(e.target.value)}
-                   placeholder="Mis. untuk batch pertama, bahan trial" />
-          </div>
-          <div>
-            <label className={lbl}>Departemen / bagian</label>
-            <input className={inp} value={departemen} onChange={(e) => setDepartemen(e.target.value)} />
           </div>
         </div>
-      </div>
 
-      <div className="fn-card p-0">
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-200 px-4 py-3 dark:border-gray-700">
-          <div>
-            <h2 className="text-sm font-semibold text-gray-900 dark:text-white">Barang yang diminta</h2>
-            <p className="text-xs text-gray-500 dark:text-gray-400">
-              Pilih barangnya, satuannya terisi sendiri. Baris baru muncul sendiri begitu baris terakhir diisi.
-            </p>
-          </div>
-          <button type="button" onClick={ambilBom} disabled={ambilBusy || !spk}
-                  title={spk ? 'Isi barisnya dari BOM SPK ini' : 'Pilih SPK dulu'}
-                  className="inline-flex items-center gap-1.5 rounded-md border border-emerald-600 px-3 py-1.5 text-sm font-medium text-emerald-700 hover:bg-emerald-50 disabled:opacity-50 dark:border-emerald-700 dark:text-emerald-300 dark:hover:bg-emerald-900/20">
-            <ArrowDownOnSquareIcon className="h-4 w-4" />
-            {ambilBusy ? 'Mengambil...' : 'Ambil dari BOM SPK'}
+        <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
+          <button type="button" onClick={() => setInfoLain((v) => !v)}
+                  className="rounded-md border border-gray-300 px-3 py-1.5 text-sm text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-700">
+            Info lainnya {infoLain ? '▴' : '▾'}
+          </button>
+          <button type="button" onClick={ambilBom} disabled={ambilBusy}
+                  title="Isi barisnya dari BOM SPK yang dipilih di Info lainnya"
+                  className="rounded-md border border-blue-500 px-3 py-1.5 text-sm font-medium text-blue-700 hover:bg-blue-50 disabled:opacity-50 dark:border-blue-600 dark:text-blue-300 dark:hover:bg-blue-900/20">
+            {ambilBusy ? 'Mengambil...' : 'Ambil ▾'}
           </button>
         </div>
 
+        {infoLain && (
+          <div className="mt-3 grid gap-3 border-t border-gray-200 pt-3 dark:border-gray-700 md:grid-cols-3">
+            <div>
+              <label className="mb-1 block text-xs text-gray-500 dark:text-gray-400">SPK (boleh kosong)</label>
+              <SearchableSelect
+                options={spks.map((s) => ({ id: s.id, code: s.wo_number, name: s.product_name || '' }))}
+                value={spk}
+                onChange={(v) => setSpk(v ? Number(v) : null)}
+                placeholder="Tanpa SPK"
+              />
+              {spkDipilih && (
+                <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                  Tombol Ambil akan mengisi barisnya dari BOM SPK ini.
+                </p>
+              )}
+            </div>
+            <div>
+              <label className="mb-1 block text-xs text-gray-500 dark:text-gray-400">Prioritas</label>
+              <select className={kotak} value={prioritas} onChange={(e) => setPrioritas(e.target.value)}>
+                <option value="low">Rendah</option>
+                <option value="normal">Normal</option>
+                <option value="high">Tinggi</option>
+                <option value="urgent">Sangat mendesak</option>
+              </select>
+            </div>
+            <div>
+              <label className="mb-1 block text-xs text-gray-500 dark:text-gray-400">Keterangan</label>
+              <input className={kotak} value={catatan} onChange={(e) => setCatatan(e.target.value)} />
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Rincian barang */}
+      <div className="fn-card p-0">
+        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+          <div className="min-w-[18rem] flex-1">
+            <SearchableSelect
+              options={pilihanBahan}
+              value={null}
+              onChange={tambahBaris}
+              placeholder={memuat ? 'Memuat barang...' : 'Cari/Pilih Barang & Jasa...'}
+            />
+          </div>
+          <div className="flex items-center gap-2">
+            <MagnifyingGlassIcon className="h-5 w-5 text-gray-400" />
+            {/* Kosong: "Rincian Barang". Terisi: "1 Barang (6)" - persis
+                seperti Accurate menuliskannya di atas tabel. */}
+            <span className="text-lg font-semibold text-gray-900 dark:text-white">
+              {baris.length === 0
+                ? 'Rincian Barang'
+                : `${baris.length} Barang${totalQty > 0 ? ` (${angka(totalQty)})` : ''}`}
+            </span>
+            <span className="text-rose-500">*</span>
+          </div>
+        </div>
+
         <div className="overflow-x-auto">
-          <table className="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-700">
-            <thead className="bg-gray-50 dark:bg-gray-900"><tr>
-              <th className={`${th} w-10 text-right`}>#</th>
-              <th className={`${th} min-w-[18rem]`}>Barang</th>
-              <th className={`${th} w-36 text-right`}>Kuantitas</th>
-              <th className={`${th} w-20`}>Satuan</th>
-              <th className={`${th} w-32 text-right`}>Stok gudang</th>
-              <th className={`${th} min-w-[12rem]`}>Gudang diminta</th>
-              <th className={`${th} min-w-[10rem]`}>Keterangan</th>
+          <table className="min-w-full text-sm">
+            <thead className="bg-slate-600 dark:bg-slate-700"><tr>
+              <th className={`${th} text-left`}>Nama Barang</th>
+              <th className={`${th} text-left`}>Kode #</th>
+              <th className={`${th} text-right`}>Kuantitas</th>
+              <th className={`${th} text-left`}>Satuan</th>
+              <th className={`${th} text-left`}>Tgl Diminta</th>
               <th className={`${th} w-10`}></th>
             </tr></thead>
             <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
+              {baris.length === 0 && (
+                <tr><td colSpan={6} className="px-4 py-10 text-center text-sm text-gray-500 dark:text-gray-400">
+                  Belum ada data
+                </td></tr>
+              )}
               {baris.map((b, i) => {
-                const m = b.material_id ? petaBahan.get(b.material_id) : undefined
-                const q = Number(b.required_quantity) || 0
+                const m = petaBahan.get(b.material_id)
+                const q = Number(b.quantity) || 0
                 const kurang = m ? q > m.stock_available + 0.0001 : false
-                const terakhir = i === baris.length - 1
                 return (
-                  <tr key={i} className={terakhir ? 'bg-gray-50/60 dark:bg-gray-900/30' : ''}>
-                    <td className="px-2 py-1.5 text-right text-xs text-gray-400">{terakhir ? '' : i + 1}</td>
-                    <td className="px-2 py-1.5">
-                      <SearchableSelect
-                        options={pilihanBahan}
-                        value={b.material_id}
-                        onChange={(v) => pilihBahan(i, v)}
-                        placeholder={memuat ? 'Memuat barang...' : 'Ketik kode atau nama barang'}
-                      />
-                    </td>
-                    <td className="px-2 py-1.5">
-                      <NumberInput className={`${sel} text-right ${kurang ? 'border-amber-400' : ''}`}
-                                   value={b.required_quantity}
-                                   onChange={(e: any) => ubah(i, { required_quantity: e.target.value })} />
+                  <tr key={b.material_id} className="hover:bg-gray-50 dark:hover:bg-gray-700/40">
+                    <td className="px-3 py-2 text-gray-800 dark:text-gray-200">{b.item_name}</td>
+                    <td className="px-3 py-2 tabular-nums text-gray-600 dark:text-gray-300">{b.item_code || '-'}</td>
+                    <td className="w-36 px-3 py-2">
+                      <NumberInput
+                        className={`w-full rounded-md border px-2 py-1 text-right dark:bg-gray-800 ${kurang ? 'border-amber-400' : 'border-gray-300 dark:border-gray-600'}`}
+                        value={b.quantity}
+                        onChange={(e: any) => ubah(i, { quantity: e.target.value })} />
+                      {kurang && m && (
+                        <p className="mt-0.5 text-[11px] text-amber-700 dark:text-amber-300">
+                          stok {angka(m.stock_available)}, kurang {angka(q - m.stock_available)}
+                        </p>
+                      )}
                       {b.bom_quantity !== undefined && b.bom_quantity !== q && (
                         <p className="mt-0.5 text-[11px] text-gray-400">BOM: {angka(b.bom_quantity)}</p>
                       )}
                     </td>
-                    <td className="px-2 py-1.5 text-gray-600 dark:text-gray-300">{b.uom || '-'}</td>
-                    <td className="px-2 py-1.5 text-right tabular-nums">
-                      {m ? (
-                        <span className={kurang ? 'text-amber-700 dark:text-amber-300' : 'text-gray-600 dark:text-gray-300'}>
-                          {angka(m.stock_available)}
-                        </span>
-                      ) : <span className="text-gray-300">-</span>}
-                      {kurang && <p className="text-[11px] text-amber-700 dark:text-amber-300">kurang {angka(q - m!.stock_available)}</p>}
+                    <td className="px-3 py-2 text-gray-600 dark:text-gray-300">{b.uom || '-'}</td>
+                    <td className="w-44 px-3 py-2">
+                      <input type="date" value={b.tgl_diminta} min={tanggal}
+                             onChange={(e) => ubah(i, { tgl_diminta: e.target.value })}
+                             className="w-full rounded-md border border-gray-300 px-2 py-1 text-sm dark:border-gray-600 dark:bg-gray-800 dark:text-white" />
                     </td>
-                    <td className="px-2 py-1.5">
-                      <select className={sel} value={b.warehouse_location_id ?? ''}
-                              onChange={(e) => ubah(i, { warehouse_location_id: e.target.value ? Number(e.target.value) : null })}>
-                        <option value="">Gudang mana saja</option>
-                        {lokasi.filter((l) => l.zone_type !== 'production').map((l) => (
-                          <option key={l.id} value={l.id}>{l.label}</option>
-                        ))}
-                      </select>
-                    </td>
-                    <td className="px-2 py-1.5">
-                      <input className={sel} value={b.notes}
-                             onChange={(e) => ubah(i, { notes: e.target.value })} />
-                    </td>
-                    <td className="px-2 py-1.5">
-                      {!terisi.length || terakhir ? null : (
-                        <button type="button" onClick={() => hapus(i)} title="Hapus baris"
-                                className="text-gray-400 hover:text-rose-600">
-                          <TrashIcon className="h-4 w-4" />
-                        </button>
-                      )}
+                    <td className="px-3 py-2">
+                      <button type="button" onClick={() => hapus(i)} title="Hapus baris"
+                              className="text-gray-400 hover:text-rose-600">
+                        <TrashIcon className="h-4 w-4" />
+                      </button>
                     </td>
                   </tr>
                 )
               })}
             </tbody>
-            <tfoot className="bg-gray-50 dark:bg-gray-900"><tr>
-              <td colSpan={2} className="px-2 py-2 text-xs text-gray-500 dark:text-gray-400">
-                {terisi.length} baris terisi
-              </td>
-              <td className="px-2 py-2 text-right text-sm font-semibold tabular-nums">
-                {angka(totalQty)}
-              </td>
-              <td className="px-2 py-2 text-xs text-gray-500 dark:text-gray-400">
-                {satuanSama ? terisi[0].uom : 'campuran'}
-              </td>
-              <td colSpan={4} />
-            </tr></tfoot>
           </table>
         </div>
       </div>
 
       <p className="text-xs text-gray-500 dark:text-gray-400">
-        Permintaan ini belum menggerakkan stok. Setelah disetujui, gudang menyerahkan bahannya
-        lewat Kirim Barang ke Area Produksi, produksi menerimanya, lalu mencatat Pemakaian Barang
-        atas yang benar-benar dipakai.
+        Setelah disimpan, gudang pengirim memprosesnya lewat Pemindahan Barang (Kirim Barang),
+        lalu gudang tujuan mencatat Terima Barang. Stoknya bergerak di sana, bukan di dokumen ini.
       </p>
 
       <div className="flex flex-wrap justify-end gap-2">
         <Link to="/app/production/material-issues"
               className="rounded-md border border-gray-300 px-4 py-2 text-sm dark:border-gray-600 dark:text-gray-200">Batal</Link>
         <button type="button" disabled={busy} onClick={() => simpan(true)}
-                className="rounded-md border border-emerald-600 px-4 py-2 text-sm font-medium text-emerald-700 hover:bg-emerald-50 disabled:opacity-50 dark:border-emerald-700 dark:text-emerald-300 dark:hover:bg-emerald-900/20">
+                className="rounded-md border border-blue-600 px-4 py-2 text-sm font-medium text-blue-700 hover:bg-blue-50 disabled:opacity-50 dark:border-blue-500 dark:text-blue-300 dark:hover:bg-blue-900/20">
           Simpan &amp; buat lagi
         </button>
         <button type="button" disabled={busy} onClick={() => simpan(false)}
-                className="rounded-md bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800 disabled:opacity-50">
+                className="rounded-md bg-blue-700 px-4 py-2 text-sm font-medium text-white hover:bg-blue-800 disabled:opacity-50">
           {busy ? 'Menyimpan...' : 'Simpan'}
         </button>
       </div>

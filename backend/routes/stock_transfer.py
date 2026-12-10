@@ -218,6 +218,96 @@ def _sisa_dokumen(source_type, source_id, from_location_id=None):
     return sisa
 
 
+# Kata status pengiriman, mengikuti Accurate ("Diterima Seluruhnya" pada kolom
+# Status Pengiriman daftar Pemindahan Barang).
+STATUS_KIRIM = {
+    'draft': 'Belum dikirim',
+    'shipped': 'Menunggu diterima',
+    'partial': 'Diterima Sebagian',
+    'received': 'Diterima Seluruhnya',
+    'returned': 'Dikembalikan ke asal',
+    'cancelled': 'Dibatalkan',
+}
+
+
+@stock_transfer_bp.route('/pemindahan', methods=['GET'])
+@jwt_required()
+@require_permission('warehouse.view')
+def daftar_pemindahan():
+    """Satu daftar berisi dokumen Kirim Barang DAN Terima Barang.
+
+    Begitulah Accurate menampilkannya: satu layar Pemindahan Barang, kolom
+    "Tipe Proses" yang membedakan, dan nomornya berpasangan (IT-26/12/007 lalu
+    IT-26/12/007-1) sehingga sepasang dokumen terbaca bersebelahan tanpa perlu
+    dibuka. Layar kita memisahnya jadi dua tab, jadi "sudah dikirim, sudah
+    diterima belum?" harus dijawab dengan berpindah tab.
+
+    Kolomnya juga mengikuti Accurate: `Gudang` selalu gudang yang MELAKUKAN
+    (asal untuk Kirim, tujuan untuk Terima), dan `Gudang Tujuan/Dari` lawannya.
+    """
+    from models.warehouse import WarehouseZone
+
+    tipe = request.args.get('tipe')               # kirim | terima
+    status = request.args.get('status')
+    zona_id = request.args.get('zone_id', type=int)
+    dari_tgl, sampai_tgl = request.args.get('dari'), request.args.get('sampai')
+
+    lokasi_zona = None
+    if zona_id:
+        lokasi_zona = {l.id for l in WarehouseLocation.query.filter_by(zone_id=zona_id).all()}
+
+    baris = []
+    q = StockTransfer.query
+    if dari_tgl:
+        q = q.filter(func.coalesce(StockTransfer.transfer_date,
+                                   func.date(StockTransfer.created_at)) >= dari_tgl)
+    if sampai_tgl:
+        q = q.filter(func.coalesce(StockTransfer.transfer_date,
+                                   func.date(StockTransfer.created_at)) <= sampai_tgl)
+    for t in q.order_by(StockTransfer.id.desc()).limit(1000).all():
+        asal, tujuan = _loc_label(t.from_location), _loc_label(t.to_location)
+        if tipe in (None, '', 'kirim'):
+            if not (lokasi_zona and t.from_location_id not in lokasi_zona
+                    and t.to_location_id not in lokasi_zona):
+                baris.append({
+                    'kind': 'kirim', 'id': t.id, 'transfer_id': t.id,
+                    'number': t.transfer_number,
+                    'date': (t.transfer_date.isoformat() if t.transfer_date
+                             else (t.created_at.date().isoformat() if t.created_at else None)),
+                    'tipe_proses': 'Kirim Barang',
+                    'gudang': asal, 'lawan': tujuan,
+                    'keterangan': t.notes or (t.source_number or ''),
+                    'status': t.status,
+                    'status_pengiriman': STATUS_KIRIM.get(t.status, t.status),
+                    'href': f'/app/warehouse/transfers/{t.id}',
+                })
+        if tipe in (None, '', 'terima'):
+            for r in t.receipts:
+                lok_terima = r.to_location_id
+                if lokasi_zona and lok_terima not in lokasi_zona and t.from_location_id not in lokasi_zona:
+                    continue
+                baris.append({
+                    'kind': 'terima', 'id': r.id, 'transfer_id': t.id,
+                    'number': r.receipt_number,
+                    'date': (r.receipt_date.isoformat() if r.receipt_date
+                             else (r.received_at.date().isoformat() if r.received_at else None)),
+                    'tipe_proses': 'Terima Barang',
+                    'gudang': _loc_label(r.to_location), 'lawan': asal,
+                    'keterangan': r.notes or '',
+                    'status': 'received',
+                    # Accurate mengosongkan kolom ini pada dokumen Terima: yang
+                    # punya status pengiriman adalah kirimannya, bukan terimanya.
+                    'status_pengiriman': '-',
+                    'href': f'/app/warehouse/transfers/{t.id}',
+                })
+
+    if status:
+        baris = [b for b in baris if b['status'] == status]
+    baris.sort(key=lambda b: (b['date'] or '', b['number']), reverse=True)
+    return jsonify({'rows': baris, 'total': len(baris),
+                    'status_options': [{'value': k, 'label': v} for k, v in STATUS_KIRIM.items()]}), 200
+
+
 @stock_transfer_bp.route('/sources', methods=['GET'])
 @jwt_required()
 @require_permission('warehouse.view')
@@ -614,15 +704,20 @@ def receive_transfer(tid):
         for l, qty in picks:
             if qty > _d(l.quantity) - _d(l.received_quantity) + Q:
                 return jsonify({'error': f'Qty {l.item_name} melebihi sisa yang belum diterima'}), 400
-        # Terima Barang adalah DOKUMEN TERSENDIRI dengan nomornya sendiri
-        # (TB/YY/MM/NNN), bukan sekadar nomor kirim berakhiran -1. Begitulah
-        # Accurate membentuknya: Kirim Barang dan Terima Barang dua dokumen,
-        # masing-masing bertanggal sendiri (keputusan pemilik 2026-12-10).
+        # Nomor Terima Barang = NOMOR KIRIMNYA + "-n". Sampai 2026-12-10 di sini
+        # dipakai seri sendiri (TB/YY/MM/NNN) atas dugaan saya bahwa begitulah
+        # Accurate membentuknya; tangkapan layar Accurate milik Falmaco
+        # menunjukkan sebaliknya - kirimnya IT-26/12/007, terimanya
+        # IT-26/12/007-1. Nomor berpasangan begitu membuat daftar pemindahan
+        # bisa dibaca sepasang-sepasang tanpa membuka dokumennya.
+        urut = len(t.receipts) + 1
+        nomor_terima = f'{t.transfer_number}-{urut}'
+        while StockTransferReceipt.query.filter_by(receipt_number=nomor_terima).first():
+            urut += 1
+            nomor_terima = f'{t.transfer_number}-{urut}'
         receipt = StockTransferReceipt(
             transfer_id=t.id,
-            receipt_number=generate_number_v2('stock_transfer_receipt', 'TB',
-                                              StockTransferReceipt, 'receipt_number',
-                                              style='slashed', tanggal=tgl),
+            receipt_number=nomor_terima,
             receipt_date=tgl, to_location_id=to_loc,
             notes=d.get('notes'), received_by=user_id)
         db.session.add(receipt)

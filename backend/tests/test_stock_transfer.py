@@ -33,8 +33,10 @@ def test_transfer_ship_and_partial_receive(client, auth_headers, db_session, tes
     # tahun, jadi Desember tahun ini tidak bisa dibedakan dari Desember tahun
     # lalu, dan nomornya dihitung sendiri dengan SELECT max + 1 yang bertabrakan
     # kalau dua orang menyimpan bersamaan.
-    # KB = Kirim Barang. Terima Barang jadi dokumen tersendiri bernomor TB/..
-    # sejak 2026-12-10, mengikuti bentuk Accurate.
+    # KB = Kirim Barang. Terima Barang dokumen tersendiri, bernomor NOMOR
+    # KIRIMNYA + "-n" (KB/26/12/001-1) - itu yang dipakai Accurate; sempat saya
+    # ubah ke seri TB/.. pada 2026-12-10 atas dugaan, lalu dikembalikan setelah
+    # melihat tangkapan layar Accurate milik Falmaco.
     assert re.fullmatch(r'KB/\d{2}/\d{2}/\d{3}', t['transfer_number'])
     assert client.post('/api/stock-transfers', headers=auth_headers, json={**body, 'to_location_id': a.id}).status_code == 400
 
@@ -51,9 +53,8 @@ def test_transfer_ship_and_partial_receive(client, auth_headers, db_session, tes
                     json={'lines': [{'line_id': lines['B1']['id'], 'quantity': lines['B1']['quantity']}]})
     assert r.status_code == 200, r.get_json()
     t = r.get_json()
-    # Terima Barang bernomor sendiri (TB/YY/MM/NNN), bukan turunan nomor kirim.
     assert t['status'] == 'partial'
-    assert re.fullmatch(r'TB/\d{2}/\d{2}/\d{3}', t['receipts'][0]['receipt_number'])
+    assert t['receipts'][0]['receipt_number'] == f"{t['transfer_number']}-1"
     pend = client.get('/api/stock-transfers?pending_receipt=1', headers=auth_headers).get_json()
     assert pend['total'] == 1
 
@@ -64,7 +65,7 @@ def test_transfer_ship_and_partial_receive(client, auth_headers, db_session, tes
                     json={'lines': [{'line_id': lines['B2']['id'], 'quantity': lines['B2']['quantity']}]})
     t = r.get_json()
     assert t['status'] == 'received'
-    assert re.fullmatch(r'TB/\d{2}/\d{2}/\d{3}', t['receipts'][1]['receipt_number'])
+    assert t['receipts'][1]['receipt_number'] == f"{t['transfer_number']}-2"
     assert t['receipts'][0]['receipt_number'] != t['receipts'][1]['receipt_number']
     on_b = sum(float(i.quantity_on_hand) for i in Inventory.query.filter_by(location_id=b.id))
     assert on_b == 50

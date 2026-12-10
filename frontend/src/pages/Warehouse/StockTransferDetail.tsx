@@ -4,7 +4,7 @@ import axiosInstance from '../../utils/axiosConfig'
 import { PageHeader, Panel } from '../../components/ui/PageKit'
 import { confirmDialog, showError, showSuccess } from '../../components/ui'
 import NumberInput from '../../components/ui/NumberInput'
-import { TRANSFER_STATUS } from './StockTransferList'
+import { TRANSFER_STATUS } from './transferStatus'
 
 import { DetailSkeleton } from '../../components/ui/Skeleton'
 export default function StockTransferDetail() {

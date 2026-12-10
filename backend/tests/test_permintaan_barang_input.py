@@ -65,11 +65,12 @@ def dunia(db_session, test_user):
                 conversion_factor=1),
     ])
     db_session.commit()
-    return {'wo': wo, 'bahan': bahan, 'lok': lok, 'produk': produk}
+    return {'wo': wo, 'bahan': bahan, 'lok': lok, 'produk': produk, 'zona': zona}
 
 
 def _minta(client, headers, d, **ubah):
-    body = {'work_order_id': d['wo'].id, 'issue_date': date.today().isoformat(),
+    body = {'work_order_id': d['wo'].id, 'from_zone_id': d['zona'].id,
+            'issue_date': date.today().isoformat(),
             'items': [{'material_id': d['bahan'][0].id, 'description': 'Bahan Permintaan 01',
                        'required_quantity': 25, 'uom': 'KG'}]}
     body.update(ubah)
@@ -99,6 +100,8 @@ def test_pilihan_memuat_spk_dan_gudang_dalam_satu_panggilan(client, auth_headers
     d = client.get('/api/production/material-issues/pilihan', headers=auth_headers).get_json()
     assert any(s['wo_number'] == 'WO-PMT-1' for s in d['work_orders'])
     assert any(l['label'] == 'Gudang Permintaan / PMT-01' for l in d['locations'])
+    # GUDANG (zona), bukan lokasi rak - itu yang diminta mengirim di Accurate.
+    assert any(z['name'] == 'Gudang Permintaan' for z in d['zones'])
 
 
 # ── 2. Tombol "Ambil": mengisi formulir dari BOM SPK ─────────────────────────
@@ -237,3 +240,98 @@ def test_nomor_berikutnya_ikut_periode_tanggalnya(client, auth_headers):
     d = client.get('/api/production/material-issues/next-number', headers=auth_headers,
                    query_string={'tanggal': lalu.isoformat()}).get_json()
     assert lalu.strftime('%Y%m') in d['next_number']
+
+
+# ── 4. Bentuknya mengikuti Accurate (tangkapan layar Falmaco, 2026-12-10) ────
+
+def test_gudang_pengirim_wajib(client, auth_headers, dunia):
+    """Di Accurate, Permintaan "Kirim Barang" menyebut GUDANG yang diminta
+    mengirim - itu isian utamanya. Dokumen kita dulu tidak punya tempatnya."""
+    r = _minta(client, auth_headers, dunia, from_zone_id=None)
+    assert r.status_code == 400
+    assert 'gudang yang diminta mengirim' in str(r.get_json())
+
+
+def test_gudang_tujuan_tidak_boleh_sama_dengan_asal(client, auth_headers, dunia):
+    r = _minta(client, auth_headers, dunia, to_zone_id=dunia['zona'].id)
+    assert r.status_code == 400
+    assert 'tidak boleh sama' in str(r.get_json())
+
+
+def test_gudangnya_tersimpan_dan_terbaca_lagi(client, auth_headers, db_session, dunia):
+    from models.warehouse import WarehouseZone
+
+    area = WarehouseZone(code='AREA-PMT', name='Area Produksi Permintaan',
+                         zone_type='production', material_type='all')
+    db_session.add(area)
+    db_session.commit()
+
+    r = _minta(client, auth_headers, dunia, to_zone_id=area.id)
+    assert r.status_code == 201, r.get_json()
+    mid = r.get_json()['data']['id']
+
+    d = client.get(f'/api/production/material-issues/{mid}',
+                   headers=auth_headers).get_json()['material_issue']
+    assert d['from_zone_name'] == 'Gudang Permintaan'
+    assert d['to_zone_name'] == 'Area Produksi Permintaan'
+
+
+def test_tanpa_spk_tetap_boleh_disimpan(client, auth_headers, dunia):
+    """Accurate tidak mengenal SPK sama sekali. Permintaan perawatan, sampel,
+    atau trial harus bisa dicatat tanpa menunjuk pesanan produksi mana pun.
+
+    Penelusuran biaya ke SPK tidak ikut hilang: yang menempelkan biaya bahan ke
+    pesanan produksi adalah Pemakaian Barang, bukan permintaan ini.
+    """
+    from models.material_issue import MaterialIssue
+
+    r = _minta(client, auth_headers, dunia, work_order_id=None)
+    assert r.status_code == 201, r.get_json()
+    mi = MaterialIssue.query.filter_by(id=r.get_json()['data']['id']).first()
+    assert mi.work_order_id is None and mi.from_zone_id == dunia['zona'].id
+
+
+def test_nomor_bisa_ditulis_sendiri(client, auth_headers, dunia):
+    """Saklar "Nomor #" di Accurate mematikan penomoran otomatis."""
+    from models.material_issue import MaterialIssue
+
+    r = _minta(client, auth_headers, dunia, issue_number='011/FNI/12/2026')
+    assert r.status_code == 201, r.get_json()
+    assert MaterialIssue.query.first().issue_number == '011/FNI/12/2026'
+
+
+def test_nomor_tulisan_sendiri_yang_kembar_ditolak(client, auth_headers, dunia):
+    from models.material_issue import MaterialIssue
+
+    assert _minta(client, auth_headers, dunia, issue_number='SAMA-1').status_code == 201
+    r = _minta(client, auth_headers, dunia, issue_number='SAMA-1')
+    assert r.status_code == 409 and 'sudah dipakai' in str(r.get_json())
+    assert MaterialIssue.query.count() == 1
+
+
+def test_tgl_diminta_tersimpan_per_baris(client, auth_headers, dunia):
+    """Kolom "Tgl Diminta" di Accurate ada PER BARIS: satu permintaan bisa
+    memuat bahan yang dipakai hari ini dan kemasan untuk minggu depan."""
+    from models.material_issue import MaterialIssue
+
+    besok = (date.today() + timedelta(days=1)).isoformat()
+    lusa = (date.today() + timedelta(days=2)).isoformat()
+    r = _minta(client, auth_headers, dunia, items=[
+        {'material_id': dunia['bahan'][0].id, 'required_quantity': 5, 'uom': 'KG',
+         'required_date': besok},
+        {'material_id': dunia['bahan'][1].id, 'required_quantity': 7, 'uom': 'KG',
+         'required_date': lusa},
+    ])
+    assert r.status_code == 201, r.get_json()
+    item = {i.material_id: i for i in MaterialIssue.query.first().items}
+    assert item[dunia['bahan'][0].id].required_date.isoformat() == besok
+    assert item[dunia['bahan'][1].id].required_date.isoformat() == lusa
+
+
+def test_tgl_diminta_kosong_ikut_tanggal_dokumennya(client, auth_headers, dunia):
+    from models.material_issue import MaterialIssue
+
+    kemarin = date.today() - timedelta(days=1)
+    r = _minta(client, auth_headers, dunia, issue_date=kemarin.isoformat())
+    assert r.status_code == 201, r.get_json()
+    assert MaterialIssue.query.first().items[0].required_date == kemarin

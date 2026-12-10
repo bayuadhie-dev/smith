@@ -31,6 +31,13 @@ class MaterialIssue(db.Model):
     status = db.Column(db.String(50), nullable=False, default='pending')  # pending, approved, issued, cancelled
     priority = db.Column(db.String(20), nullable=False, default='normal')  # low, normal, high, urgent
     
+    # Gudang yang diminta MENGIRIM, dan gudang tujuannya. Di Accurate inilah
+    # isian utama Permintaan Barang bertipe "Kirim Barang"; dokumen kita dulu
+    # tidak punya tempatnya sama sekali, jadi "minta dikirim dari gudang mana"
+    # baru terjawab belakangan saat Pemindahan Barang dibuat.
+    from_zone_id = db.Column(db.Integer, db.ForeignKey('warehouse_zones.id'), nullable=True)
+    to_zone_id = db.Column(db.Integer, db.ForeignKey('warehouse_zones.id'), nullable=True)
+
     # Issue details
     issue_type = db.Column(db.String(50), nullable=False, default='production')  # production, maintenance, rework
     department = db.Column(db.String(100), nullable=True)
@@ -54,6 +61,8 @@ class MaterialIssue(db.Model):
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
     # Relationships
+    from_zone = db.relationship('WarehouseZone', foreign_keys=[from_zone_id])
+    to_zone = db.relationship('WarehouseZone', foreign_keys=[to_zone_id])
     work_order = db.relationship('WorkOrder')
     sales_order = db.relationship('SalesOrder')
     production_plan = db.relationship('ProductionPlan')
@@ -106,7 +115,11 @@ class MaterialIssueItem(db.Model):
     # not just a guess from required_quantity - matters most for 'partial'.
     reserved_quantity = db.Column(db.Numeric(15, 2), nullable=True, default=0)
     uom = db.Column(db.String(20), nullable=False)
-    
+    # "Tgl Diminta" - kapan barang baris INI dibutuhkan. Di Accurate tanggalnya
+    # per baris, bukan satu untuk seluruh dokumen: satu permintaan bisa memuat
+    # bahan yang dipakai hari ini dan kemasan yang baru dipakai minggu depan.
+    required_date = db.Column(db.Date, nullable=True)
+
     # Inventory details
     warehouse_location_id = db.Column(db.Integer, db.ForeignKey('warehouse_locations.id'), nullable=True)
     batch_number = db.Column(db.String(100), nullable=True)

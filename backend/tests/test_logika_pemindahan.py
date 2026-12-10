@@ -340,8 +340,13 @@ def test_tanggal_terima_tidak_boleh_mendahului_pengiriman(client, auth_headers, 
 # ── 8. Layar penerimaan ──────────────────────────────────────────────────────
 
 def test_daftar_penerimaan_memuat_dokumen_penerimaannya(client, auth_headers, gudang):
-    """Nomor penerimaannya resmi (IT/../..-1) - harus muncul, dan bertanggal
-    TERIMA, bukan tanggal kirim."""
+    """Nomor penerimaannya = NOMOR KIRIM + "-1", dan bertanggal TERIMA.
+
+    Sempat saya ubah ke seri sendiri (TB/YY/MM/NNN) pada 2026-12-10 atas dugaan
+    bahwa begitulah Accurate membentuknya. Tangkapan layar Accurate milik
+    Falmaco menunjukkan sebaliknya - kirimnya IT-26/12/007, terimanya
+    IT-26/12/007-1 - jadi dikembalikan, dan tes ini sekarang menjaga yang benar.
+    """
     kemarin = (date.today() - timedelta(days=1))
     tid = _buat(client, auth_headers, gudang,
                 transfer_date=kemarin.isoformat()).get_json()['id']
@@ -351,11 +356,23 @@ def test_daftar_penerimaan_memuat_dokumen_penerimaannya(client, auth_headers, gu
 
     rows = client.get('/api/stock-transfers/receipts?origin=transfer',
                       headers=auth_headers).get_json()['receipts']
-    # Terima Barang dokumen tersendiri: nomornya TB/.., bukan nomor kirim + "-1"
-    penerimaan = [r for r in rows if (r['number'] or '').startswith('TB/')
-                  and r['source_number'] == nomor]
+    penerimaan = [r for r in rows if r['number'] == f'{nomor}-1']
     assert penerimaan, 'dokumen penerimaannya tidak muncul di layar Terima Barang'
+    assert penerimaan[0]['source_number'] == nomor
     assert penerimaan[0]['date'] == date.today().isoformat()
+
+
+def test_penerimaan_kedua_bernomor_lanjutan(client, auth_headers, gudang):
+    """Diterima dua kali = dua dokumen terima: -1 lalu -2."""
+    tid = _buat(client, auth_headers, gudang).get_json()['id']
+    _kirim(client, auth_headers, tid)
+    nomor = client.get(f'/api/stock-transfers/{tid}', headers=auth_headers).get_json()['transfer_number']
+    baris = client.get(f'/api/stock-transfers/{tid}', headers=auth_headers).get_json()['lines'][0]
+    _terima(client, auth_headers, tid, lines=[{'line_id': baris['id'], 'quantity': 40}])
+    _terima(client, auth_headers, tid, lines=[{'line_id': baris['id'], 'quantity': 60}])
+
+    d = client.get(f'/api/stock-transfers/{tid}', headers=auth_headers).get_json()
+    assert [r['receipt_number'] for r in d['receipts']] == [f'{nomor}-1', f'{nomor}-2']
 
 
 def test_kiriman_yang_menunggu_tetap_muncul_untuk_diambil(client, auth_headers, gudang):
@@ -384,7 +401,7 @@ def test_penerimaan_di_gudang_lain_terbaca_apa_adanya(client, auth_headers, guda
     assert any('LOG-C-01' in x for x in d['received_locations'])
     rows = client.get('/api/stock-transfers/receipts?origin=transfer',
                       headers=auth_headers).get_json()['receipts']
-    diterima = [r for r in rows if (r['number'] or '').startswith('TB/')][0]
+    diterima = [r for r in rows if '-1' in (r['number'] or '')][0]
     assert 'LOG-C-01' in (diterima['to_label'] or '')
 
 
@@ -670,3 +687,77 @@ def test_pengembalian_kiriman_juga_berkode_311(client, auth_headers, gudang):
                 json={'reason': 'tidak sampai'})
     t = InventoryTransaction.query.filter_by(reference_type='stock_transfer_return').first()
     assert t and t.movement_type == '311'
+
+
+# ── Satu daftar berisi Kirim DAN Terima (bentuk Accurate) ───────────────────
+
+def test_daftar_pemindahan_memuat_kirim_dan_terima_sekaligus(client, auth_headers, gudang):
+    """Di Accurate dokumen Kirim dan Terima ada di SATU layar, dibedakan kolom
+    "Tipe Proses", dan nomornya berpasangan. Layar kita memisahnya jadi dua tab,
+    jadi "sudah dikirim, sudah diterima belum?" harus dijawab pindah tab."""
+    tid = _buat(client, auth_headers, gudang).get_json()['id']
+    _kirim(client, auth_headers, tid)
+    nomor = client.get(f'/api/stock-transfers/{tid}', headers=auth_headers).get_json()['transfer_number']
+    _terima(client, auth_headers, tid)
+
+    r = client.get('/api/stock-transfers/pemindahan', headers=auth_headers)
+    assert r.status_code == 200, r.get_json()
+    baris = {b['number']: b for b in r.get_json()['rows']}
+
+    kirim = baris[nomor]
+    assert kirim['tipe_proses'] == 'Kirim Barang'
+    assert kirim['status_pengiriman'] == 'Diterima Seluruhnya'
+    # Gudang = yang MELAKUKAN, lawannya di kolom Gudang Tujuan/Dari.
+    assert 'LOG-A-01' in kirim['gudang'] and 'LOG-B-01' in kirim['lawan']
+
+    terima = baris[f'{nomor}-1']
+    assert terima['tipe_proses'] == 'Terima Barang'
+    assert 'LOG-B-01' in terima['gudang'] and 'LOG-A-01' in terima['lawan']
+    # Yang punya status pengiriman adalah kirimannya, bukan terimanya.
+    assert terima['status_pengiriman'] == '-'
+
+
+def test_daftar_pemindahan_bisa_disaring_per_tipe_proses(client, auth_headers, gudang):
+    tid = _buat(client, auth_headers, gudang).get_json()['id']
+    _kirim(client, auth_headers, tid)
+    _terima(client, auth_headers, tid)
+
+    hanya_kirim = client.get('/api/stock-transfers/pemindahan?tipe=kirim',
+                             headers=auth_headers).get_json()['rows']
+    hanya_terima = client.get('/api/stock-transfers/pemindahan?tipe=terima',
+                              headers=auth_headers).get_json()['rows']
+    assert hanya_kirim and all(b['tipe_proses'] == 'Kirim Barang' for b in hanya_kirim)
+    assert hanya_terima and all(b['tipe_proses'] == 'Terima Barang' for b in hanya_terima)
+
+
+def test_daftar_pemindahan_bisa_disaring_per_gudang(client, auth_headers, gudang, db_session):
+    from models.warehouse import WarehouseLocation, WarehouseZone
+
+    tid = _buat(client, auth_headers, gudang).get_json()['id']
+    _kirim(client, auth_headers, tid)
+
+    zc = WarehouseZone(code='WH-LOG-X', name='Gudang X Logika', zone_type='storage',
+                       material_type='all')
+    db_session.add(zc)
+    db_session.commit()
+    db_session.add(WarehouseLocation(zone_id=zc.id, location_code='LOG-X-01', rack='R', level='L',
+                                     position='P', capacity=10, capacity_uom='KG'))
+    db_session.commit()
+
+    punya = client.get(f'/api/stock-transfers/pemindahan?zone_id={gudang["la"].zone_id}',
+                       headers=auth_headers).get_json()['rows']
+    kosong = client.get(f'/api/stock-transfers/pemindahan?zone_id={zc.id}',
+                        headers=auth_headers).get_json()['rows']
+    assert punya and not kosong
+
+
+def test_daftar_pemindahan_menyaring_status_pengiriman(client, auth_headers, gudang):
+    tid = _buat(client, auth_headers, gudang).get_json()['id']
+    _kirim(client, auth_headers, tid)
+
+    menunggu = client.get('/api/stock-transfers/pemindahan?status=shipped',
+                          headers=auth_headers).get_json()['rows']
+    sudah = client.get('/api/stock-transfers/pemindahan?status=received',
+                       headers=auth_headers).get_json()['rows']
+    assert menunggu and all(b['status_pengiriman'] == 'Menunggu diterima' for b in menunggu)
+    assert not sudah

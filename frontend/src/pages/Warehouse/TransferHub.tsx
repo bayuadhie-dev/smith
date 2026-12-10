@@ -1,10 +1,13 @@
 import { useLocation, useNavigate } from 'react-router-dom'
-import StockTransferList from './StockTransferList'
+import PemindahanList from './PemindahanList'
 import ReceiptsList from './ReceiptsList'
 
+// Tab pertama sekarang SATU daftar berisi dokumen Kirim dan Terima sekaligus,
+// seperti layar Pemindahan Barang di Accurate. Tab kedua tetap ada karena
+// memuat penerimaan dari PEMASOK (GRN) juga, yang bukan pemindahan antar gudang.
 const TABS = [
-  { path: '/app/warehouse/transfers', label: 'Pemindahan Barang', hint: 'Dari Permintaan Barang atau Penerimaan Barang' },
-  { path: '/app/warehouse/transfers/receive', label: 'Penerimaan Barang', hint: 'Barang masuk dari GRN atau dari pemindahan (tombol Ambil)' },
+  { path: '/app/warehouse/transfers', label: 'Pemindahan Barang', hint: 'Kirim Barang dan Terima Barang antar gudang, dalam satu daftar' },
+  { path: '/app/warehouse/transfers/receive', label: 'Penerimaan Barang', hint: 'Barang masuk gudang, dari pemasok (GRN) maupun dari pemindahan' },
 ]
 
 export default function TransferHub() {
@@ -21,7 +24,7 @@ export default function TransferHub() {
           </button>
         ))}
       </div>
-      {active === 1 ? <ReceiptsList /> : <StockTransferList />}
+      {active === 1 ? <ReceiptsList /> : <PemindahanList />}
     </div>
   )
 }
