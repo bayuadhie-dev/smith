@@ -66,7 +66,7 @@ def _fail(error, extra=None):
 #  FIFO RESERVE  (approve step)
 # ──────────────────────────────────────────────
 
-def fifo_reserve_stock(material_id=None, product_id=None, quantity_needed=0):
+def fifo_reserve_stock(material_id=None, product_id=None, quantity_needed=0, zone_id=None):
     """
     Reserve stock using FIFO (oldest batch first) with row-level locking.
     Moves qty from quantity_available → quantity_reserved.
@@ -83,6 +83,15 @@ def fifo_reserve_stock(material_id=None, product_id=None, quantity_needed=0):
     filters = _build_fifo_query(material_id, product_id, use_available=True)
     if filters is None:
         return _fail('Either material_id or product_id is required')
+
+    # Dibatasi satu gudang kalau diminta - dipakai pemakaian bahan produksi,
+    # yang hanya boleh mengambil dari Area Produksi. Tanpa ini pemesanannya
+    # menyapu seluruh gudang, jadi yang dipesan bisa barang yang belum pernah
+    # diserahkan ke produksi.
+    if zone_id:
+        from models.warehouse import WarehouseLocation
+        filters.append(Inventory.location_id.in_(
+            db.session.query(WarehouseLocation.id).filter(WarehouseLocation.zone_id == zone_id)))
     
     # SELECT FOR UPDATE — blocks other transactions from reading these rows
     inventory_batches = Inventory.query.filter(

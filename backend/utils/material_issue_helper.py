@@ -15,11 +15,14 @@ class StokKurang(Exception):
     """Bahan tidak cukup untuk dipesan. Tidak ada yang disimpan."""
 
 
-def pesan_bahan(mi):
+def pesan_bahan(mi, zone_id=None):
     """Pesan (reserve) seluruh baris permintaan secara FIFO. Status -> approved.
 
     Melempar StokKurang kalau ada bahan yang tidak cukup; pemanggil yang
     memutuskan rollback.
+
+    `zone_id` membatasi pencarian ke SATU gudang - dipakai pemakaian bahan
+    produksi, yang hanya boleh mengambil dari Area Produksi.
     """
     from utils.fifo_helper import fifo_reserve_stock
 
@@ -31,7 +34,8 @@ def pesan_bahan(mi):
         if butuh <= 0:
             continue
 
-        hasil = fifo_reserve_stock(material_id=item.material_id, quantity_needed=butuh)
+        hasil = fifo_reserve_stock(material_id=item.material_id, quantity_needed=butuh,
+                                   zone_id=zone_id)
         if not hasil['success']:
             nama = item.material.name if item.material else 'material'
             raise StokKurang(f'Stok {nama} tidak cukup. {hasil["error"]}')
@@ -49,7 +53,7 @@ def pesan_bahan(mi):
     return rincian
 
 
-def keluarkan_bahan(mi, user_id, items_to_issue=None):
+def keluarkan_bahan(mi, user_id, items_to_issue=None, zone_id=None):
     """Kurangi stok yang sudah dipesan secara FIFO, lalu catat jurnalnya.
 
     items_to_issue: [{'item_id', 'quantity'}]; kosong = seluruh sisa baris.
@@ -75,6 +79,7 @@ def keluarkan_bahan(mi, user_id, items_to_issue=None):
         hasil = fifo_deduct_stock(
             material_id=item.material_id,
             quantity_needed=qty,
+            zone_id=zone_id,
             reference_number=mi.issue_number,
             reference_type='material_issue',
             reference_id=mi.id,

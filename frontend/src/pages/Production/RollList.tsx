@@ -985,8 +985,17 @@ export function PemakaianForm({ onClose, onSaved }: { onClose: () => void; onSav
   const [rolls, setRolls] = useState<RollUji[]>([])
   const [produk, setProduk] = useState<any[]>([])
   const [peringatan, setPeringatan] = useState<string | null>(null)
+  // Bahannya diambil dari Area Produksi, bukan dari gudang penyimpanan - jadi
+  // areanya harus disebut kalau ada lebih dari satu.
+  const [area, setArea] = useState<string>('')
 
-  useEffect(() => { axiosInstance.get(`${API}/meta`).then((r) => setMeta(r.data || {})).catch(() => {}) }, [])
+  useEffect(() => {
+    axiosInstance.get(`${API}/meta`).then((r) => {
+      setMeta(r.data || {})
+      const daftar = r.data?.production_areas || []
+      if (daftar.length === 1) setArea(String(daftar[0].id))
+    }).catch(() => {})
+  }, [])
   useEffect(() => {
     if (!rolls.length || produk.length) return
     axiosInstance.get('/api/products?status=active&per_page=2000')
@@ -1007,14 +1016,16 @@ export function PemakaianForm({ onClose, onSaved }: { onClose: () => void; onSav
   // bisa menambah baris lebih dulu tanpa dipaksa mengisinya.
   const rollSiap = rolls.filter((x) => x.roll_number && x.product_id)
   const rollKurang = rolls.some((x) => (x.roll_number || x.product_id) && !(x.roll_number && x.product_id))
+  const perluArea = (meta.production_areas || []).length > 1
   const siap = bahan.some((b) => b.material_id && Number(b.quantity) > 0)
-    && (keperluan === 'uji' || !!spk) && !rollKurang
+    && (keperluan === 'uji' || !!spk) && !rollKurang && (!perluArea || !!area)
 
   const simpan = async (confirmDuplicate = false) => {
     setBusy(true)
     try {
       const r = await axiosInstance.post(`${API}/material-usage`, {
         keperluan,
+        zone_id: area ? Number(area) : undefined,
         used_at: tanggal,
         work_order_id: spk || null,
         notes: catatan || null,
@@ -1074,15 +1085,28 @@ export function PemakaianForm({ onClose, onSaved }: { onClose: () => void; onSav
               ))}
             </select>
           </div>
+          {(meta.production_areas || []).length > 1 && (
+            <div>
+              <label className="fn-label mb-1 block">Area produksi <span className="text-red-500">*</span></label>
+              <select className="input w-full" value={area} onChange={(e) => setArea(e.target.value)}>
+                <option value="">Pilih area</option>
+                {meta.production_areas.map((a: any) => (
+                  <option key={a.id} value={a.id}>
+                    {a.name}{a.item_count > 0 ? ` — ${a.item_count} barang` : ' — kosong'}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
         </div>
 
         <div>
-          <p className="fn-label mb-2">Bahan keluar dari gudang</p>
+          <p className="fn-label mb-2">Bahan dipakai dari area produksi</p>
           <BarisBahan daftar={meta.materials} nilai={bahan} set={setBahan} label="bahan" />
         </div>
 
         <div>
-          <p className="fn-label mb-2">Hasil waste (masuk stok lagi)</p>
+          <p className="fn-label mb-2">Hasil waste (kembali ke area produksi)</p>
           <p className="mb-2 text-xs text-gray-500 dark:text-gray-400">
             Waste yang dikembalikan ke gudang bahan baku dan masih dipakai lagi. Yang kembali tidak dihitung sebagai susut.
           </p>

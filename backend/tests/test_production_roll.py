@@ -497,17 +497,28 @@ def _stok_fiber(db_session, material, qty, lokasi_gudang_baku):
 
 @pytest.fixture
 def lokasi_gudang_baku(db_session):
+    """AREA PRODUKSI tempat bahan spunlace sudah diserahkan gudang.
+
+    Dulu fixture ini sebuah gudang penyimpanan, dan pemakaian bahan spunlace
+    memang memotong FIFO dari gudang mana saja. Sejak 2026-12-10 lini spunlace
+    ikut rantai yang sama dengan lini lain - bahan hanya boleh dipakai dari
+    Area Produksi, sesudah gudang mengirimnya lewat Kirim Barang (keputusan
+    pemilik: "Ikut rantai yang sama").
+
+    Namanya dibiarkan `lokasi_gudang_baku` supaya belasan tes yang memakainya
+    tidak ikut berubah; yang berubah jenis zonanya.
+    """
     from models.warehouse import WarehouseLocation, WarehouseZone
-    z = WarehouseZone.query.filter_by(material_type='raw_materials').first()
+    z = WarehouseZone.query.filter_by(zone_type='production').first()
     if not z:
-        z = WarehouseZone(code='WH-RM-T', name='Gudang Bahan Baku', material_type='raw_materials',
-                          zone_type='storage', is_active=True)
+        z = WarehouseZone(code='AREA-SPUNLACE-T', name='Area Produksi Spunlace',
+                          material_type='all', zone_type='production', is_active=True)
         db_session.add(z)
         db_session.flush()
     loc = WarehouseLocation.query.filter_by(zone_id=z.id).first()
     if not loc:
-        loc = WarehouseLocation(location_code='WH-RM-T-01', zone_id=z.id, rack='R1', level='1',
-                                position='A', capacity_uom='KG', is_active=True)
+        loc = WarehouseLocation(location_code='AREA-SPUNLACE-T-01', zone_id=z.id, rack='R1',
+                                level='1', position='A', capacity_uom='KG', is_active=True)
         db_session.add(loc)
     db_session.commit()
     return loc
@@ -860,3 +871,82 @@ def test_roll_uji_muncul_di_daftar_pemakaian(client, auth_headers, kain, db_sess
     d = client.get('/api/production/rolls/material-usage', headers=auth_headers).get_json()
     assert d['usages'][0]['rolls'][0]['number'] == '701'
     assert d['usages'][0]['rolls'][0]['length_m'] == 2000
+
+
+# ── Lini spunlace ikut rantai yang sama (keputusan pemilik 2026-12-10) ──────
+
+def test_pemakaian_spunlace_tidak_bisa_mengambil_dari_gudang_penyimpanan(
+        client, auth_headers, db_session, fiber):
+    """Bahan yang masih di gudang penyimpanan belum boleh dipakai lini spunlace.
+
+    Sampai 2026-12-10 pemakaian di sini memotong FIFO dari gudang MANA SAJA,
+    jadi lini spunlace mengambil sendiri dari gudangnya Lisa tanpa ada yang
+    menyerahkan. "Proses WO/SPK itu harus ngambil stok yang ada di area
+    produksi bukan di gudangnya Lisa" (pemilik).
+    """
+    from models.warehouse import Inventory, WarehouseLocation, WarehouseZone
+
+    # Satu Area Produksi yang KOSONG, plus stok menumpuk di gudang penyimpanan.
+    area = WarehouseZone(code='AREA-SPL-X', name='Area Produksi Spunlace X',
+                         material_type='all', zone_type='production', is_active=True)
+    gudang = WarehouseZone(code='WH-SPL-X', name='Gudang Bahan Baku X',
+                           material_type='raw_materials', zone_type='storage', is_active=True)
+    db_session.add_all([area, gudang])
+    db_session.commit()
+    lok_area = WarehouseLocation(zone_id=area.id, location_code='AREA-SPL-X-01', rack='R',
+                                 level='1', position='A', capacity_uom='KG', is_active=True)
+    lok_gudang = WarehouseLocation(zone_id=gudang.id, location_code='WH-SPL-X-01', rack='R',
+                                   level='1', position='A', capacity_uom='KG', is_active=True)
+    db_session.add_all([lok_area, lok_gudang])
+    db_session.commit()
+    db_session.add(Inventory(material_id=fiber.id, location_id=lok_gudang.id,
+                             batch_number='FB-GUDANG', quantity_on_hand=500,
+                             quantity_available=500, stock_status='available', is_active=True))
+    db_session.commit()
+
+    r = client.post('/api/production/rolls/material-usage', headers=auth_headers, json={
+        'keperluan': 'uji', 'zone_id': area.id,
+        'items': [{'material_id': fiber.id, 'quantity': 10}]})
+    assert r.status_code == 400, r.get_json()
+    pesan = r.get_json()['error']
+    assert 'Kirim Barang' in pesan and area.name in pesan
+
+    # Stok gudang tidak tersentuh sama sekali.
+    inv = Inventory.query.filter_by(location_id=lok_gudang.id).first()
+    assert float(inv.quantity_on_hand) == 500
+
+
+def test_pemakaian_spunlace_mengambil_dari_area_produksi(client, auth_headers, db_session,
+                                                         fiber, lokasi_gudang_baku):
+    """Sesudah gudang menyerahkannya ke Area Produksi, pemakaiannya jalan."""
+    from models.warehouse import Inventory
+
+    _stok_fiber(db_session, fiber, 300, lokasi_gudang_baku)
+    r = client.post('/api/production/rolls/material-usage', headers=auth_headers, json={
+        'keperluan': 'uji',
+        'items': [{'material_id': fiber.id, 'quantity': 120}]})
+    assert r.status_code == 201, r.get_json()
+
+    inv = Inventory.query.filter_by(location_id=lokasi_gudang_baku.id,
+                                    material_id=fiber.id).first()
+    assert float(inv.quantity_on_hand) == 180
+
+
+def test_waste_spunlace_kembali_ke_area_produksi_bukan_ke_gudang(
+        client, auth_headers, db_session, fiber, lokasi_gudang_baku):
+    """Waste tidak boleh masuk gudang tanpa ada orang gudang yang menerimanya -
+    ia kembali ke area produksi, lalu diserahkan lewat Pengembalian Barang."""
+    from models.warehouse import Inventory
+
+    _stok_fiber(db_session, fiber, 300, lokasi_gudang_baku)
+    r = client.post('/api/production/rolls/material-usage', headers=auth_headers, json={
+        'keperluan': 'uji',
+        'items': [{'material_id': fiber.id, 'quantity': 100}],
+        'waste': [{'material_id': fiber.id, 'quantity': 15}]})
+    assert r.status_code == 201, r.get_json()
+
+    nomor = r.get_json()['issue_number']
+    masuk = Inventory.query.filter_by(material_id=fiber.id, batch_number=nomor).first()
+    assert masuk is not None, 'waste tidak tercatat masuk lagi'
+    assert masuk.location_id == lokasi_gudang_baku.id, 'waste harus kembali ke area produksi'
+    assert float(masuk.quantity_on_hand) == 15

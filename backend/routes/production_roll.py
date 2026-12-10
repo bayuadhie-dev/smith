@@ -295,6 +295,9 @@ def meta():
         # yang dikembalikan ke gudang karena masih dipakai lagi.
         'materials': _pilihan_material(('raw_materials',)),
         'waste_materials': _pilihan_material(('waste',)),
+        # Bahan hanya boleh dipakai dari Area Produksi; isinya ikut dikirim
+        # supaya operator tahu areanya kosong SEBELUM memilihnya.
+        'production_areas': _pilihan_area_produksi(),
     })
 
 
@@ -896,7 +899,7 @@ def spk_summary(wo_id):
     })
 
 
-def _waste_masuk_stok(mi, baris, user_id):
+def _waste_masuk_stok(mi, baris, user_id, area=None):
     """Waste hasil pemakaian bahan kembali ke stok sebagai material.
 
     Bahan baku yang dipakai tidak lenyap: sebagiannya jadi waste yang di
@@ -904,20 +907,28 @@ def _waste_masuk_stok(mi, baris, user_id):
     neraca uji mesin tidak akan pernah seimbang dan barangnya hilang dari
     sistem padahal fisiknya ada di gudang.
 
-    Mengikuti jalur yang sama dengan waste sliting: ditaruh di gudang bahan
-    baku, nomor batch = nomor dokumen pemakaiannya.
+    Wastenya kembali ke AREA PRODUKSI tempat bahannya tadi dipakai, bukan
+    langsung ke gudang bahan baku. Dulu langsung ke gudang: artinya produksi
+    bisa memasukkan barang ke gudang tanpa ada orang gudang yang menerimanya -
+    persis yang tidak dikehendaki pemilik ("barang hanya dipindahkan dan
+    diterima oleh pihak gudang setelah produksi menyerahkan barang fisik dan
+    dokumen pendukung"). Dari area produksi, wastenya diserahkan ke gudang
+    lewat Pengembalian Barang ke Gudang seperti sisa bahan lainnya.
+
+    Nomor batch = nomor dokumen pemakaiannya.
     """
     from models.product import Material
-    from models.warehouse import Inventory, WarehouseLocation, WarehouseZone
+    from models.warehouse import Inventory, WarehouseLocation
     from utils.inventory_helpers import record_inventory_transaction
 
     if not baris:
         return []
 
-    zona = WarehouseZone.query.filter(db.func.lower(WarehouseZone.material_type) == 'raw_materials').first()
-    lokasi = WarehouseLocation.query.filter_by(zone_id=zona.id, is_active=True).first() if zona else None
+    lokasi = (WarehouseLocation.query.filter_by(zone_id=area.id, is_active=True).first()
+              if area else None)
     if not lokasi:
-        raise RollError('Gudang bahan baku belum punya lokasi penyimpanan untuk menampung waste', 409)
+        raise RollError(f'{area.name if area else "Area produksi"} belum punya lokasi '
+                        'penyimpanan untuk menampung waste', 409)
 
     keluar = []
     for n, b in enumerate(baris, start=1):
@@ -946,6 +957,48 @@ def _waste_masuk_stok(mi, baris, user_id):
         keluar.append({'material_id': bahan.id, 'name': bahan.name,
                        'uom': bahan.primary_uom or 'KG', 'qty': round(qty, 2)})
     return keluar
+
+
+def _pilihan_area_produksi():
+    """Area Produksi aktif beserta banyaknya barang di dalamnya."""
+    from models.warehouse import Inventory, WarehouseLocation, WarehouseZone
+
+    isi = {}
+    for zid, n in (db.session.query(WarehouseLocation.zone_id, db.func.count(Inventory.id))
+                   .join(Inventory, Inventory.location_id == WarehouseLocation.id)
+                   .filter(Inventory.quantity_on_hand > 0, Inventory.is_active.is_(True))
+                   .group_by(WarehouseLocation.zone_id).all()):
+        isi[zid] = int(n or 0)
+    return [{'id': z.id, 'code': z.code, 'name': z.name, 'item_count': isi.get(z.id, 0)}
+            for z in WarehouseZone.query.filter(WarehouseZone.zone_type == 'production',
+                                                WarehouseZone.is_active.is_(True))
+            .order_by(WarehouseZone.name).all()]
+
+
+def _area_produksi(zone_id=None):
+    """Area Produksi tempat bahannya diambil.
+
+    Disebut sendiri kalau ada lebih dari satu; kalau cuma satu yang aktif,
+    itu yang dipakai tanpa perlu ditanya.
+    """
+    from models.warehouse import WarehouseZone
+
+    aktif = WarehouseZone.query.filter(WarehouseZone.zone_type == 'production',
+                                       WarehouseZone.is_active.is_(True)).order_by(
+        WarehouseZone.name).all()
+    if not aktif:
+        raise RollError('Belum ada Area Produksi sama sekali. Buat dulu gudangnya di Master '
+                        'Gudang dengan jenis Area Produksi, lalu gudang mengirim bahannya ke '
+                        'sana lewat Kirim Barang.', 409)
+    if zone_id:
+        pilih = next((z for z in aktif if z.id == int(zone_id)), None)
+        if not pilih:
+            raise RollError('Gudang yang dipilih bukan Area Produksi yang aktif')
+        return pilih
+    if len(aktif) > 1:
+        nama = ', '.join(z.name for z in aktif)
+        raise RollError(f'Sebutkan area produksinya - ada {len(aktif)}: {nama}')
+    return aktif[0]
 
 
 @production_roll_bp.route('/material-usage', methods=['POST'])
@@ -980,6 +1033,15 @@ def catat_pemakaian_bahan():
     data = request.get_json() or {}
     user_id = int(get_jwt_identity())
 
+    # Bahannya diambil dari AREA PRODUKSI, bukan dari gudang penyimpanan.
+    #
+    # Sampai 2026-12-10 pemakaian di sini memotong FIFO dari gudang MANA SAJA
+    # (`fifo_deduct_stock` dipanggil tanpa zone_id), jadi lini spunlace
+    # mengambil sendiri dari gudangnya Lisa tanpa ada yang menyerahkan. Keputusan
+    # pemilik: lini spunlace ikut rantai yang sama - Permintaan Barang, Kirim
+    # Barang, Terima Barang, baru pemakaiannya dicatat dari Area Produksi.
+    area = _area_produksi(data.get('zone_id'))
+
     keperluan = (data.get('keperluan') or 'produksi').strip().lower()
     if keperluan not in ('produksi', 'uji'):
         raise RollError('Keperluan harus "produksi" atau "uji"')
@@ -1006,6 +1068,7 @@ def catat_pemakaian_bahan():
     mi = MaterialIssue(
         issue_number=generate_number('MI', MaterialIssue, 'issue_number'),
         work_order_id=wo.id if wo else None,
+        from_zone_id=area.id,
         trigger_source='manual',
         issue_type='production' if keperluan == 'produksi' else JENIS_UJI,
         issue_date=datetime.combine(tanggal, datetime.min.time()),
@@ -1032,20 +1095,21 @@ def catat_pemakaian_bahan():
     db.session.flush()
 
     try:
-        pesan_bahan(mi)
+        pesan_bahan(mi, zone_id=area.id)
     except StokKurang as e:
         db.session.rollback()
-        raise RollError(str(e))
+        raise RollError(f'{e} Bahan diambil dari {area.name}; gudang perlu '
+                        'mengirimnya ke sana dulu lewat Kirim Barang.')
     mi.status = 'approved'
     mi.approved_by = user_id
     mi.approved_date = get_local_now()
 
-    keluar, rincian = keluarkan_bahan(mi, user_id)
+    keluar, rincian = keluarkan_bahan(mi, user_id, zone_id=area.id)
     if not keluar:
         db.session.rollback()
-        raise RollError('Bahan tidak jadi keluar - periksa stok yang tersedia')
+        raise RollError(f'Bahan tidak jadi keluar - periksa isi {area.name}')
 
-    waste = _waste_masuk_stok(mi, data.get('waste') or [], user_id)
+    waste = _waste_masuk_stok(mi, data.get('waste') or [], user_id, area=area)
     rolls = _roll_hasil_uji(data.get('rolls') or [], keperluan, tanggal, data.get('machine_id'), user_id)
     db.session.commit()
 
