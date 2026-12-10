@@ -8,7 +8,6 @@ diserahkan gudang belum boleh dipakai siapa pun.
 
 Mengikuti bentuk Accurate (Pengambilan Bahan Baku), diminta pemilik 2026-12-10.
 """
-import os
 from datetime import datetime
 from decimal import Decimal
 
@@ -86,10 +85,28 @@ def pilihan():
             .filter(Inventory.quantity_on_hand > 0, Inventory.is_active.is_(True))
             .group_by(Inventory.location_id).all()):
         isi[loc_id] = (int(n or 0), float(qty or 0))
+    # SPK yang sedang jalan ikut dikirim: pemakaian bahan hampir selalu untuk
+    # satu SPK, dan tanpa itu biaya bahan pada WIP batch tidak pernah bertambah.
+    from models.batch_scheduling import ProductionBatch
+    from models.production import WorkOrder
+    spk = (WorkOrder.query
+           .filter(WorkOrder.status.in_(['released', 'in_progress']))
+           .order_by(WorkOrder.id.desc()).limit(200).all())
+    batch = {}
+    for b in (ProductionBatch.query
+              .filter(ProductionBatch.work_order_id.in_([w.id for w in spk] or [0]))
+              .order_by(ProductionBatch.id).all()):
+        batch.setdefault(b.work_order_id, []).append(
+            {'id': b.id, 'batch_number': getattr(b, 'batch_number', None)})
+
     return jsonify({'area_produksi': [
         {'id': l.id, 'label': f'{z.name} / {l.location_code}',
          'item_count': isi.get(l.id, (0, 0.0))[0],
-         'total_qty': round(isi.get(l.id, (0, 0.0))[1], 3)} for l, z in lokasi]}), 200
+         'total_qty': round(isi.get(l.id, (0, 0.0))[1], 3)} for l, z in lokasi],
+        'work_orders': [
+            {'id': w.id, 'wo_number': w.wo_number, 'status': w.status,
+             'product_name': getattr(w.product, 'name', None) if getattr(w, 'product', None) else None,
+             'batches': batch.get(w.id, [])} for w in spk]}), 200
 
 
 @material_usage_bp.route('/stok/<int:loc_id>', methods=['GET'])

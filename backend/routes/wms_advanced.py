@@ -989,6 +989,7 @@ def get_transactions():
         product_id = request.args.get('product_id', type=int)
         material_id = request.args.get('material_id', type=int)
         location_id = request.args.get('location_id', type=int)
+        zone_id = request.args.get('zone_id', type=int)
         reference_type = request.args.get('reference_type')
         batch_number = request.args.get('batch_number')
         direction = request.args.get('direction')
@@ -1026,6 +1027,17 @@ def get_transactions():
             query = query.filter(or_(
                 InventoryTransaction.from_location_id == location_id,
                 InventoryTransaction.to_location_id == location_id,
+            ))
+        if zone_id:
+            # Per GUDANG, bukan per lokasi rak. Di Fengsheng satu gudang punya
+            # beberapa lokasi, jadi "mutasi Gudang Bahan Baku" dulu cuma bisa
+            # dilihat sebagai beberapa pencarian terpisah - yang membacanya harus
+            # hafal lokasi mana milik gudang mana (diminta pemilik 2026-12-10).
+            from models.warehouse import WarehouseLocation
+            lokasi_zona = [l.id for l in WarehouseLocation.query.filter_by(zone_id=zone_id).all()]
+            query = query.filter(or_(
+                InventoryTransaction.from_location_id.in_(lokasi_zona or [-1]),
+                InventoryTransaction.to_location_id.in_(lokasi_zona or [-1]),
             ))
         if reference_type:
             query = query.filter_by(reference_type=reference_type)
@@ -2231,6 +2243,7 @@ def get_transactions_summary():
         product_id = request.args.get('product_id', type=int)
         material_id = request.args.get('material_id', type=int)
         location_id = request.args.get('location_id', type=int)
+        zone_id = request.args.get('zone_id', type=int)
         reference_type = request.args.get('reference_type')
         batch_number = request.args.get('batch_number')
         start_date = request.args.get('start_date')
@@ -2257,6 +2270,17 @@ def get_transactions_summary():
             query = query.filter(or_(
                 InventoryTransaction.from_location_id == location_id,
                 InventoryTransaction.to_location_id == location_id,
+            ))
+        if zone_id:
+            # Per GUDANG, bukan per lokasi rak. Di Fengsheng satu gudang punya
+            # beberapa lokasi, jadi "mutasi Gudang Bahan Baku" dulu cuma bisa
+            # dilihat sebagai beberapa pencarian terpisah - yang membacanya harus
+            # hafal lokasi mana milik gudang mana (diminta pemilik 2026-12-10).
+            from models.warehouse import WarehouseLocation
+            lokasi_zona = [l.id for l in WarehouseLocation.query.filter_by(zone_id=zone_id).all()]
+            query = query.filter(or_(
+                InventoryTransaction.from_location_id.in_(lokasi_zona or [-1]),
+                InventoryTransaction.to_location_id.in_(lokasi_zona or [-1]),
             ))
         if reference_type:
             query = query.filter(InventoryTransaction.reference_type == reference_type)

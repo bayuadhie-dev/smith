@@ -9,14 +9,15 @@ interface SrcLine { material_id: number | null; product_id: number | null; item_
 const kunci = (s: Source) => s.key || `${s.source_type}:${s.source_id}`
 
 interface Source { source_type: string; source_id: number; key?: string; source_number: string; from_location_id: number | null; lines: SrcLine[] }
-interface Loc { id: number; location_code: string; zone_name?: string; label?: string; item_count?: number; total_qty?: number }
+interface Loc { id: number; location_code: string; zone_name?: string; zone_type?: string; label?: string; item_count?: number; total_qty?: number }
 
 export default function StockTransferForm() {
   const navigate = useNavigate()
   const [params] = useSearchParams()
   const [sources, setSources] = useState<Source[]>([])
   const [locs, setLocs] = useState<Loc[]>([])
-  const [srcKind, setSrcKind] = useState<'material_issue' | 'grn' | 'packing_list' | 'stok'>(params.get('grn') ? 'grn' : 'stok')
+  const [srcKind, setSrcKind] = useState<'material_issue' | 'grn' | 'packing_list' | 'stok'>(
+    params.get('grn') ? 'grn' : params.get('material_issue') ? 'material_issue' : 'stok')
   // Isi gudang asal, dipakai kalau pemindahannya tidak berangkat dari dokumen.
   const [stokAsal, setStokAsal] = useState<SrcLine[]>([])
   const [memuatStok, setMemuatStok] = useState(false)
@@ -40,6 +41,12 @@ export default function StockTransferForm() {
   useEffect(() => {
     const g = params.get('grn')
     if (g && sources.some((x) => x.source_type === 'grn' && String(x.source_id) === g)) { setSrcKind('grn'); setSrcKey(`grn:${g}`) }
+    // Datang dari halaman Permintaan Barang: nomornya langsung terpilih,
+    // supaya gudang tidak perlu mencarinya lagi di daftar.
+    const mi = params.get('material_issue')
+    if (mi && sources.some((x) => x.source_type === 'material_issue' && String(x.source_id) === mi)) {
+      setSrcKind('material_issue'); setSrcKey(`material_issue:${mi}`)
+    }
   }, [sources]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const list = useMemo(() => sources.filter((s) => s.source_type === srcKind), [sources, srcKind])
@@ -75,6 +82,14 @@ export default function StockTransferForm() {
   const locLabelIsi = (l: Loc) => `${locLabel(l)}${l.item_count === undefined ? ''
     : l.item_count > 0 ? ` — ${l.item_count} barang` : ' — kosong'}`
   const adaIsinya = locs.filter((l) => (l.item_count || 0) > 0)
+  // Permintaan Barang untuk produksi bermuara di AREA PRODUKSI, bukan di gudang
+  // penyimpanan lain: bahan hanya boleh dipakai dari sana. Tujuannya dipisah
+  // supaya yang mengisi tidak perlu hafal gudang mana yang area produksi.
+  const areaProduksi = useMemo(() => locs.filter((l) => l.zone_type === 'production'), [locs])
+  const keProduksi = srcKind === 'material_issue'
+  useEffect(() => {
+    if (keProduksi && !to && areaProduksi.length === 1) setTo(String(areaProduksi[0].id))
+  }, [keProduksi, areaProduksi, to])
 
   const submit = async () => {
     if (!src) return showError('Pilih sumber pemindahan')
@@ -154,8 +169,24 @@ export default function StockTransferForm() {
             <label className={lbl}>Gudang/lokasi tujuan</label>
             <select className={sel} value={to} onChange={(e) => setTo(e.target.value)}>
               <option value="">Pilih...</option>
-              {locs.filter((l) => String(l.id) !== from).map((l) => <option key={l.id} value={l.id}>{locLabel(l)}</option>)}
+              {keProduksi ? (<>
+                <optgroup label="Area Produksi (bahan boleh dipakai dari sini)">
+                  {areaProduksi.filter((l) => String(l.id) !== from).map((l) => <option key={l.id} value={l.id}>{locLabel(l)}</option>)}
+                </optgroup>
+                <optgroup label="Gudang lain (bahannya belum bisa dipakai produksi)">
+                  {locs.filter((l) => l.zone_type !== 'production' && String(l.id) !== from).map((l) => <option key={l.id} value={l.id}>{locLabel(l)}</option>)}
+                </optgroup>
+              </>) : locs.filter((l) => String(l.id) !== from).map((l) => <option key={l.id} value={l.id}>{locLabel(l)}</option>)}
             </select>
+            {keProduksi && (
+              <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                {areaProduksi.length === 0
+                  ? <span className="text-amber-700 dark:text-amber-300">Belum ada lokasi berjenis Area Produksi — buat dulu di Master Gudang dengan jenis zona production, kalau tidak bahannya tidak akan bisa dicatat sebagai dipakai.</span>
+                  : to && !areaProduksi.some((l) => String(l.id) === to)
+                    ? <span className="text-amber-700 dark:text-amber-300">Tujuan ini bukan Area Produksi. Bahan di sana belum bisa dicatat sebagai dipakai produksi.</span>
+                    : 'Setelah diterima di Area Produksi, produksi mencatat Pemakaian Barang atas yang benar-benar dipakai.'}
+              </p>
+            )}
           </div>
         </div>
 

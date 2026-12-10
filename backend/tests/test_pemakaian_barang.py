@@ -169,3 +169,52 @@ def test_stok_area_bisa_dibaca_untuk_mengisi_formulir(client, auth_headers, area
     baris = r.get_json()['lines']
     assert baris and baris[0]['item_code'] == 'BHN-PKI'
     assert baris[0]['quantity'] == pytest.approx(500) and baris[0]['batch_number'] == 'P-1'
+
+
+def test_pilihan_menyebut_spk_yang_sedang_jalan(client, auth_headers, db_session, area):
+    """Formulir pemakaian harus bisa menempelkan pemakaiannya ke satu SPK.
+
+    Tanpa SPK, biaya bahan pada WIP batch tidak pernah bertambah - jadi daftar
+    SPK ikut dikirim bersama area produksinya, satu panggilan untuk satu layar.
+    """
+    from models.product import Product
+    from models.production import WorkOrder
+
+    produk = Product(code='PRD-PKI', name='Tisu Pakai', material_type='finished_goods',
+                     primary_uom='PCS', is_active=True)
+    db_session.add(produk)
+    db_session.commit()
+    db_session.add_all([
+        WorkOrder(wo_number='WO-PKI-JALAN', product_id=produk.id, quantity=10, uom='PCS',
+                  status='in_progress'),
+        WorkOrder(wo_number='WO-PKI-SELESAI', product_id=produk.id, quantity=10, uom='PCS',
+                  status='completed'),
+    ])
+    db_session.commit()
+
+    d = client.get('/api/material-usages/pilihan', headers=auth_headers).get_json()
+    nomor = [w['wo_number'] for w in d['work_orders']]
+    assert 'WO-PKI-JALAN' in nomor
+    # SPK yang sudah selesai tidak ditawarkan - bahannya tidak dipakai lagi.
+    assert 'WO-PKI-SELESAI' not in nomor
+    jalan = next(w for w in d['work_orders'] if w['wo_number'] == 'WO-PKI-JALAN')
+    assert jalan['product_name'] == 'Tisu Pakai' and jalan['batches'] == []
+
+
+def test_mutasi_pemakaian_berkode_gerakan_261(client, auth_headers, area):
+    """Pemakaian bahan ke SPK = 261, pembatalannya 262.
+
+    Tanpa pemetaan ini seluruh pemakaian tersimpan '999 - Lainnya' dan tidak
+    bisa disaring sebagai pemakaian bahan di layar Mutasi - keluhan yang sama
+    sudah pernah muncul untuk pemindahan barang (2026-12-09).
+    """
+    from models.wms_advanced import InventoryTransaction
+
+    uid = _pakai(client, auth_headers, area, qty=10).get_json()['id']
+    keluar = InventoryTransaction.query.filter_by(reference_type='material_usage').first()
+    assert keluar.movement_type == '261'
+
+    client.post(f'/api/material-usages/{uid}/cancel', headers=auth_headers,
+                json={'reason': 'salah catat'})
+    masuk = InventoryTransaction.query.filter_by(reference_type='material_usage_cancel').first()
+    assert masuk.movement_type == '262'

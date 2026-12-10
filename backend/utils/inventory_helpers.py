@@ -24,6 +24,13 @@ def derive_movement_type_code(txn):
         return '131', 'Penerimaan Barang Jadi Produksi'
     if ref == 'material_issue' and direction == 'out':
         return '261', 'Pengeluaran Bahan Baku ke SPK'
+    if ref == 'material_usage' and direction == 'out':
+        # Pemakaian Barang (2026-12-10) adalah pengeluaran bahan ke SPK yang
+        # sebenarnya - tanpa baris ini seluruhnya tersimpan '999 - Lainnya' dan
+        # tidak bisa disaring sebagai pemakaian bahan di layar Mutasi.
+        return '261', 'Pengeluaran Bahan Baku ke SPK'
+    if ref == 'material_usage_cancel' and direction == 'in':
+        return '262', 'Pembatalan Pengeluaran Bahan Baku'
     if t in ('transfer', 'transfer_out', 'transfer_in', 'transfer_return'):
         # Pemindahan Barang menulis DUA baris ('transfer_out' lalu 'transfer_in'),
         # dan pengembalian kiriman yang tidak sampai menulis 'transfer_return'.

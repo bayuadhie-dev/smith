@@ -22,6 +22,8 @@ const REFERENCE_TYPE_LABELS: Record<string, string> = {
   grn_inspection: 'GRN Inspection',
   work_order: 'Work Order',
   material_issue: 'Material Issue',
+  material_usage: 'Pemakaian Barang',
+  material_usage_cancel: 'Pembatalan Pemakaian Barang',
   sales_order: 'Sales Order',
   transfer_order: 'Transfer Gudang',
   purchase_return: 'Retur Pembelian',
@@ -51,6 +53,8 @@ const typeLabels: Record<string, string> = {
   production_output: 'Output Produksi',
   production_receipt: 'Penerimaan Produksi',
   material_issue: 'Pengeluaran Material',
+  material_usage: 'Pemakaian Barang',
+  material_usage_reversal: 'Pembatalan Pemakaian',
   goods_receipt: 'Penerimaan Barang',
   sales_delivery: 'Pengiriman',
   stock_in: 'Stok Masuk',
@@ -78,6 +82,7 @@ const MOVEMENT_TYPE_LABELS: Record<string, string> = {
   '101': '101 - Penerimaan Barang dari Vendor',
   '131': '131 - Penerimaan Barang Jadi Produksi',
   '261': '261 - Pengeluaran Bahan Baku ke SPK',
+  '262': '262 - Pembatalan Pengeluaran Bahan Baku',
   '311': '311 - Transfer Antar Gudang/Lokasi',
   '551': '551 - Barang Rusak / Reject / QC Disposition',
   '552': '552 - Reject dari Produksi',
@@ -133,6 +138,7 @@ interface Account {
 interface WarehouseLocationOpt {
   id: number;
   location_code: string;
+  zone_id?: number;
   zone_name?: string;
 }
 
@@ -271,13 +277,31 @@ const TransactionsPage: React.FC = () => {
   const [drawerLoading, setDrawerLoading] = useState(false);
   const [drawerTab, setDrawerTab] = useState<'fisik' | 'jejak' | 'jurnal' | 'flow'>('fisik');
 
+  // Lokasi dikelompokkan per gudangnya, dengan satu baris "Seluruh <gudang>"
+  // di tiap kelompok. Dulu pilihannya hanya kode lokasi telanjang, jadi yang
+  // membacanya harus hafal lokasi mana milik gudang mana.
+  const gudangBertingkat = useMemo(() => {
+    const peta = new Map<string, { key: string; nama: string; zone_id?: number; lokasi: WarehouseLocationOpt[] }>();
+    for (const l of locations) {
+      const key = l.zone_id ? `z${l.zone_id}` : (l.zone_name || 'lain');
+      if (!peta.has(key)) peta.set(key, { key, nama: l.zone_name || 'Tanpa gudang', zone_id: l.zone_id, lokasi: [] });
+      peta.get(key)!.lokasi.push(l);
+    }
+    return [...peta.values()].sort((a, b) => a.nama.localeCompare(b.nama));
+  }, [locations]);
+
   const buildParams = () => {
     const params: any = {};
     if (itemSearch) params.search = itemSearch;
     if (typeFilters.length > 0) params.type = typeFilters.join(',');
     if (movementTypeFilters.length > 0) params.movement_type = movementTypeFilters.join(',');
     if (accountFilter) params.account_code = accountFilter;
-    if (locationFilter) params.location_id = locationFilter;
+    // Satu pilihan, dua tingkat: "z:<id>" berarti seluruh gudang, angka biasa
+    // berarti satu lokasi rak. Mutasi per GUDANG yang diminta pemilik
+    // (2026-12-10) tidak bisa dijawab oleh saringan per lokasi - satu gudang
+    // punya beberapa lokasi, jadi harus dicari beberapa kali.
+    if (locationFilter.startsWith('z:')) params.zone_id = locationFilter.slice(2);
+    else if (locationFilter) params.location_id = locationFilter;
     if (batchFilter) params.batch_number = batchFilter;
     if (startDate) params.start_date = startDate;
     if (endDate) params.end_date = endDate;
@@ -844,8 +868,13 @@ const TransactionsPage: React.FC = () => {
             <select value={locationFilter} onChange={(e) => setLocationFilter(e.target.value)}
               className="w-full border border-gray-300 rounded-lg px-3 py-1.5 text-sm dark:border-gray-600">
               <option value="">Semua Gudang / Lokasi</option>
-              {locations.map((l) => (
-                <option key={l.id} value={l.id}>{l.location_code}</option>
+              {gudangBertingkat.map((g) => (
+                <optgroup key={g.key} label={g.nama}>
+                  {g.zone_id ? <option value={`z:${g.zone_id}`}>Seluruh {g.nama}</option> : null}
+                  {g.lokasi.map((l) => (
+                    <option key={l.id} value={l.id}>{l.location_code}</option>
+                  ))}
+                </optgroup>
               ))}
             </select>
           </div>

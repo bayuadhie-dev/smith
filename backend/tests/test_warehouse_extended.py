@@ -273,8 +273,30 @@ class TestWarehouseZonesExtended:
         assert response.status_code in [404, 500]
 
     def test_delete_zone(self, client, auth_headers):
-        response = client.delete('/api/warehouse/zones/1', headers=auth_headers)
-        assert response.status_code in [200, 400, 404, 500]
+        """Dulu cuma memeriksa "tidak 500" - dan lulus karena alamatnya memang
+        tidak ada sama sekali (404). Tombol Hapus di Master Gudang memanggil
+        alamat ini; sejak 2026-12-10 alamatnya ada dan MENONAKTIFKAN gudangnya,
+        bukan membuangnya - kartu stok dan pemindahan lama masih merujuk
+        namanya. Perilakunya sekarang dijaga, bukan cuma status kodenya.
+        """
+        r = client.post('/api/warehouse/zones', headers=auth_headers,
+                        json={'code': 'GD-HAPUS', 'name': 'Gudang Hapus',
+                              'material_type': 'raw_materials'})
+        assert r.status_code == 201, r.get_json()
+        zid = r.get_json()['zone_id']
+
+        assert client.delete(f'/api/warehouse/zones/{zid}',
+                             headers=auth_headers).status_code == 200
+        # Hilang dari daftar (daftarnya hanya memuat yang aktif), tapi barisnya
+        # masih ada - riwayat yang merujuknya tidak kehilangan nama gudangnya.
+        daftar = client.get('/api/warehouse/zones', headers=auth_headers).get_json()['zones']
+        assert all(z['id'] != zid for z in daftar)
+
+        from models import WarehouseZone, db
+        assert db.session.get(WarehouseZone, zid) is not None
+
+        assert client.delete('/api/warehouse/zones/999999',
+                             headers=auth_headers).status_code == 404
 
 
 class TestWarehouseLocationsExtended:

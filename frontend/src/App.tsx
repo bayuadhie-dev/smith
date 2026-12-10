@@ -155,6 +155,10 @@ const BatchPlanning = lazy(() => muat(() => import('./pages/Production/BatchPlan
 const MaterialIssueList = lazy(() => muat(() => import('./pages/Production/MaterialIssueList')))
 const MaterialIssueDetail = lazy(() => muat(() => import('./pages/Production/MaterialIssueDetail')))
 const MaterialIssueShortages = lazy(() => muat(() => import('./pages/Production/MaterialIssueShortages')))
+const MaterialUsageList = lazy(() => muat(() => import('./pages/Production/MaterialUsageList')))
+const MaterialUsageForm = lazy(() => muat(() => import('./pages/Production/MaterialUsageForm')))
+const MaterialUsageDetail = lazy(() => muat(() => import('./pages/Production/MaterialUsageDetail')))
+const MaterialReturnForm = lazy(() => muat(() => import('./pages/Production/MaterialReturnForm')))
 const WIPBatchForm = lazy(() => muat(() => import('./pages/Production/WIPBatchForm')))
 const ProductionApprovalList = lazy(() => muat(() => import('./pages/Production/ProductionApprovalList')))
 const ProductionApprovalDetail = lazy(() => muat(() => import('./pages/Production/ProductionApprovalDetail')))
@@ -705,6 +709,10 @@ function AppChildRoutes() {
                 <Route path="production/material-issues/shortages" element={<MaterialIssueShortages />} />
                 <Route path="production/material-issues/new" element={<MaterialIssueForm />} />
                 <Route path="production/material-issues/:id" element={<MaterialIssueDetail />} />
+                <Route path="production/material-usages" element={<MaterialUsageList />} />
+                <Route path="production/material-usages/new" element={<MaterialUsageForm />} />
+                <Route path="production/material-usages/:id" element={<MaterialUsageDetail />} />
+                <Route path="production/material-returns/new" element={<MaterialReturnForm />} />
                 <Route path="production/efficiency" element={<EfficiencyTracking />} />
                 <Route path="production/traceability" element={<Traceability />} />
                 <Route path="production/mbf-report" element={<MBFReportList />} />

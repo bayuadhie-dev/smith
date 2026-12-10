@@ -453,6 +453,29 @@ def test_daftar_gudang_menyebut_isinya(client, auth_headers, gudang):
     assert kosong['item_count'] == 0 and kosong['total_qty'] == 0
 
 
+def test_daftar_gudang_menyebut_jenis_zonanya(client, auth_headers, gudang, db_session):
+    """Kirim Barang atas Permintaan Barang harus bermuara di Area Produksi.
+
+    Layarnya tidak bisa membedakan gudang penyimpanan dari area produksi tanpa
+    jenis zonanya, jadi bahan gampang dikirim ke gudang lain dan di sana tidak
+    akan pernah bisa dicatat sebagai dipakai.
+    """
+    from models.warehouse import WarehouseLocation, WarehouseZone
+
+    zp = WarehouseZone(code='PROD-LOG', name='Area Produksi Logika', zone_type='production',
+                       material_type='all')
+    db_session.add(zp)
+    db_session.commit()
+    db_session.add(WarehouseLocation(zone_id=zp.id, location_code='LOG-PROD-01', rack='R',
+                                     level='L', position='P', capacity=10, capacity_uom='KG'))
+    db_session.commit()
+
+    lokasi = {l['label']: l for l in client.get('/api/stock-transfers/locations',
+                                                headers=auth_headers).get_json()['locations']}
+    assert lokasi['Area Produksi Logika / LOG-PROD-01']['zone_type'] == 'production'
+    assert lokasi['Gudang A Logika / LOG-A-01']['zone_type'] == 'storage'
+
+
 def test_gudang_dengan_stok_nol_dihitung_kosong(client, auth_headers, gudang, db_session):
     from models.warehouse import Inventory
 
@@ -463,6 +486,163 @@ def test_gudang_dengan_stok_nol_dihitung_kosong(client, auth_headers, gudang, db
     lokasi = {l['label']: l for l in client.get('/api/stock-transfers/locations',
                                                 headers=auth_headers).get_json()['locations']}
     assert lokasi['Gudang B Logika / LOG-B-01']['item_count'] == 0
+
+
+def test_mutasi_bisa_disaring_per_gudang(client, auth_headers, gudang):
+    """Rincian mutasi per GUDANG, bukan per lokasi rak.
+
+    Saringannya dulu hanya menerima satu lokasi; satu gudang di Fengsheng punya
+    beberapa lokasi, jadi "mutasi Gudang A" harus dicari beberapa kali dan yang
+    membacanya harus hafal lokasi mana milik gudang mana (diminta pemilik
+    2026-12-10).
+    """
+    tid = _buat(client, auth_headers, gudang).get_json()['id']
+    _kirim(client, auth_headers, tid)
+    _terima(client, auth_headers, tid)
+
+    zona_a = gudang['la'].zone_id
+    r = client.get('/api/wms/transactions', headers=auth_headers,
+                   query_string={'zone_id': zona_a, 'per_page': 100})
+    assert r.status_code == 200, r.get_json()
+    baris = r.get_json()['transactions']
+    assert baris, 'mutasi gudang asal tidak terbaca'
+    kode = gudang['la'].location_code
+    assert all(kode in (t.get('from_location'), t.get('to_location')) for t in baris)
+
+    # Gudang yang tidak punya mutasi sama sekali harus kosong, bukan seluruh tabel.
+    from models.warehouse import WarehouseLocation, WarehouseZone
+    zc = WarehouseZone(code='WH-LOG-C', name='Gudang C Logika', zone_type='storage',
+                       material_type='all')
+    db.session.add(zc)
+    db.session.commit()
+    db.session.add(WarehouseLocation(zone_id=zc.id, location_code='LOG-C-01', rack='R', level='L',
+                                     position='P', capacity=10, capacity_uom='KG'))
+    db.session.commit()
+    kosong = client.get('/api/wms/transactions', headers=auth_headers,
+                        query_string={'zone_id': zc.id}).get_json()
+    assert kosong['transactions'] == []
+
+
+def test_ringkasan_mutasi_ikut_saringan_gudang(client, auth_headers, gudang):
+    """Ringkasan di atas tabel memakai saringan yang sama - kalau tidak,
+    totalnya bercerita lain dari baris di bawahnya."""
+    tid = _buat(client, auth_headers, gudang).get_json()['id']
+    _kirim(client, auth_headers, tid)
+
+    from models.warehouse import WarehouseLocation, WarehouseZone
+    zd = WarehouseZone(code='WH-LOG-D', name='Gudang D Logika', zone_type='storage',
+                       material_type='all')
+    db.session.add(zd)
+    db.session.commit()
+    db.session.add(WarehouseLocation(zone_id=zd.id, location_code='LOG-D-01', rack='R', level='L',
+                                     position='P', capacity=10, capacity_uom='KG'))
+    db.session.commit()
+
+    punya = client.get('/api/wms/transactions/summary', headers=auth_headers,
+                       query_string={'zone_id': gudang['la'].zone_id}).get_json()
+    tidak = client.get('/api/wms/transactions/summary', headers=auth_headers,
+                       query_string={'zone_id': zd.id}).get_json()
+    assert punya['total_out'] > 0
+    assert tidak['total_in'] == 0 and tidak['total_out'] == 0
+
+
+@pytest.fixture
+def area_produksi(db_session, gudang):
+    """Satu Area Produksi berisi sisa bahan, siap dikembalikan ke gudang."""
+    from models.warehouse import Inventory, WarehouseLocation, WarehouseZone
+
+    zp = WarehouseZone(code='PROD-KBL', name='Area Produksi Kembali', zone_type='production',
+                       material_type='all')
+    db_session.add(zp)
+    db_session.commit()
+    lp = WarehouseLocation(zone_id=zp.id, location_code='KBL-SPUNLACE', rack='R', level='L',
+                           position='P', capacity=9999, capacity_uom='KG')
+    db_session.add(lp)
+    db_session.commit()
+    db_session.add(Inventory(material_id=gudang['bahan'].id, location_id=lp.id,
+                             batch_number='SISA-1', quantity_on_hand=40, quantity_available=40,
+                             stock_status='available', is_active=True))
+    db_session.commit()
+    return lp
+
+
+def _kembalikan(client, headers, gudang, area, **ubah):
+    body = {'source_type': 'production_return', 'handover_reference': 'FPB-001',
+            'from_location_id': area.id, 'to_location_id': gudang['la'].id,
+            'lines': [{'material_id': gudang['bahan'].id, 'item_name': 'Serat Logika',
+                       'uom': 'KG', 'quantity': 15, 'batch_number': 'SISA-1'}]}
+    body.update(ubah)
+    return client.post('/api/stock-transfers', headers=headers, json=body)
+
+
+def test_pengembalian_dari_produksi_baru_masuk_setelah_gudang_menerima(
+        client, auth_headers, gudang, area_produksi):
+    """Produksi menyerahkan sisa bahan; GUDANG yang menerimanya.
+
+    "Barang hanya dipindahkan dan diterima oleh pihak gudang setelah pihak
+    produksi menyerahkan barang fisik dan dokumen pendukung" (pemilik,
+    2026-12-10) - jadi pengembalian tidak boleh langsung menambah stok gudang.
+    """
+    r = _kembalikan(client, auth_headers, gudang, area_produksi)
+    assert r.status_code == 201, r.get_json()
+    d = r.get_json()
+    tid = d['id']
+    assert d['status'] == 'draft'
+    assert d['source_number'] == 'Form Pengembalian FPB-001'
+    assert _stok(gudang, gudang['la'], batch_number='SISA-1') == 0, 'gudang belum menerima apa pun'
+
+    _kirim(client, auth_headers, tid)
+    assert _stok(gudang, area_produksi, batch_number='SISA-1') == pytest.approx(25)
+    assert _stok(gudang, gudang['la'], batch_number='SISA-1') == 0, 'masih di perjalanan'
+
+    _terima(client, auth_headers, tid)
+    assert _stok(gudang, gudang['la'], batch_number='SISA-1') == pytest.approx(15)
+
+
+def test_pengembalian_wajib_menyebut_nomor_formnya(client, auth_headers, gudang, area_produksi):
+    r = _kembalikan(client, auth_headers, gudang, area_produksi, handover_reference='')
+    assert r.status_code == 400
+    assert 'form pengembalian' in r.get_json()['error']
+
+
+def test_pengembalian_harus_berangkat_dari_area_produksi(client, auth_headers, gudang,
+                                                         area_produksi):
+    """Dari gudang ke gudang itu pemindahan biasa, bukan pengembalian produksi."""
+    r = _kembalikan(client, auth_headers, gudang, area_produksi,
+                    from_location_id=gudang['la'].id, to_location_id=gudang['lb'].id)
+    assert r.status_code == 400
+    assert 'Area Produksi' in r.get_json()['error']
+
+
+def test_pengembalian_tidak_boleh_ke_area_produksi_lain(client, auth_headers, gudang,
+                                                        area_produksi, db_session):
+    from models.warehouse import WarehouseLocation, WarehouseZone
+
+    z2 = WarehouseZone(code='PROD-KBL2', name='Area Produksi Kembali 2', zone_type='production',
+                       material_type='all')
+    db_session.add(z2)
+    db_session.commit()
+    l2 = WarehouseLocation(zone_id=z2.id, location_code='KBL-EPD', rack='R', level='L',
+                           position='P', capacity=10, capacity_uom='KG')
+    db_session.add(l2)
+    db_session.commit()
+
+    r = _kembalikan(client, auth_headers, gudang, area_produksi, to_location_id=l2.id)
+    assert r.status_code == 400
+    assert 'gudang penyimpanan' in r.get_json()['error']
+
+
+def test_pengembalian_tidak_boleh_lebih_dari_isi_areanya(client, auth_headers, gudang,
+                                                         area_produksi):
+    r = _kembalikan(client, auth_headers, gudang, area_produksi,
+                    lines=[{'material_id': gudang['bahan'].id, 'item_name': 'Serat Logika',
+                            'uom': 'KG', 'quantity': 500, 'batch_number': 'SISA-1'}])
+    tid = r.get_json().get('id')
+    assert r.status_code == 201, r.get_json()
+    # Dokumennya boleh dibuat; yang dijaga adalah saat barangnya betul-betul keluar.
+    k = _kirim(client, auth_headers, tid)
+    assert k.status_code == 400
+    assert _stok(gudang, area_produksi, batch_number='SISA-1') == pytest.approx(40)
 
 
 # ── Layar Mutasi (WMS) ───────────────────────────────────────────────────────

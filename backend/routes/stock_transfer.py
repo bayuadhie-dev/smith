@@ -313,6 +313,10 @@ def locations_with_stock():
                       .order_by(WarehouseZone.name, WarehouseLocation.location_code).all()):
         n, qty = isi.get(loc.id, (0, 0.0))
         hasil.append({'id': loc.id, 'location_code': loc.location_code, 'zone_name': zone.name,
+                      # Jenis zonanya ikut: Kirim Barang atas Permintaan Barang
+                      # harus bermuara di Area Produksi, dan layarnya tidak bisa
+                      # tahu mana yang area produksi tanpa ini.
+                      'zone_type': zone.zone_type,
                       'label': f'{zone.name} / {loc.location_code}', 'item_count': n,
                       'total_qty': round(qty, 3)})
     return jsonify({'locations': hasil}), 200
@@ -427,6 +431,34 @@ def create_transfer():
             if not pl or not wo:
                 return jsonify({'error': 'Packing List tidak ditemukan'}), 404
             src_no = f'Packing List {wo.wo_number}'
+        elif stype == 'production_return':
+            # Pengembalian bahan sisa dari Area Produksi ke gudang. Tidak
+            # berangkat dari dokumen sistem: dasarnya form pengembalian yang
+            # diserahkan produksi BERSAMA barangnya, dan nomor form itu dicatat
+            # di sini supaya gudang bisa mencocokkan fisik dengan dokumennya.
+            # "Barang hanya dipindahkan dan diterima oleh pihak gudang setelah
+            # pihak produksi menyerahkan barang fisik dan dokumen pendukung"
+            # (pemilik, 2026-12-10) - karena itu gudang yang menerimanya,
+            # bukan produksi yang memasukkan stoknya sendiri.
+            from models.warehouse import WarehouseZone
+            src_no = (d.get('handover_reference') or '').strip()
+            if not src_no:
+                return jsonify({'error': 'Tulis nomor form pengembalian barang yang '
+                                         'diserahkan produksi ke gudang'}), 400
+            src_no = f'Form Pengembalian {src_no}'[:100]
+
+            def _zona(loc_id):
+                loc = db.session.get(WarehouseLocation, int(loc_id))
+                return db.session.get(WarehouseZone, loc.zone_id) if loc else None
+
+            za, zt = _zona(frm), _zona(to)
+            if not za or za.zone_type != 'production':
+                return jsonify({'error': 'Pengembalian berangkat dari Area Produksi - bahan sisa '
+                                         'yang dikembalikan ada di area produksi, bukan di gudang '
+                                         'penyimpanan'}), 400
+            if zt and zt.zone_type == 'production':
+                return jsonify({'error': 'Tujuan pengembalian harus gudang penyimpanan, bukan '
+                                         'area produksi lain'}), 400
         elif stype != 'manual':
             return jsonify({'error': 'Sumber tidak dikenal'}), 400
         # Barang jadi TIDAK lagi diwajibkan lewat Packing List. Packing List itu
@@ -440,10 +472,12 @@ def create_transfer():
 
         # Sisa dokumen sumber diperiksa di sini, bukan cuma dibatasi di layar:
         # lewat API, 900 kg pernah bisa dipindahkan atas penerimaan berisi 10 kg.
-        sisa = _sisa_dokumen(stype, sid, int(frm)) if stype != 'manual' else None
+        sisa = (_sisa_dokumen(stype, sid, int(frm))
+                if stype not in ('manual', 'production_return') else None)
 
         t = StockTransfer(transfer_number=_next_number(tanggal), transfer_date=tanggal,
-                          source_type=stype, source_id=sid if stype != 'manual' else None,
+                          source_type=stype,
+                          source_id=sid if stype not in ('manual', 'production_return') else None,
                           source_number=src_no, from_location_id=int(frm), to_location_id=int(to), status='draft',
                           notes=d.get('notes'), created_by=user_id)
         diminta = {}

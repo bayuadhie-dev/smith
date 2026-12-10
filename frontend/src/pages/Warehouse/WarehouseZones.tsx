@@ -35,16 +35,32 @@ const [showModal, setShowModal] = useState(false)
     code: '',
     name: '',
     description: '',
+    zone_type: 'storage',
     material_type: 'finished_goods',
     capacity: '',
     capacity_uom: 'KG'
   })
 
+  // Jenis gudang menentukan perlakuan stoknya, bukan cuma namanya:
+  // bahan hanya boleh DIPAKAI produksi dari gudang berjenis Area Produksi, dan
+  // penerimaan yang ditahan QC mencari gudang berjenis Karantina. Sampai
+  // 2026-12-10 kolom ini tidak ada di layar mana pun, jadi setiap gudang yang
+  // dibuat orang jadi Penyimpanan - dan Area Produksi hanya bisa lahir dari SQL.
+  const zoneTypes = [
+    { value: 'storage', label: 'Penyimpanan', hint: 'Gudang biasa: bahan, barang jadi, kemasan' },
+    { value: 'production', label: 'Area Produksi', hint: 'Tempat bahan diserahkan ke produksi; hanya dari sini Pemakaian Barang boleh mengambil' },
+    { value: 'staging', label: 'Persiapan / Staging', hint: 'Barang yang sedang disiapkan, belum diserahkan' },
+    { value: 'quarantine', label: 'Karantina', hint: 'Barang menunggu keputusan QC' },
+    { value: 'reject', label: 'Reject', hint: 'Barang yang ditolak QC' },
+    { value: 'waste', label: 'Limbah', hint: 'Barang terbuang' },
+  ]
+
   const materialTypes = [
     { value: 'finished_goods', label: 'Barang jadi' },
     { value: 'raw_materials', label: 'Bahan baku' },
     { value: 'packaging_materials', label: 'Bahan kemas' },
-    { value: 'chemical_materials', label: 'Bahan kimia' }
+    { value: 'chemical_materials', label: 'Bahan kimia' },
+    { value: 'all', label: 'Campuran (semua jenis)' }
   ]
 
   const uomOptions = ['KG', 'TON', 'M3', 'PALLET', 'UNIT']
@@ -55,6 +71,7 @@ const [showModal, setShowModal] = useState(false)
       code: '',
       name: '',
       description: '',
+      zone_type: 'storage',
       material_type: 'finished_goods',
       capacity: '',
       capacity_uom: 'KG'
@@ -68,6 +85,7 @@ const [showModal, setShowModal] = useState(false)
       code: zone.code,
       name: zone.name,
       description: zone.description || '',
+      zone_type: zone.zone_type || 'storage',
       material_type: zone.material_type,
       capacity: zone.capacity?.toString() || '',
       capacity_uom: zone.capacity_uom || 'KG'
@@ -102,15 +120,18 @@ const [showModal, setShowModal] = useState(false)
     }
   }
 
+  // Yang terjadi di server MENONAKTIFKAN, bukan membuang: kartu stok dan
+  // pemindahan lama masih merujuk nama gudangnya. Kalimatnya disamakan supaya
+  // layar tidak menjanjikan hal lain dari yang dikerjakannya.
   const handleDelete = async (zone: any) => {
-    if (!(await confirmDialog(`Are you sure you want to delete zone "${zone.name}"?`))) return
+    if (!(await confirmDialog(`Nonaktifkan gudang "${zone.name}"? Gudangnya hilang dari semua pilihan, tapi riwayat yang menyebutnya tetap utuh dan bisa diaktifkan lagi.`))) return
 
     try {
       await deleteZone(zone.id).unwrap()
-      toast.success('Zone deleted successfully!')
+      toast.success(`${zone.name} dinonaktifkan`)
       refetch()
     } catch (error: any) {
-      toast.error(error.data?.error || 'Delete failed')
+      toast.error(error.data?.error || 'Gagal menonaktifkan gudang')
     }
   }
 
@@ -133,7 +154,7 @@ const [showModal, setShowModal] = useState(false)
       />
 
       <KpiStrip
-        items={materialTypes.map((type) => ({
+        items={materialTypes.filter((type) => type.value !== 'all').map((type) => ({
           label: type.label,
           value: (zones?.zones?.filter((z: any) => z.material_type === type.value) || []).length,
           hint: 'gudang',
@@ -166,6 +187,7 @@ const [showModal, setShowModal] = useState(false)
                   </button>
                   <button
                     onClick={() => handleDelete(zone)}
+                    title="Nonaktifkan gudang"
                     className="text-gray-400 hover:text-red-600"
                   >
                     <TrashIcon className="h-4 w-4" />
@@ -174,6 +196,13 @@ const [showModal, setShowModal] = useState(false)
               </div>
 
               <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="fn-label">Jenis gudang</span>
+                  <StatusPill tone={zone.zone_type === 'production' ? 'info' : 'muted'} dot={false}>
+                    {zoneTypes.find(t => t.value === (zone.zone_type || 'storage'))?.label || zone.zone_type}
+                  </StatusPill>
+                </div>
+
                 <div className="flex items-center justify-between">
                   <span className="fn-label">Jenis barang</span>
                   <StatusPill tone="muted" dot={false}>
@@ -259,6 +288,23 @@ const [showModal, setShowModal] = useState(false)
                     required
                   />
                 </div>
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium mb-2">Jenis gudang *</label>
+                <select
+                  value={formData.zone_type}
+                  onChange={(e) => handleInputChange('zone_type', e.target.value)}
+                  className="input-field"
+                  required
+                >
+                  {zoneTypes.map((type) => (
+                    <option key={type.value} value={type.value}>{type.label}</option>
+                  ))}
+                </select>
+                <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                  {zoneTypes.find(t => t.value === formData.zone_type)?.hint}
+                </p>
               </div>
 
               <div>

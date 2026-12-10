@@ -126,20 +126,6 @@ const MaterialIssueDetail: React.FC = () => {
     }
   }
 
-  const handleIssue = async () => {
-    if (!(await confirmDialog('Keluarkan material? Stok akan berkurang dari inventory.'))) return
-
-    try {
-      setActionLoading(true)
-      await axiosInstance.put(`/api/production/material-issues/${id}/issue`)
-      fetchIssue()
-    } catch (error: any) {
-      showError(error.response?.data?.message || 'Gagal mengeluarkan material')
-    } finally {
-      setActionLoading(false)
-    }
-  }
-
   const handleCancel = async () => {
     if (!(await confirmDialog('Batalkan pengeluaran material ini?'))) return
 
@@ -331,8 +317,8 @@ const MaterialIssueDetail: React.FC = () => {
               <h3 className="font-medium text-blue-900 dark:text-blue-200">Aksi</h3>
               <p className="text-sm text-blue-700 dark:text-blue-300">
                 {issue.status === 'pending' && 'Setujui untuk me-reserve material dari inventory'}
-                {issue.status === 'approved' && 'Keluarkan material untuk mengurangi stok inventory'}
-                {issue.status === 'partial' && 'Lanjutkan mengeluarkan sisa material'}
+                {issue.status === 'approved' && 'Gudang menyerahkan bahannya lewat Kirim Barang ke Area Produksi; stok berkurang saat dikirim, bukan saat permintaan ini disetujui'}
+                {issue.status === 'partial' && 'Sisa yang belum diserahkan dikirim gudang lewat Kirim Barang berikutnya'}
               </p>
             </div>
             <div className="flex gap-2 flex-wrap">
@@ -358,14 +344,13 @@ const MaterialIssueDetail: React.FC = () => {
               )}
               {(issue.status === 'approved' || issue.status === 'partial') && (
                 <>
-                  <button
-                    onClick={handleIssue}
-                    disabled={actionLoading}
+                  <Link
+                    to={`/app/warehouse/transfers/new?material_issue=${issue.id}`}
                     className="btn btn-primary flex items-center gap-2"
                   >
                     <CubeIcon className="h-5 w-5" />
-                    Keluarkan Material
-                  </button>
+                    Kirim Barang ke Area Produksi
+                  </Link>
                   <button
                     onClick={handleCancel}
                     disabled={actionLoading}

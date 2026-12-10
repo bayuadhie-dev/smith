@@ -18,7 +18,7 @@ export const TRANSFER_STATUS: Record<string, { label: string; cls: string }> = {
   cancelled: { label: 'Dibatalkan', cls: 'bg-gray-100 text-gray-600 dark:bg-gray-700 dark:text-gray-300' },
   returned: { label: 'Dikembalikan ke asal', cls: 'bg-rose-50 text-rose-700 dark:bg-rose-900/30 dark:text-rose-300' },
 }
-const SOURCE: Record<string, string> = { material_issue: 'Permintaan Barang', grn: 'Penerimaan Barang', packing_list: 'Packing List', manual: 'Manual' }
+const SOURCE: Record<string, string> = { material_issue: 'Permintaan Barang', grn: 'Penerimaan Barang', packing_list: 'Packing List', production_return: 'Pengembalian dari Produksi', manual: 'Manual' }
 
 const sourceText = (r: Row) => `${SOURCE[r.source_type] || r.source_type}${r.source_number ? ` ${r.source_number}` : ''}`
 const COLUMNS: ListColumn<Row>[] = [

@@ -16,6 +16,15 @@ import json
 warehouse_bp = Blueprint('warehouse', __name__)
 
 
+# Jenis gudang. Kolomnya sudah ada di basis data sejak awal, tapi sampai
+# 2026-12-10 tidak pernah ditulis dari aplikasi - jadi SETIAP gudang yang
+# dibuat orang berjenis 'storage', dan 'production' / 'quarantine' hanya bisa
+# lahir lewat SQL langsung. Itu yang membuat Area Produksi tidak ada isinya dan
+# penerimaan karantina harus menebak dari nama gudangnya
+# (lihat routes/purchasing.py: "ATAU nama zona yang ...").
+ZONE_TYPES = ('storage', 'production', 'staging', 'quarantine', 'reject', 'waste')
+
+
 # Kelompok barang untuk penyaring "Kategori" di Ringkasan Stok per Gudang.
 #
 # Dulu ini hanya mencocokkan `Material.category` dengan kode kecil-kecil
@@ -82,7 +91,10 @@ def _syarat_kelompok(kelompok):
 def get_zones():
     """Get all warehouse zones"""
     try:
-        cache_key = 'warehouse_zones_all'
+        # Kunci cache dinaikkan ke v2 saat 'zone_type' mulai dikirim (2026-12-10):
+        # tanpa itu, selama 5 menit sesudah deploy layarnya masih menerima
+        # jawaban lama yang tidak punya kolom itu.
+        cache_key = 'warehouse_zones_all_v2'
         try:
             redis_url = os.getenv('REDIS_URL', 'redis://localhost:6379/0')
             r = redis.from_url(redis_url)
@@ -98,6 +110,8 @@ def get_zones():
                 'id': z.id,
                 'code': z.code,
                 'name': z.name,
+                'description': z.description,
+                'zone_type': z.zone_type,
                 'material_type': z.material_type,
                 'capacity': float(z.capacity) if z.capacity else None,
                 'capacity_uom': z.capacity_uom,
@@ -123,10 +137,15 @@ def create_zone():
     """Create warehouse zone"""
     try:
         data = request.get_json()
+        jenis = (data.get('zone_type') or 'storage').strip()
+        if jenis not in ZONE_TYPES:
+            return jsonify({'error': f'Jenis gudang "{jenis}" tidak dikenal. Pilihannya: '
+                                     + ', '.join(ZONE_TYPES)}), 400
         zone = WarehouseZone(
             code=data['code'],
             name=data['name'],
             description=data.get('description'),
+            zone_type=jenis,
             material_type=data['material_type'],
             capacity=data.get('capacity'),
             capacity_uom=data.get('capacity_uom')
@@ -138,7 +157,7 @@ def create_zone():
         try:
             redis_url = os.getenv('REDIS_URL', 'redis://localhost:6379/0')
             r = redis.from_url(redis_url)
-            r.delete('warehouse_zones_all')
+            r.delete('warehouse_zones_all_v2')
         except Exception as cache_error:
             print(f"Redis cache invalidation error (continuing): {cache_error}")
             
@@ -146,6 +165,120 @@ def create_zone():
     except Exception as e:
         db.session.rollback()
         return jsonify({'error': str(e)}), 500
+
+
+@warehouse_bp.route('/zones/<int:zone_id>', methods=['PUT'])
+@jwt_required()
+@require_permission('warehouse.edit', 'warehouse.create')
+def update_zone(zone_id):
+    """Ubah gudang - termasuk JENISNYA.
+
+    Tombol Ubah di layar Master Gudang sudah ada sejak lama dan memanggil
+    alamat ini, tapi alamatnya belum pernah dibuat: penyuntingan gudang mana
+    pun dibalas 404 tanpa pesan apa-apa di layar. Ketahuan 2026-12-10 ketika
+    Area Produksi untuk rantai bahan yang baru harus dibuat dan jenis zonanya
+    tidak bisa disetel dari mana pun.
+    """
+    try:
+        zone = db.session.get(WarehouseZone, zone_id)
+        if not zone:
+            return jsonify({'error': 'Gudang tidak ditemukan'}), 404
+        data = request.get_json() or {}
+
+        if 'zone_type' in data:
+            jenis = (data.get('zone_type') or '').strip()
+            if jenis not in ZONE_TYPES:
+                return jsonify({'error': f'Jenis gudang "{jenis}" tidak dikenal. Pilihannya: '
+                                         + ', '.join(ZONE_TYPES)}), 400
+            # Gudang yang masih berisi barang tidak boleh berubah jenis diam-diam:
+            # stok bahan baku yang mendadak berada di Area Produksi akan terbaca
+            # "sudah diserahkan ke produksi" padahal tidak ada yang menyerahkan.
+            if jenis != zone.zone_type:
+                isi = _isi_gudang(zone.id)
+                if isi > 0:
+                    return jsonify({'error': f'{zone.name} masih berisi {isi:g} barang. '
+                                             'Kosongkan dulu (pindahkan isinya) sebelum jenis '
+                                             'gudangnya diubah - kalau tidak, stoknya akan '
+                                             'terbaca sebagai barang yang sudah diserahkan ke '
+                                             'bagian lain.'}), 409
+            zone.zone_type = jenis
+
+        # Kode dan nama wajib tetap berisi: dikosongkan dari layar, gudangnya
+        # jadi baris tanpa nama di setiap pilihan yang menyebutnya.
+        for kolom in ('code', 'name'):
+            if kolom in data:
+                nilai = (data.get(kolom) or '').strip()
+                if not nilai:
+                    return jsonify({'error': f'{"Kode" if kolom == "code" else "Nama"} gudang '
+                                             'tidak boleh dikosongkan'}), 400
+                if kolom == 'code' and nilai != zone.code and WarehouseZone.query.filter(
+                        WarehouseZone.code == nilai, WarehouseZone.id != zone.id).first():
+                    return jsonify({'error': f'Kode gudang {nilai} sudah dipakai gudang lain'}), 409
+                setattr(zone, kolom, nilai)
+        for kolom in ('description', 'material_type', 'capacity_uom'):
+            if kolom in data:
+                setattr(zone, kolom, data.get(kolom))
+        if 'capacity' in data:
+            zone.capacity = data.get('capacity') or None
+        if 'is_active' in data:
+            zone.is_active = bool(data.get('is_active'))
+
+        db.session.commit()
+        try:
+            redis.from_url(os.getenv('REDIS_URL', 'redis://localhost:6379/0')) \
+                .delete('warehouse_zones_all_v2')
+        except Exception as cache_error:
+            print(f"Redis cache invalidation error (continuing): {cache_error}")
+        return jsonify({'message': 'Gudang diperbarui', 'zone': {
+            'id': zone.id, 'code': zone.code, 'name': zone.name, 'zone_type': zone.zone_type,
+            'material_type': zone.material_type}}), 200
+    except Exception as e:
+        db.session.rollback()
+        return jsonify({'error': str(e)}), 500
+
+def _isi_gudang(zone_id):
+    """Jumlah barang yang masih dipegang seluruh lokasi di satu gudang."""
+    total = db.session.query(db.func.coalesce(db.func.sum(Inventory.quantity_on_hand), 0)) \
+        .join(WarehouseLocation, WarehouseLocation.id == Inventory.location_id) \
+        .filter(WarehouseLocation.zone_id == zone_id,
+                Inventory.is_active == True).scalar() or 0  # noqa: E712
+    return float(total)
+
+
+@warehouse_bp.route('/zones/<int:zone_id>', methods=['DELETE'])
+@jwt_required()
+@require_permission('warehouse.delete', 'warehouse.create')
+def deactivate_zone(zone_id):
+    """Nonaktifkan gudang.
+
+    Tombol Hapus di Master Gudang memanggil alamat ini dan sampai 2026-12-10
+    alamatnya tidak ada (404 diam-diam di layar). Yang dilakukan di sini
+    MENONAKTIFKAN, bukan menghapus: gudang yang pernah dipakai masih dirujuk
+    kartu stok, pemindahan, dan penerimaan lama - membuangnya berarti riwayat
+    itu kehilangan nama gudangnya. Bisa dihidupkan lagi lewat PUT is_active.
+    """
+    try:
+        zone = db.session.get(WarehouseZone, zone_id)
+        if not zone:
+            return jsonify({'error': 'Gudang tidak ditemukan'}), 404
+        isi = _isi_gudang(zone_id)
+        if isi > 0:
+            return jsonify({'error': f'{zone.name} masih berisi {isi:g} barang. Pindahkan dulu '
+                                     'isinya - gudang nonaktif tidak muncul di pilihan mana pun, '
+                                     'jadi stok di dalamnya akan nyangkut tanpa bisa '
+                                     'dikeluarkan.'}), 409
+        zone.is_active = False
+        db.session.commit()
+        try:
+            redis.from_url(os.getenv('REDIS_URL', 'redis://localhost:6379/0')) \
+                .delete('warehouse_zones_all_v2')
+        except Exception as cache_error:
+            print(f"Redis cache invalidation error (continuing): {cache_error}")
+        return jsonify({'message': f'{zone.name} dinonaktifkan'}), 200
+    except Exception as e:
+        db.session.rollback()
+        return jsonify({'error': str(e)}), 500
+
 
 def _terpakai_di_lokasi(location_id):
     """Isi lokasi menurut tabel stok (bukan kolom `occupied` yang tidak terawat)."""
