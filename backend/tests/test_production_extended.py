@@ -1877,48 +1877,51 @@ class TestProductionIntegration:
         db_session.commit()
         return wo
 
-    def test_auto_deduct_materials_success(self, app, db_session, work_order_with_bom, material_inventory):
-        """Deducting materials with sufficient stock should succeed and reduce inventory"""
+    # Empat tes di bawah dulu menjamin bahwa auto_deduct_materials() MEMOTONG
+    # stok gudang saat produksi dimulai. Jalur itu ditutup 2026-12-10: ia
+    # mengambil seluruh kebutuhan BOM dari baris stok mana pun yang kebetulan
+    # ketemu pertama (`Inventory.query.filter_by(material_id=...).first()`),
+    # gudang mana saja, tanpa gudang menyerahkan apa pun dan tanpa jurnal.
+    # "Proses WO/SPK itu harus ngambil stok yang ada di area produksi bukan di
+    # gudangnya Lisa" (pemilik). Jaminannya dibalik: yang dijaga sekarang
+    # justru bahwa stok TIDAK tersentuh.
+    def test_auto_deduct_materials_tidak_memotong_apa_pun_lagi(self, app, db_session, work_order_with_bom, material_inventory):
+        """Stok gudang tidak boleh berkurang, dan alasannya disebutkan."""
         inventory_id = material_inventory.id
         with app.app_context():
             success, message, transactions = auto_deduct_materials(work_order_with_bom.id)
 
-            assert success is True
-            assert len(transactions) == 1
+            assert success is False
+            assert transactions == []
+            assert 'Pemakaian Barang' in message and 'Area Produksi' in message
 
             updated_inv = db.session.get(Inventory, inventory_id)
-            # Started with 100, BOM needs 20 (2 per unit * 10 units)
-            assert float(updated_inv.quantity_on_hand) == 80
-            assert float(updated_inv.quantity_available) == 80
+            assert float(updated_inv.quantity_on_hand) == 100
+            assert float(updated_inv.quantity_available) == 100
 
-    def test_auto_deduct_materials_insufficient_stock(self, app, db_session, work_order_with_bom, material_inventory):
-        """Deducting materials with insufficient stock should fail and not modify inventory"""
-        # Reduce available stock below what's required (BOM needs 20)
+    def test_auto_deduct_materials_stok_kurang_pun_tidak_disentuh(self, app, db_session, work_order_with_bom, material_inventory):
+        """Cukup atau kurang stoknya, hasilnya sama: tidak ada yang dipotong."""
         material_inventory.quantity_on_hand = 5
         material_inventory.quantity_available = 5
         db_session.commit()
         inventory_id = material_inventory.id
 
         with app.app_context():
-            success, message, insufficient = auto_deduct_materials(work_order_with_bom.id)
+            success, message, data = auto_deduct_materials(work_order_with_bom.id)
 
-            assert success is False
-            assert len(insufficient) == 1
-            assert insufficient[0]['required'] == 20
-
+            assert success is False and data == []
             updated_inv = db.session.get(Inventory, inventory_id)
-            # Stock should remain untouched since deduction failed
             assert float(updated_inv.quantity_on_hand) == 5
 
-    def test_auto_deduct_materials_no_work_order(self, app):
-        """Calling with a non-existent work order ID should fail gracefully"""
+    def test_auto_deduct_materials_spk_tak_dikenal_pun_jawabannya_sama(self, app):
+        """Tidak perlu lagi memeriksa SPK-nya ada atau tidak - tidak ada yang
+        dikerjakan untuk SPK mana pun."""
         with app.app_context():
             success, message, data = auto_deduct_materials(999999)
             assert success is False
-            assert 'not found' in message.lower()
+            assert 'Pemakaian Barang' in message
 
-    def test_auto_deduct_materials_no_bom_items(self, app, db_session, test_product):
-        """Work order with a bom_id but zero actual BOM items should fail gracefully"""
+    def test_auto_deduct_materials_tanpa_bom_pun_jawabannya_sama(self, app, db_session, test_product):
         with app.app_context():
             wo = WorkOrder(
                 wo_number='WO-TEST-002',
@@ -1933,7 +1936,7 @@ class TestProductionIntegration:
 
             success, message, data = auto_deduct_materials(wo.id)
             assert success is False
-            assert 'no bom items' in message.lower()
+            assert 'Pemakaian Barang' in message
 
     def test_auto_receive_finished_goods_creates_inventory(self, app, db_session, test_product, warehouse_location):
         """Receiving finished goods for a product with no existing inventory should create one"""
@@ -2298,8 +2301,15 @@ class TestUpdateWorkOrderStatus:
         db_session.commit()
         return wo, inv
 
-    def test_start_production_deducts_materials(self, client, auth_headers, wo_ready_to_start):
-        """Transitioning to in_progress with sufficient stock should deduct materials and set machine/timestamps"""
+    def test_start_production_tidak_memotong_stok_gudang(self, client, auth_headers, wo_ready_to_start):
+        """Memulai SPK tidak boleh mengurangi stok gudang.
+
+        Dulu tes ini menjamin kebalikannya (100 jadi 80). Jalur potong-otomatis
+        ditutup 2026-12-10: bahan diserahkan gudang lewat Kirim Barang ke Area
+        Produksi, dan berkurang saat Pemakaian Barang dicatat - "Proses WO/SPK
+        itu harus ngambil stok yang ada di area produksi bukan di gudangnya
+        Lisa" (pemilik).
+        """
         wo, inv = wo_ready_to_start
         response = client.put(
             f'/api/production/work-orders/{wo.id}/status',
@@ -2307,18 +2317,25 @@ class TestUpdateWorkOrderStatus:
             headers=auth_headers
         )
         assert response.status_code == 200
-        data = response.get_json()
-        assert data['integration_results']['material_deduction']['success'] is True
+        hasil = response.get_json()['integration_results']['material_deduction']
+        assert hasil['skipped'] is True
+        assert 'Pemakaian Barang' in hasil['message']
 
         updated_wo = db.session.get(WorkOrder, wo.id)
         assert updated_wo.status == 'in_progress'
         assert updated_wo.actual_start_date is not None
 
         updated_inv = db.session.get(Inventory, inv.id)
-        assert float(updated_inv.quantity_on_hand) == 80  # 100 - 20
+        assert float(updated_inv.quantity_on_hand) == 100, 'stok gudang tidak boleh tersentuh'
 
-    def test_start_production_insufficient_stock_rolls_back_status(self, client, auth_headers, db_session, wo_ready_to_start):
-        """If material deduction fails due to insufficient stock, the status change should be rolled back"""
+    def test_start_production_stok_kurang_tidak_lagi_memblokir_spk(self, client, auth_headers, db_session, wo_ready_to_start):
+        """Stok gudang kurang tidak lagi membatalkan perubahan status.
+
+        Dulu kegagalan pemotongan mengembalikan statusnya ke 'planned', jadi
+        satu baris stok yang kurang membuat produksi tidak bisa dimulai sama
+        sekali - padahal yang menentukan boleh jalan atau tidak adalah bahan
+        yang sudah ada di Area Produksi, bukan isi gudang.
+        """
         wo, inv = wo_ready_to_start
         inv.quantity_on_hand = 5
         inv.quantity_available = 5
@@ -2329,14 +2346,13 @@ class TestUpdateWorkOrderStatus:
             json={'status': 'in_progress', 'auto_deduct': True},
             headers=auth_headers
         )
-        assert response.status_code == 400
+        assert response.status_code == 200
 
         updated_wo = db.session.get(WorkOrder, wo.id)
-        assert updated_wo.status == 'planned'  # rolled back, not stuck at in_progress
-        assert updated_wo.actual_start_date is None
+        assert updated_wo.status == 'in_progress'
 
         updated_inv = db.session.get(Inventory, inv.id)
-        assert float(updated_inv.quantity_on_hand) == 5  # untouched
+        assert float(updated_inv.quantity_on_hand) == 5  # tetap tidak tersentuh
 
     def test_start_production_skips_deduction_if_already_issued(self, client, auth_headers, db_session, wo_ready_to_start, test_user):
         """If a MaterialIssue with status='issued' already exists for this WO, deduction should be skipped (not double-deducted)"""

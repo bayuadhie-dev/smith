@@ -761,3 +761,35 @@ def test_daftar_pemindahan_menyaring_status_pengiriman(client, auth_headers, gud
                        headers=auth_headers).get_json()['rows']
     assert menunggu and all(b['status_pengiriman'] == 'Menunggu diterima' for b in menunggu)
     assert not sudah
+
+
+def test_kategori_barang_ikut_terbaca_di_baris_pemindahan(client, auth_headers, gudang):
+    """Kolom "Kategori Barang" ada di tabel Pemindahan Barang Accurate, dan
+    formulir Terima Barang membacanya dari sini."""
+    tid = _buat(client, auth_headers, gudang).get_json()['id']
+    d = client.get(f'/api/stock-transfers/{tid}', headers=auth_headers).get_json()
+    assert d['lines'][0]['category'] == 'BAHAN BAKU'
+
+
+def test_penerimaan_bisa_diarahkan_ke_gudang_lain_lewat_formulirnya(client, auth_headers,
+                                                                    gudang, db_session):
+    """Formulir Terima Barang menanyakan "Gudang" penerimaannya sendiri, jadi
+    barang yang ternyata dibongkar di gudang lain tetap tercatat apa adanya."""
+    from models.warehouse import WarehouseLocation, WarehouseZone
+
+    zc = WarehouseZone(code='WH-LOG-T', name='Gudang T Logika', zone_type='storage',
+                       material_type='all')
+    db_session.add(zc)
+    db_session.commit()
+    lain = WarehouseLocation(zone_id=zc.id, location_code='LOG-T-01', rack='R', level='L',
+                             position='P', capacity=1000, capacity_uom='KG')
+    db_session.add(lain)
+    db_session.commit()
+
+    tid = _buat(client, auth_headers, gudang).get_json()['id']
+    _kirim(client, auth_headers, tid)
+    r = _terima(client, auth_headers, tid, to_location_id=lain.id)
+    assert r.status_code == 200, r.get_json()
+
+    assert _stok(gudang, lain) == pytest.approx(100)
+    assert _stok(gudang, gudang['lb']) == 0, 'tujuan rencana tidak ikut terisi'

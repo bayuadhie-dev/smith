@@ -117,10 +117,27 @@ def _loc_label(loc):
     return f'{zone} / {loc.location_code}' if zone else loc.location_code
 
 
+def _kategori_barang(material_id, product_id):
+    """Kolom "Kategori Barang" pada tabel Pemindahan Barang Accurate."""
+    if material_id:
+        m = db.session.get(Material, material_id)
+        return getattr(m, 'category', None) if m else None
+    if product_id:
+        pr = db.session.get(Product, product_id)
+        if not pr:
+            return None
+        # Produk menyimpan kategorinya sebagai relasi; jenis barangnya dipakai
+        # sebagai cadangan supaya kolomnya tidak kosong melompong.
+        kat = getattr(pr, 'category', None)
+        return getattr(kat, 'name', None) or pr.material_type
+    return None
+
+
 def _line_dict(l):
     return {'id': l.id, 'material_id': l.material_id, 'product_id': l.product_id, 'item_code': l.item_code, 'item_name': l.item_name,
             'uom': l.uom, 'quantity': float(l.quantity), 'received_quantity': float(l.received_quantity or 0),
             'outstanding': float(_d(l.quantity) - _d(l.received_quantity)), 'batch_number': l.batch_number,
+            'category': _kategori_barang(l.material_id, l.product_id),
             'stock_status': l.stock_status}
 
 

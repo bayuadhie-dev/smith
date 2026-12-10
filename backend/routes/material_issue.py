@@ -117,7 +117,9 @@ def get_material_issue(id):
                     'material_code': item.material.code if item.material else None,
                     'material_name': item.material.name if item.material else None,
                     'description': item.description,
+                    'specification': item.specification,
                     'required_date': item.required_date.isoformat() if item.required_date else None,
+                    **_stok_data(item),
                     'required_quantity': float(item.required_quantity),
                     'issued_quantity': float(item.issued_quantity or 0),
                     'returned_quantity': float(item.returned_quantity or 0),
@@ -147,6 +149,34 @@ def _spk_printed(work_order_id):
 
 
 _SPK_FIRST = 'SPK belum dicetak. Urutannya: Cetak SPK, lalu Permintaan Barang. Cetak SPK dulu dari halaman SPK.'
+
+
+def _stok_di_gudang(zone_id, material_id):
+    """Stok satu barang di seluruh lokasi milik satu gudang."""
+    total = (db.session.query(func.coalesce(func.sum(Inventory.quantity_on_hand), 0))
+             .join(WarehouseLocation, WarehouseLocation.id == Inventory.location_id)
+             .filter(WarehouseLocation.zone_id == zone_id,
+                     Inventory.material_id == material_id,
+                     Inventory.is_active == True).scalar() or 0)  # noqa: E712
+    return float(total)
+
+
+def _stok_data(item):
+    """Blok "INVENTORY STOCK DATA" pada bon kertas FRM-PIC-06.
+
+    Opening Balance dibekukan saat permintaan dibuat; yang dikeluarkan datang
+    dari Kirim/Terima Barang. Closing = opening - dikeluarkan, persis
+    hitungan di kertasnya.
+    """
+    diminta = float(item.required_quantity or 0)
+    keluar = float(item.issued_quantity or 0)
+    opening = float(item.opening_balance) if item.opening_balance is not None else None
+    return {
+        'opening_balance': opening,
+        'issued_quantity': keluar,
+        'closing_balance': None if opening is None else round(opening - keluar, 2),
+        'belum_diberikan': round(max(diminta - keluar, 0.0), 2),
+    }
 
 
 @material_issue_bp.route('/material-issues', methods=['POST'])
@@ -278,6 +308,10 @@ def create_material_issue():
                 description=item_data.get('description', material.name),
                 required_quantity=item_data['required_quantity'],
                 uom=item_data.get('uom', material.primary_uom),
+                specification=(item_data.get('specification') or '').strip() or None,
+                # Opening Balance = stok di gudang pengirim SAAT INI, dibekukan
+                # sebagai angka permintaan ini (lihat migrasi f1c4b8e26a37).
+                opening_balance=_stok_di_gudang(zona_asal.id, item_data['material_id']),
                 required_date=(tanggal_dokumen(item_data.get('required_date')) or tgl).date(),
                 warehouse_location_id=item_data.get('warehouse_location_id'),
                 batch_number=item_data.get('batch_number'),

@@ -26,21 +26,14 @@ const StartProductionDialog: React.FC<Props> = ({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [materialAvailable, setMaterialAvailable] = useState(false);
-  const [autoDeduct, setAutoDeduct] = useState(false);
 
   const handleStartProduction = async () => {
-    if (!materialAvailable && autoDeduct) {
-      setError('Cannot start production: Materials are not available');
-      return;
-    }
-
     setLoading(true);
     setError(null);
 
     try {
       const res = await axiosInstance.put(`/api/production/work-orders/${workOrderId}/status`, {
         status: 'in_progress',
-        auto_deduct: autoDeduct
       });
 
       if (res.data.integration_results?.material_deduction) {
@@ -97,35 +90,27 @@ const StartProductionDialog: React.FC<Props> = ({
             />
           </div>
 
-          {/* Auto-Deduct Option */}
+          {/* Bahan TIDAK dipotong dari sini. */}
           <div className="bg-slate-50 rounded-lg p-4 dark:bg-slate-900">
-            <label className="flex items-start gap-3 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={autoDeduct}
-                onChange={(e) => setAutoDeduct(e.target.checked)}
-                className="mt-1 h-5 w-5 text-blue-600 rounded border-slate-300 focus:ring-blue-500 dark:border-slate-600 dark:text-blue-400"
-              />
-              <div className="flex-1">
-                <p className="font-medium text-slate-800 dark:text-slate-100">Auto-deduct materials from warehouse</p>
-                <p className="text-sm text-slate-600 mt-1 dark:text-slate-300">
-                  When enabled, materials will be automatically deducted from inventory when production starts.
-                  If disabled, you'll need to manually issue materials.
-                </p>
-              </div>
-            </label>
+            <p className="font-medium text-slate-800 dark:text-slate-100">Bahan tidak dipotong dari sini</p>
+            <p className="text-sm text-slate-600 mt-1 dark:text-slate-300">
+              Memulai SPK tidak mengurangi stok gudang. Bahannya diminta lewat Permintaan Barang,
+              diserahkan gudang lewat Kirim Barang ke Area Produksi, lalu produksi mencatat
+              Pemakaian Barang atas yang benar-benar dipakai — di situlah stok berkurang dan
+              jurnalnya terbentuk.
+            </p>
           </div>
 
           {/* Warning */}
-          {autoDeduct && !materialAvailable && (
+          {!materialAvailable && (
             <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4 dark:bg-yellow-900/20 dark:border-yellow-800">
               <div className="flex items-start gap-3">
                 <ExclamationTriangleIcon className="h-5 w-5 text-yellow-600 mt-0.5 dark:text-yellow-400" />
                 <div>
-                  <p className="font-medium text-yellow-800 dark:text-yellow-300">Cannot Start Production</p>
+                  <p className="font-medium text-yellow-800 dark:text-yellow-300">Bahan belum cukup di gudang</p>
                   <p className="text-sm text-yellow-700 mt-1 dark:text-yellow-300">
-                    Some materials are insufficient. Please ensure all materials are available before starting production,
-                    or disable auto-deduction to manually manage materials.
+                    Sebagian bahan belum cukup menurut BOM. SPK tetap boleh dimulai — yang
+                    menentukan bisa jalan atau tidak adalah bahan yang sudah ada di Area Produksi.
                   </p>
                 </div>
               </div>
@@ -133,14 +118,15 @@ const StartProductionDialog: React.FC<Props> = ({
           )}
 
           {/* Success Info */}
-          {materialAvailable && autoDeduct && (
+          {materialAvailable && (
             <div className="bg-green-50 border border-green-200 rounded-lg p-4 dark:bg-green-900/20 dark:border-green-800">
               <div className="flex items-start gap-3">
                 <CheckCircleIcon className="h-5 w-5 text-green-600 mt-0.5 dark:text-green-400" />
                 <div>
                   <p className="font-medium text-green-800 dark:text-green-300">Ready to Start</p>
                   <p className="text-sm text-green-700 mt-1 dark:text-green-300">
-                    All materials are available. Materials will be automatically deducted from inventory when you start production.
+                    Bahan menurut BOM tersedia di gudang. Pastikan yang dibutuhkan sudah diserahkan
+                    ke Area Produksi sebelum dipakai.
                   </p>
                 </div>
               </div>
@@ -172,9 +158,9 @@ const StartProductionDialog: React.FC<Props> = ({
           </button>
           <button
             onClick={handleStartProduction}
-            disabled={loading || (autoDeduct && !materialAvailable)}
+            disabled={loading}
             className={`px-6 py-2 rounded-lg font-medium transition-colors flex items-center gap-2 ${
-              loading || (autoDeduct && !materialAvailable)
+              loading
                 ? 'bg-slate-300 text-slate-500 cursor-not-allowed dark:text-slate-400 dark:bg-slate-600'
                 : 'bg-blue-600 text-white hover:bg-blue-700'
             }`}

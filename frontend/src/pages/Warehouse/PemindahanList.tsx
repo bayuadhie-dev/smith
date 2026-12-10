@@ -85,7 +85,13 @@ export default function PemindahanList() {
         eyebrow="GUDANG · PEMINDAHAN"
         title="Pemindahan Barang"
         subtitle="Kirim Barang dan Terima Barang dalam satu daftar — nomor terimanya adalah nomor kirimnya ditambah -1"
-        actions={<Link to="/app/warehouse/transfers/new" className="btn-primary">Pemindahan baru</Link>}
+        actions={<>
+          <Link to="/app/warehouse/transfers/receive/new"
+                className="rounded-md border border-blue-600 px-4 py-2 text-sm font-medium text-blue-700 hover:bg-blue-50 dark:border-blue-500 dark:text-blue-300 dark:hover:bg-blue-900/20">
+            Terima Barang
+          </Link>
+          <Link to="/app/warehouse/transfers/new" className="btn-primary">Kirim Barang</Link>
+        </>}
       />
 
       {menunggu > 0 && (
@@ -128,13 +134,14 @@ export default function PemindahanList() {
             <SortTh tools={tools} col="gudang" className={th}>Gudang</SortTh>
             <SortTh tools={tools} col="keterangan" className={th}>Keterangan</SortTh>
             <SortTh tools={tools} col="status_pengiriman" className={th}>Status Pengiriman</SortTh>
+            <th className={th}></th>
           </tr></thead>
           <tbody key={tools.rowsKey} className="ui-rows divide-y divide-gray-100 dark:divide-gray-700">
             {loading && rows.length === 0 && Array.from({ length: 6 }).map((_, i) => (
-              <tr key={`sk${i}`}><td colSpan={7} className="px-4 py-3"><Skeleton className="h-4 w-full" /></td></tr>
+              <tr key={`sk${i}`}><td colSpan={8} className="px-4 py-3"><Skeleton className="h-4 w-full" /></td></tr>
             ))}
             {!loading && tools.rows.length === 0 && (
-              <tr><td colSpan={7} className="px-4 py-10 text-center text-sm text-gray-500 dark:text-gray-400">
+              <tr><td colSpan={8} className="px-4 py-10 text-center text-sm text-gray-500 dark:text-gray-400">
                 {tools.total > 0 ? 'Tidak ada yang cocok.' : 'Belum ada pemindahan barang.'}
               </td></tr>
             )}
@@ -157,6 +164,14 @@ export default function PemindahanList() {
                     <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${WARNA[r.status_pengiriman] || ''}`}>
                       {r.status_pengiriman}
                     </span>
+                  )}
+                </td>
+                <td className="px-4 py-2.5">
+                  {(r.status === 'shipped' || r.status === 'partial') && r.kind === 'kirim' && (
+                    <Link to={`/app/warehouse/transfers/receive/new?kirim=${r.transfer_id}`}
+                          className="rounded-md bg-emerald-700 px-3 py-1 text-xs font-medium text-white hover:bg-emerald-800">
+                      Ambil
+                    </Link>
                   )}
                 </td>
               </tr>

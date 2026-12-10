@@ -43,6 +43,7 @@ interface Baris {
   material_id: number
   item_code: string
   item_name: string
+  spesifikasi: string
   uom: string
   quantity: string
   tgl_diminta: string
@@ -112,7 +113,7 @@ export default function MaterialIssueForm() {
       return showError(`${b.name} sudah ada di daftar - ubah kuantitasnya saja`)
     }
     setBaris((lama) => [...lama, {
-      material_id: b.id, item_code: b.code, item_name: b.name,
+      material_id: b.id, item_code: b.code, item_name: b.name, spesifikasi: '',
       uom: b.uom || '', quantity: '', tgl_diminta: tanggal,
     }])
   }
@@ -134,8 +135,8 @@ export default function MaterialIssueForm() {
       }
       setBaris(garis.map((l: any) => ({
         material_id: l.material_id, item_code: l.item_code || '', item_name: l.description,
-        uom: l.uom || '', quantity: String(l.required_quantity), tgl_diminta: tanggal,
-        bom_quantity: l.bom_quantity,
+        spesifikasi: '', uom: l.uom || '', quantity: String(l.required_quantity),
+        tgl_diminta: tanggal, bom_quantity: l.bom_quantity,
       })))
       showSuccess(`${garis.length} barang diambil dari BOM ${r.data.bom_name || ''}`.trim())
     } catch (e: any) {
@@ -162,6 +163,7 @@ export default function MaterialIssueForm() {
         items: baris.map((b) => ({
           material_id: b.material_id, description: b.item_name,
           required_quantity: Number(b.quantity), uom: b.uom,
+          specification: b.spesifikasi || undefined,
           required_date: b.tgl_diminta || undefined,
         })),
       })
@@ -317,14 +319,17 @@ export default function MaterialIssueForm() {
             <thead className="bg-slate-600 dark:bg-slate-700"><tr>
               <th className={`${th} text-left`}>Nama Barang</th>
               <th className={`${th} text-left`}>Kode #</th>
-              <th className={`${th} text-right`}>Kuantitas</th>
+              <th className={`${th} text-left`}>Spesifikasi</th>
+              <th className={`${th} text-right`}>Jumlah Diminta</th>
               <th className={`${th} text-left`}>Satuan</th>
+              <th className={`${th} text-right`} title="Stok barang ini di gudang pengirim">Opening Balance</th>
+              <th className={`${th} text-right`} title="Sisa stok gudang kalau permintaan ini dipenuhi penuh">Closing Balance</th>
               <th className={`${th} text-left`}>Tgl Diminta</th>
               <th className={`${th} w-10`}></th>
             </tr></thead>
             <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
               {baris.length === 0 && (
-                <tr><td colSpan={6} className="px-4 py-10 text-center text-sm text-gray-500 dark:text-gray-400">
+                <tr><td colSpan={9} className="px-4 py-10 text-center text-sm text-gray-500 dark:text-gray-400">
                   Belum ada data
                 </td></tr>
               )}
@@ -336,6 +341,12 @@ export default function MaterialIssueForm() {
                   <tr key={b.material_id} className="hover:bg-gray-50 dark:hover:bg-gray-700/40">
                     <td className="px-3 py-2 text-gray-800 dark:text-gray-200">{b.item_name}</td>
                     <td className="px-3 py-2 tabular-nums text-gray-600 dark:text-gray-300">{b.item_code || '-'}</td>
+                    <td className="w-40 px-3 py-2">
+                      <input className="w-full rounded-md border border-gray-300 px-2 py-1 text-sm dark:border-gray-600 dark:bg-gray-800 dark:text-white"
+                             value={b.spesifikasi}
+                             placeholder="ukuran / warna"
+                             onChange={(e) => ubah(i, { spesifikasi: e.target.value })} />
+                    </td>
                     <td className="w-36 px-3 py-2">
                       <NumberInput
                         className={`w-full rounded-md border px-2 py-1 text-right dark:bg-gray-800 ${kurang ? 'border-amber-400' : 'border-gray-300 dark:border-gray-600'}`}
@@ -343,7 +354,7 @@ export default function MaterialIssueForm() {
                         onChange={(e: any) => ubah(i, { quantity: e.target.value })} />
                       {kurang && m && (
                         <p className="mt-0.5 text-[11px] text-amber-700 dark:text-amber-300">
-                          stok {angka(m.stock_available)}, kurang {angka(q - m.stock_available)}
+                          kurang {angka(q - m.stock_available)}
                         </p>
                       )}
                       {b.bom_quantity !== undefined && b.bom_quantity !== q && (
@@ -351,6 +362,16 @@ export default function MaterialIssueForm() {
                       )}
                     </td>
                     <td className="px-3 py-2 text-gray-600 dark:text-gray-300">{b.uom || '-'}</td>
+                    <td className="px-3 py-2 text-right tabular-nums text-gray-600 dark:text-gray-300">
+                      {m ? angka(m.stock_available) : '-'}
+                    </td>
+                    <td className="px-3 py-2 text-right tabular-nums">
+                      {m ? (
+                        <span className={kurang ? 'text-amber-700 dark:text-amber-300' : 'text-gray-600 dark:text-gray-300'}>
+                          {angka(m.stock_available - q)}
+                        </span>
+                      ) : '-'}
+                    </td>
                     <td className="w-44 px-3 py-2">
                       <input type="date" value={b.tgl_diminta} min={tanggal}
                              onChange={(e) => ubah(i, { tgl_diminta: e.target.value })}

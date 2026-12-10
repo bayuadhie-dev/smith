@@ -335,3 +335,90 @@ def test_tgl_diminta_kosong_ikut_tanggal_dokumennya(client, auth_headers, dunia)
     r = _minta(client, auth_headers, dunia, issue_date=kemarin.isoformat())
     assert r.status_code == 201, r.get_json()
     assert MaterialIssue.query.first().items[0].required_date == kemarin
+
+
+# ── 5. Blok INVENTORY STOCK DATA pada bon kertas FRM-PIC-06 ─────────────────
+
+def test_opening_balance_dibekukan_dari_stok_gudang_pengirim(client, auth_headers, dunia):
+    """Bon kertas Falmaco menulis stok gudang saat permintaan datang. Angkanya
+    dibekukan, bukan dihitung ulang - kalau tidak, pembelian yang masuk
+    belakangan mengubah angka yang sudah ditandatangani."""
+    from models.material_issue import MaterialIssue
+    from models.warehouse import Inventory
+
+    r = _minta(client, auth_headers, dunia, items=[
+        {'material_id': dunia['bahan'][0].id, 'required_quantity': 25, 'uom': 'KG'}])
+    assert r.status_code == 201, r.get_json()
+    mid = r.get_json()['data']['id']
+    item = MaterialIssue.query.get(mid).items[0]
+    assert float(item.opening_balance) == 300
+
+    # Stok gudang bertambah sesudahnya - angka di bon tidak boleh ikut berubah.
+    inv = Inventory.query.filter_by(material_id=dunia['bahan'][0].id).first()
+    inv.quantity_on_hand = 900
+    inv.quantity_available = 900
+    from models import db
+    db.session.commit()
+
+    d = client.get(f'/api/production/material-issues/{mid}',
+                   headers=auth_headers).get_json()['material_issue']
+    assert d['items'][0]['opening_balance'] == 300
+
+
+def test_closing_balance_dan_belum_diberikan_dihitung_seperti_di_kertas(client, auth_headers,
+                                                                        dunia, db_session):
+    """Opening - Dikeluarkan = Closing, dan Diminta - Dikeluarkan = Belum
+    Diberikan. Contoh di kertas: 51 - 4 = 47."""
+    from models.material_issue import MaterialIssue
+
+    r = _minta(client, auth_headers, dunia, items=[
+        {'material_id': dunia['bahan'][0].id, 'required_quantity': 10, 'uom': 'KG'}])
+    mid = r.get_json()['data']['id']
+
+    # Gudang menyerahkan 4 dari 10 (terisi dari Kirim/Terima Barang).
+    mi = MaterialIssue.query.get(mid)
+    mi.items[0].issued_quantity = 4
+    db_session.commit()
+
+    baris = client.get(f'/api/production/material-issues/{mid}',
+                       headers=auth_headers).get_json()['material_issue']['items'][0]
+    assert baris['opening_balance'] == 300
+    assert baris['issued_quantity'] == 4
+    assert baris['closing_balance'] == 296
+    assert baris['belum_diberikan'] == 6
+
+
+def test_spesifikasi_tersimpan_per_baris(client, auth_headers, dunia):
+    """Kolom "Spesifikasi" di bon kertas - pembeda barang bernama sama."""
+    from models.material_issue import MaterialIssue
+
+    r = _minta(client, auth_headers, dunia, items=[
+        {'material_id': dunia['bahan'][0].id, 'required_quantity': 5, 'uom': 'KG',
+         'specification': '2 inch bening'}])
+    assert r.status_code == 201, r.get_json()
+    assert MaterialIssue.query.first().items[0].specification == '2 inch bening'
+
+
+def test_opening_balance_dibaca_dari_gudang_pengirim_bukan_seluruh_pabrik(
+        client, auth_headers, dunia, db_session):
+    """Stok barang yang sama di gudang LAIN tidak boleh ikut terhitung - yang
+    ditulis di bon itu stok gudang yang diminta mengirim."""
+    from models.material_issue import MaterialIssue
+    from models.warehouse import Inventory, WarehouseLocation, WarehouseZone
+
+    lain = WarehouseZone(code='WH-LAIN', name='Gudang Lain', zone_type='storage',
+                         material_type='all')
+    db_session.add(lain)
+    db_session.commit()
+    lok = WarehouseLocation(zone_id=lain.id, location_code='LAIN-01', rack='R', level='L',
+                            position='P', capacity=9999, capacity_uom='KG')
+    db_session.add(lok)
+    db_session.commit()
+    db_session.add(Inventory(material_id=dunia['bahan'][0].id, location_id=lok.id,
+                             quantity_on_hand=5000, quantity_available=5000,
+                             stock_status='available', is_active=True))
+    db_session.commit()
+
+    r = _minta(client, auth_headers, dunia, items=[
+        {'material_id': dunia['bahan'][0].id, 'required_quantity': 1, 'uom': 'KG'}])
+    assert float(MaterialIssue.query.get(r.get_json()['data']['id']).items[0].opening_balance) == 300

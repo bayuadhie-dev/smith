@@ -1698,24 +1698,22 @@ def update_work_order_status(id):
                         'skipped': True
                     }
                 else:
-                    user_id = get_jwt_identity()
-                    success, message, data_result = auto_deduct_materials(id, user_id)
+                    # Jalur potong-otomatis DITUTUP 2026-12-10 (lihat
+                    # production_integration.AUTO_DEDUCT_DITUTUP): bahan tidak
+                    # lagi dipotong dari gudang saat SPK dimulai.
+                    #
+                    # SPK-nya tetap boleh jalan. Dulu kegagalan pemotongan
+                    # justru MEMBATALKAN perubahan statusnya, jadi kekurangan
+                    # stok di satu baris saja membuat produksi tidak bisa
+                    # dimulai sama sekali - padahal yang menentukan boleh jalan
+                    # atau tidak adalah bahan yang sudah ada di Area Produksi.
+                    from routes.production_integration import AUTO_DEDUCT_DITUTUP
                     integration_results['material_deduction'] = {
-                        'success': success,
-                        'message': message,
-                        'transactions': data_result if success else [],
-                        'insufficient_materials': data_result if not success else []
+                        'success': True,
+                        'message': AUTO_DEDUCT_DITUTUP,
+                        'transactions': [],
+                        'skipped': True,
                     }
-                    
-                    if not success:
-                        # Rollback status change if material deduction fails
-                        wo.status = old_status
-                        wo.actual_start_date = None
-                        db.session.rollback()
-                        return jsonify({
-                            'error': 'Cannot start production: Material shortage',
-                            'details': integration_results['material_deduction']
-                        }), 400
         
         elif new_status == 'cancelled' and old_status != 'cancelled':
             # Reverse any FIFO material deduction already issued for this WO -

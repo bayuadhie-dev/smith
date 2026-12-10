@@ -3,7 +3,6 @@ import { Link, useParams } from 'react-router-dom'
 import axiosInstance from '../../utils/axiosConfig'
 import { PageHeader, Panel } from '../../components/ui/PageKit'
 import { confirmDialog, showError, showSuccess } from '../../components/ui'
-import NumberInput from '../../components/ui/NumberInput'
 import { TRANSFER_STATUS } from './transferStatus'
 
 import { DetailSkeleton } from '../../components/ui/Skeleton'
@@ -11,9 +10,7 @@ export default function StockTransferDetail() {
   const { id } = useParams()
   const [t, setT] = useState<any>(null)
   const [busy, setBusy] = useState(false)
-  const [recv, setRecv] = useState<Record<number, string>>({})
   const [notes, setNotes] = useState('')
-  const [tglTerima, setTglTerima] = useState(new Date().toISOString().slice(0, 10))
   const [alasanKembali, setAlasanKembali] = useState('')
   const [formKembali, setFormKembali] = useState(false)
 
@@ -21,7 +18,6 @@ export default function StockTransferDetail() {
     try {
       const r = await axiosInstance.get(`/api/stock-transfers/${id}`)
       setT(r.data)
-      setRecv(Object.fromEntries((r.data.lines || []).map((l: any) => [l.id, String(l.outstanding)])))
     } catch { showError('Pemindahan gagal dimuat') }
   }
   useEffect(() => { load() }, [id]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -63,7 +59,7 @@ export default function StockTransferDetail() {
       <Panel title="Barang">
         <div className="overflow-x-auto">
           <table className="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-700">
-            <thead><tr><th className={th}>Barang</th><th className={th}>Batch</th><th className={th}>Status</th><th className={`${th} text-right`}>Dipindahkan</th><th className={`${th} text-right`}>Diterima</th><th className={`${th} text-right`}>Sisa</th>{canReceive && <th className={`${th} text-right`}>Terima sekarang</th>}</tr></thead>
+            <thead><tr><th className={th}>Barang</th><th className={th}>Batch</th><th className={th}>Status</th><th className={`${th} text-right`}>Dipindahkan</th><th className={`${th} text-right`}>Diterima</th><th className={`${th} text-right`}>Sisa</th></tr></thead>
             <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
               {t.lines.map((l: any) => (
                 <tr key={l.id}>
@@ -78,27 +74,19 @@ export default function StockTransferDetail() {
                   <td className="px-3 py-2 text-right tabular-nums">{n(l.quantity)} {l.uom}</td>
                   <td className="px-3 py-2 text-right tabular-nums">{n(l.received_quantity)}</td>
                   <td className="px-3 py-2 text-right tabular-nums">{n(l.outstanding)}</td>
-                  {canReceive && <td className="w-40 px-3 py-2">{l.outstanding > 0 ? <NumberInput className="w-full rounded-md border border-gray-300 px-2 py-1 text-right dark:border-gray-600 dark:bg-gray-800" value={recv[l.id] ?? ''} onChange={(e: any) => setRecv((r) => ({ ...r, [l.id]: e.target.value }))} /> : <span className="text-xs text-gray-400">selesai</span>}</td>}
+                  
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
         {canReceive && (
-          <div className="mt-3 space-y-2">
-            <div className="grid gap-2 md:grid-cols-3">
-              <label className="text-xs">
-                <span className="mb-1 block font-medium text-gray-500 dark:text-gray-400">Tanggal terima</span>
-                <input type="date" value={tglTerima} max={new Date().toISOString().slice(0, 10)}
-                  min={t.transfer_date || undefined} onChange={(e) => setTglTerima(e.target.value)}
-                  className="w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-800 dark:text-white" />
-              </label>
-              <textarea className="md:col-span-2 w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-800 dark:text-white" rows={2} placeholder="Catatan penerimaan (opsional)" value={notes} onChange={(e) => setNotes(e.target.value)} />
-            </div>
-            <div className="flex justify-end">
-              <button disabled={busy} onClick={() => act('receive', { notes, receipt_date: tglTerima, lines: t.lines.map((l: any) => ({ line_id: l.id, quantity: Number(recv[l.id]) || 0 })).filter((x: any) => x.quantity > 0) }, 'Diterima')}
-                className="rounded-md bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800 disabled:opacity-50">Terima barang</button>
-            </div>
+          <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 dark:border-emerald-900 dark:bg-emerald-900/20">
+            <p className="text-xs text-emerald-900 dark:text-emerald-100">
+              Penerimaannya dicatat di dokumen Terima Barang tersendiri, bernomor {t.transfer_number}-{(t.receipts?.length || 0) + 1}.
+            </p>
+            <Link to={`/app/warehouse/transfers/receive/new?kirim=${t.id}`}
+              className="rounded-md bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800">Terima barang</Link>
           </div>
         )}
         {formKembali && canReceive && (

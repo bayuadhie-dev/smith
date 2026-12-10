@@ -27,11 +27,31 @@ production_integration_bp = Blueprint('production_integration', __name__)
 
 # ============= 1. WAREHOUSE AUTO-DEDUCTION =============
 
+# Jalur lama "potong bahan otomatis saat produksi mulai". DITUTUP 2026-12-10.
+#
+# Yang dikerjakannya: mengambil SELURUH kebutuhan BOM dan memotongnya dari
+# `Inventory.query.filter_by(material_id=...).first()` - baris stok mana pun
+# yang kebetulan ketemu pertama, gudang mana saja, tanpa gudang menyerahkan apa
+# pun dan tanpa jurnal. Lebih longgar dari blok serupa di start_work_order yang
+# sudah dicabut sehari sebelumnya; yang ini terlewat karena dipanggil dari
+# tempat lain (PUT .../status dan tombol auto-deduct tersendiri).
+#
+# Kata pemiliknya: "Proses WO/SPK itu harus ngambil stok yang ada di area
+# produksi bukan di gudangnya Lisa."
+AUTO_DEDUCT_DITUTUP = (
+    'Produksi tidak lagi memotong stok gudang sendiri saat SPK dimulai. '
+    'Bahannya diminta lewat Permintaan Barang, diserahkan gudang lewat Kirim '
+    'Barang ke Area Produksi, lalu produksi mencatat Pemakaian Barang atas yang '
+    'benar-benar dipakai - di situlah stok berkurang dan jurnalnya terbentuk.')
+
+
 def auto_deduct_materials(work_order_id, user_id=None):
-    """
-    Automatically deduct materials from warehouse when production starts
-    Returns: (success: bool, message: str, transactions: list)
-    """
+    """Tidak memotong apa pun lagi - lihat AUTO_DEDUCT_DITUTUP di atas."""
+    return False, AUTO_DEDUCT_DITUTUP, []
+
+
+def _auto_deduct_materials_lama(work_order_id, user_id=None):
+    """Isi jalur lama, disimpan sebagai rujukan. Tidak dipanggil dari mana pun."""
     try:
         from utils.opname_lock import check_opname_lock
         
@@ -540,6 +560,8 @@ def trigger_auto_deduct(wo_id):
     try:
         user_id = get_jwt_identity()
         success, message, data = auto_deduct_materials(wo_id, user_id)
+        if not success and message == AUTO_DEDUCT_DITUTUP:
+            return jsonify({'success': False, 'error': message, 'message': message}), 409
         
         if success:
             return jsonify({

@@ -62,6 +62,7 @@ const AdjustmentDetail = lazy(() => muat(() => import('./pages/Warehouse/Adjustm
 const TransferHub = lazy(() => muat(() => import('./pages/Warehouse/TransferHub')))
 const StockTransferForm = lazy(() => muat(() => import('./pages/Warehouse/StockTransferForm')))
 const StockTransferDetail = lazy(() => muat(() => import('./pages/Warehouse/StockTransferDetail')))
+const TerimaBarangForm = lazy(() => muat(() => import('./pages/Warehouse/TerimaBarangForm')))
 const ItemStockPage = lazy(() => muat(() => import('./pages/Warehouse/ItemStockPage')))
 const LocationList = lazy(() => muat(() => import('./pages/Warehouse/LocationList')))
 const LocationDetail = lazy(() => muat(() => import('./pages/Warehouse/LocationDetail')))
@@ -560,6 +561,7 @@ function AppChildRoutes() {
                 <Route path="warehouse/transfers" element={<TransferHub />} />
                 <Route path="warehouse/transfers/new" element={<StockTransferForm />} />
                 <Route path="warehouse/transfers/receive" element={<TransferHub />} />
+                <Route path="warehouse/transfers/receive/new" element={<TerimaBarangForm />} />
                 <Route path="warehouse/transfers/:id" element={<StockTransferDetail />} />
                 <Route path="warehouse/item-stock/:kind/:id" element={<ItemStockPage />} />
                 <Route path="warehouse/reports" element={<InventoryList />} />

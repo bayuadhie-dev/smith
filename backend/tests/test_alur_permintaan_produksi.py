@@ -180,3 +180,81 @@ def test_memulai_spk_tidak_lagi_memindahkan_bahan_diam_diam(client, auth_headers
     sumber = inspect.getsource(production.start_work_order)
     assert 'fifo' not in sumber.lower()
     assert 'Transfer to production for WO' not in sumber
+
+
+def test_memulai_spk_lewat_ubah_status_juga_tidak_memotong_stok(client, auth_headers, dunia,
+                                                                db_session):
+    """Jalur KEDUA yang terlewat waktu rantai ini dirombak: PUT .../status ke
+    in_progress dengan auto_deduct memanggil `auto_deduct_materials`, yang
+    memotong SELURUH kebutuhan BOM dari `Inventory.query.filter_by(
+    material_id=...).first()` - baris stok mana pun yang kebetulan ketemu
+    pertama, gudang mana saja, tanpa gudang menyerahkan apa pun dan tanpa
+    jurnal.
+
+    "Proses WO/SPK itu harus ngambil stok yang ada di area produksi bukan di
+    gudangnya Lisa" (pemilik, 2026-12-10).
+    """
+    from models.document_management import Document
+    from models.product import Product
+    from models.production import BillOfMaterials, BOMItem, WorkOrder
+    from models.work_order_bom import WorkOrderBOMItem
+
+    produk = Product(code='PRD-AD', name='Produk Auto Deduct',
+                     material_type='finished_goods', primary_uom='PCS', is_active=True)
+    db_session.add(produk)
+    db_session.commit()
+    bom = BillOfMaterials(bom_number='BOM-AD-1', product_id=produk.id, is_active=True,
+                          batch_size=1, batch_uom='PCS', created_by=1)
+    db_session.add(bom)
+    db_session.commit()
+    db_session.add(BOMItem(bom_id=bom.id, line_number=1, material_id=dunia['bahan'].id,
+                           quantity=10, uom='KG', conversion_factor=1))
+    wo = WorkOrder(wo_number='WO-AD-1', product_id=produk.id, bom_id=bom.id, quantity=5,
+                   uom='PCS', status='released')
+    db_session.add(wo)
+    db_session.commit()
+    db_session.add_all([
+        Document(document_number='SPK/AD/1', document_type='spk', document_data={},
+                 reference_type='work_order', reference_id=wo.id, status='generated'),
+        WorkOrderBOMItem(work_order_id=wo.id, line_number=1, material_id=dunia['bahan'].id,
+                         item_name='Rayon Alur', item_type='material',
+                         quantity_per_unit=10,
+                         quantity_planned=50, uom='KG'),
+    ])
+    db_session.commit()
+
+    sebelum = _stok(dunia, dunia['gudang'])
+    r = client.put(f'/api/production/work-orders/{wo.id}/status', headers=auth_headers,
+                   json={'status': 'in_progress', 'auto_deduct': True})
+    assert r.status_code == 200, r.get_json()
+
+    # SPK-nya tetap boleh jalan...
+    db_session.refresh(wo)
+    assert wo.status == 'in_progress'
+    # ...tapi tidak sebutir pun stok gudang berkurang.
+    assert _stok(dunia, dunia['gudang']) == sebelum
+    assert _stok(dunia, dunia['produksi']) == 0
+
+    hasil = r.get_json().get('integration_results', {}).get('material_deduction', {})
+    assert hasil.get('skipped') is True
+    assert 'Pemakaian Barang' in hasil.get('message', '')
+
+
+def test_tombol_auto_deduct_tersendiri_juga_ditutup(client, auth_headers, dunia, db_session):
+    from models.product import Product
+    from models.production import WorkOrder
+
+    produk = Product(code='PRD-AD2', name='Produk Auto Deduct 2',
+                     material_type='finished_goods', primary_uom='PCS', is_active=True)
+    db_session.add(produk)
+    db_session.commit()
+    wo = WorkOrder(wo_number='WO-AD-2', product_id=produk.id, quantity=1, uom='PCS',
+                   status='released')
+    db_session.add(wo)
+    db_session.commit()
+
+    sebelum = _stok(dunia, dunia['gudang'])
+    r = client.post(f'/api/production/work-orders/{wo.id}/auto-deduct', headers=auth_headers)
+    assert r.status_code == 409
+    assert 'Pemakaian Barang' in str(r.get_json())
+    assert _stok(dunia, dunia['gudang']) == sebelum

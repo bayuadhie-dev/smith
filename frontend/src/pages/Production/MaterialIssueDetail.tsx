@@ -7,8 +7,7 @@ import {
   ClockIcon,
   ArrowPathIcon,
   DocumentTextIcon,
-  CubeIcon,
-  MapPinIcon
+  CubeIcon
 } from '@heroicons/react/24/outline'
 import axiosInstance from '../../utils/axiosConfig'
 import { confirmDialog, showError } from '../../components/ui'
@@ -23,6 +22,10 @@ interface MaterialIssueItem {
   description: string
   required_quantity: number
   required_date?: string | null
+  specification?: string | null
+  opening_balance?: number | null
+  closing_balance?: number | null
+  belum_diberikan?: number
   issued_quantity: number
   returned_quantity: number
   pending_quantity: number
@@ -480,11 +483,13 @@ const MaterialIssueDetail: React.FC = () => {
               <tr>
                 <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">#</th>
                 <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">Material</th>
-                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">Lokasi</th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">Spesifikasi</th>
                 <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">Tgl Diminta</th>
-                <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">Dibutuhkan</th>
-                <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">Dikeluarkan</th>
-                <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">Sisa</th>
+                <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">Jumlah Diminta</th>
+                <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase" title="Stok gudang pengirim saat permintaan ini dibuat">Opening Balance</th>
+                <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">Jumlah Yang Dikeluarkan</th>
+                <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">Closing Balance</th>
+                <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">Jumlah Yang Belum Diberikan</th>
                 <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">Reservasi</th>
                 <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">Diterima</th>
                 <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase">Status</th>
@@ -505,29 +510,32 @@ const MaterialIssueDetail: React.FC = () => {
                       )}
                     </div>
                   </td>
-                  <td className="px-4 py-3 whitespace-nowrap">
-                    {item.location_code ? (
-                      <span className="inline-flex items-center gap-1 text-sm text-gray-600 dark:text-gray-300">
-                        <MapPinIcon className="h-4 w-4" />
-                        {item.location_code}
-                      </span>
-                    ) : (
-                      <span className="text-gray-400">-</span>
-                    )}
+                  <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-300">
+                    {item.specification || <span className="text-gray-400">-</span>}
                   </td>
                   <td className="px-4 py-3 whitespace-nowrap text-sm text-gray-600 dark:text-gray-300">
                     {item.required_date
                       ? new Date(item.required_date).toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' })
                       : <span className="text-gray-400">-</span>}
                   </td>
-                  <td className="px-4 py-3 whitespace-nowrap text-right font-medium">
-                    {item.required_quantity.toLocaleString()} {item.uom}
+                  <td className="px-4 py-3 whitespace-nowrap text-right font-medium tabular-nums">
+                    {item.required_quantity.toLocaleString('id-ID')} {item.uom}
                   </td>
-                  <td className="px-4 py-3 whitespace-nowrap text-right text-green-600 font-medium dark:text-green-400">
-                    {item.issued_quantity.toLocaleString()} {item.uom}
+                  <td className="px-4 py-3 whitespace-nowrap text-right tabular-nums text-gray-600 dark:text-gray-300">
+                    {item.opening_balance === null || item.opening_balance === undefined
+                      ? <span className="text-gray-400" title="Permintaan ini dibuat sebelum stok gudangnya ikut dicatat">-</span>
+                      : item.opening_balance.toLocaleString('id-ID')}
                   </td>
-                  <td className="px-4 py-3 whitespace-nowrap text-right text-orange-600 font-medium dark:text-orange-400">
-                    {item.pending_quantity.toLocaleString()} {item.uom}
+                  <td className="px-4 py-3 whitespace-nowrap text-right font-medium tabular-nums text-green-600 dark:text-green-400">
+                    {item.issued_quantity.toLocaleString('id-ID')} {item.uom}
+                  </td>
+                  <td className="px-4 py-3 whitespace-nowrap text-right tabular-nums text-gray-600 dark:text-gray-300">
+                    {item.closing_balance === null || item.closing_balance === undefined
+                      ? <span className="text-gray-400">-</span>
+                      : item.closing_balance.toLocaleString('id-ID')}
+                  </td>
+                  <td className="px-4 py-3 whitespace-nowrap text-right font-medium tabular-nums text-orange-600 dark:text-orange-400">
+                    {(item.belum_diberikan ?? item.pending_quantity).toLocaleString('id-ID')} {item.uom}
                   </td>
                   <td className="px-4 py-3 whitespace-nowrap">
                     {reservationStatusBadge(item.reservation_status)}

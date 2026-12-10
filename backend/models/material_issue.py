@@ -115,6 +115,14 @@ class MaterialIssueItem(db.Model):
     # not just a guess from required_quantity - matters most for 'partial'.
     reserved_quantity = db.Column(db.Numeric(15, 2), nullable=True, default=0)
     uom = db.Column(db.String(20), nullable=False)
+    # Kolom "Spesifikasi" pada bon kertas FRM-PIC-06 - ukuran, warna, atau
+    # keterangan teknis yang membedakan barang bernama sama.
+    specification = db.Column(db.String(255), nullable=True)
+    # "Opening Balance" pada blok INVENTORY STOCK DATA: stok barang ini di
+    # GUDANG PENGIRIM pada saat permintaannya dibuat. Dicatat sekali, tidak
+    # dihitung ulang - supaya pembelian atau permintaan lain yang terjadi
+    # belakangan tidak mengubah angka yang sudah ditandatangani di kertas.
+    opening_balance = db.Column(db.Numeric(15, 2), nullable=True)
     # "Tgl Diminta" - kapan barang baris INI dibutuhkan. Di Accurate tanggalnya
     # per baris, bukan satu untuk seluruh dokumen: satu permintaan bisa memuat
     # bahan yang dipakai hari ini dan kemasan yang baru dipakai minggu depan.
