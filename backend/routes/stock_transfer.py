@@ -37,7 +37,7 @@ def _d(v):
 
 
 def _next_number(tanggal):
-    """Nomor pemindahan: IT/YY/MM/NNN, ikut TANGGAL DOKUMEN.
+    """Nomor Kirim Barang: KB/YY/MM/NNN, ikut TANGGAL DOKUMEN.
 
     Dulu dihitung sendiri dengan SELECT max + 1 dan tanpa tahun ('IT/12/0001'):
     dua orang yang menyimpan pada saat yang sama mendapat nomor yang sama, dan
@@ -45,7 +45,7 @@ def _next_number(tanggal):
     generate_number_v2 memakai baris penghitung yang dikunci, sama seperti
     dokumen lain di aplikasi ini.
     """
-    return generate_number_v2('stock_transfer', 'IT', StockTransfer, 'transfer_number',
+    return generate_number_v2('stock_transfer', 'KB', StockTransfer, 'transfer_number',
                               style='slashed', tanggal=tanggal)
 
 
@@ -59,6 +59,55 @@ def _waktu_dokumen(tanggal):
     if tanggal == sekarang.date():
         return sekarang
     return datetime.combine(tanggal, datetime.max.time().replace(microsecond=0))
+
+
+def _isi_permintaan(t):
+    """Penerimaan di Area Produksi = bahannya DISERAHKAN ke produksi.
+
+    Sampai 2026-12-10 "mengeluarkan" Permintaan Barang memotong stok langsung
+    dari gudang penyimpanan lewat FIFO: bahannya lenyap dari gudang dan tidak
+    pernah muncul di mana pun, karena dianggap langsung terpakai. Area Produksi
+    berdiri kosong sepanjang waktu.
+
+    Sekarang penyerahannya adalah pemindahan ini, dan yang mencatat
+    `issued_quantity` adalah PENERIMAANNYA - jadi angka "sudah diserahkan" pada
+    permintaan sama dengan barang yang betul-betul sampai, bukan dengan niat
+    gudang. Pemakaiannya dicatat terpisah oleh produksi; di situlah jurnalnya
+    (Dr BDP / Cr Persediaan), seperti Pengambilan Bahan Baku di Accurate.
+    """
+    if t.source_type != 'material_issue' or not t.source_id:
+        return
+    mi = db.session.get(MaterialIssue, t.source_id)
+    if not mi:
+        return
+
+    for it in mi.items:
+        kunci = (it.material_id, it.product_id)
+        # Dihitung ulang dari SELURUH pemindahan permintaan ini, bukan ditambah
+        # sedikit-sedikit: penerimaan sebagian yang diulang tidak boleh
+        # menggandakan angkanya.
+        total = Decimal('0')
+        for tr in StockTransfer.query.filter_by(source_type='material_issue',
+                                                source_id=mi.id).all():
+            if tr.status in ('cancelled', 'returned'):
+                continue
+            for l in tr.lines:
+                if (l.material_id, l.product_id) == kunci:
+                    total += _d(l.received_quantity)
+        if total <= 0:
+            continue
+        it.issued_quantity = float(min(total, _d(it.required_quantity)))
+        it.status = ('issued' if _d(it.issued_quantity) >= _d(it.required_quantity) - Q
+                     else 'partial')
+        if t.to_location_id:
+            it.warehouse_location_id = t.to_location_id
+
+    semua = all(_d(x.issued_quantity) >= _d(x.required_quantity) - Q for x in mi.items)
+    ada = any(_d(x.issued_quantity) > 0 for x in mi.items)
+    if semua:
+        mi.status = 'issued'
+    elif ada:
+        mi.status = 'partial'
 
 
 def _loc_label(loc):
@@ -112,6 +161,19 @@ def _already_transferred(source_type, source_id, material_id, product_id, from_l
     return _d(q.scalar())
 
 
+def _dalam_jalan(source_type, source_id, material_id, product_id, from_location_id=None):
+    """Qty yang sudah dikirim tapi belum diterima untuk satu dokumen sumber."""
+    q = (db.session.query(StockTransferLine)
+         .join(StockTransfer, StockTransfer.id == StockTransferLine.transfer_id)
+         .filter(StockTransfer.source_type == source_type, StockTransfer.source_id == source_id,
+                 StockTransfer.status.in_(('draft', 'shipped', 'partial'))))
+    if from_location_id:
+        q = q.filter(StockTransfer.from_location_id == from_location_id)
+    q = q.filter(StockTransferLine.material_id == material_id) if material_id \
+        else q.filter(StockTransferLine.product_id == product_id)
+    return sum((_d(l.quantity) - _d(l.received_quantity) for l in q.all()), Decimal('0'))
+
+
 def _sisa_dokumen(source_type, source_id, from_location_id=None):
     """Sisa yang belum dipindahkan per barang untuk satu dokumen sumber.
 
@@ -129,6 +191,13 @@ def _sisa_dokumen(source_type, source_id, from_location_id=None):
                 continue
             k = (it.material_id, it.product_id)
             sisa[k] = sisa.get(k, Decimal('0')) + _d(it.required_quantity) - _d(it.issued_quantity)
+        # `issued_quantity` sekarang diisi oleh PENERIMAAN pemindahan, jadi
+        # mengurangi seluruh baris pemindahan lagi akan menghitungnya dua kali.
+        # Yang masih harus dikurangi cuma yang sudah dikirim tapi belum
+        # diterima - barangnya sudah keluar gudang, belum sampai produksi.
+        for mid, pid in list(sisa):
+            sisa[(mid, pid)] -= _dalam_jalan(source_type, source_id, mid, pid, from_location_id)
+        return sisa
     elif source_type == 'grn':
         g = db.session.get(GoodsReceivedNote, source_id)
         for it in (g.items if g else []):
@@ -511,17 +580,17 @@ def receive_transfer(tid):
         for l, qty in picks:
             if qty > _d(l.quantity) - _d(l.received_quantity) + Q:
                 return jsonify({'error': f'Qty {l.item_name} melebihi sisa yang belum diterima'}), 400
-        # Urutan penerimaan dihitung dari nomor yang SUDAH ada, bukan dari jumlah
-        # barisnya - supaya tidak mengulang nomor kalau suatu saat ada baris
-        # penerimaan yang dibuang.
-        urut = 0
-        for r_ in t.receipts:
-            ekor = (r_.receipt_number or '').rsplit('-', 1)[-1]
-            if ekor.isdigit():
-                urut = max(urut, int(ekor))
-        receipt = StockTransferReceipt(transfer_id=t.id, receipt_number=f'{t.transfer_number}-{urut + 1}',
-                                       receipt_date=tgl, to_location_id=to_loc,
-                                       notes=d.get('notes'), received_by=user_id)
+        # Terima Barang adalah DOKUMEN TERSENDIRI dengan nomornya sendiri
+        # (TB/YY/MM/NNN), bukan sekadar nomor kirim berakhiran -1. Begitulah
+        # Accurate membentuknya: Kirim Barang dan Terima Barang dua dokumen,
+        # masing-masing bertanggal sendiri (keputusan pemilik 2026-12-10).
+        receipt = StockTransferReceipt(
+            transfer_id=t.id,
+            receipt_number=generate_number_v2('stock_transfer_receipt', 'TB',
+                                              StockTransferReceipt, 'receipt_number',
+                                              style='slashed', tanggal=tgl),
+            receipt_date=tgl, to_location_id=to_loc,
+            notes=d.get('notes'), received_by=user_id)
         db.session.add(receipt)
         db.session.flush()
         dest = db.session.get(WarehouseLocation, to_loc)
@@ -557,6 +626,7 @@ def receive_transfer(tid):
                                          notes=f'Terima Barang {receipt.receipt_number}')
         db.session.flush()
         t.status = 'received' if all(_d(x.received_quantity) >= _d(x.quantity) - Q for x in t.lines) else 'partial'
+        _isi_permintaan(t)
         db.session.commit()
         return jsonify({'message': f'Terima Barang {receipt.receipt_number} tersimpan', **_dict(t, full=True)}), 200
     except Exception as e:

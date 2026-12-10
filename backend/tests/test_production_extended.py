@@ -2459,17 +2459,29 @@ class TestStartAndCompleteWorkOrder:
         db_session.commit()
         return wo, inv
 
-    def test_start_work_order_issues_materials_and_creates_wip_batch(self, client, auth_headers, db_session, wo_with_master_bom):
-        """Starting a WO with a master BOM should issue materials and create a WIP batch"""
+    def test_start_work_order_creates_wip_batch_without_touching_stock(self, client, auth_headers, db_session, wo_with_master_bom):
+        """Memulai SPK membuat WIP batch - TANPA mengeluarkan bahan apa pun.
+
+        Sampai 2026-12-10 endpoint ini diam-diam membuat Permintaan Barang
+        sendiri lalu memindahkan seluruh kebutuhan BOM dari gudang ke zona
+        produksi: tanpa permintaan, tanpa gudang yang menyerahkan, tanpa ada
+        yang menandatangani apa pun. Di produksi jalur itu tidak pernah
+        terpakai sekali pun (0 mutasi). Bahan sekarang diserahkan lewat Kirim
+        Barang dan dicatat pemakaiannya lewat Pemakaian Barang, jadi biaya
+        bahan pada WIP batch mulai dari nol dan bertambah saat dipakai.
+        """
         wo, inv = wo_with_master_bom
+        stok_sebelum = float(db.session.get(Inventory, inv.id).quantity_on_hand)
+
         response = client.put(f'/api/production/work-orders/{wo.id}/start', headers=auth_headers)
         assert response.status_code == 200
         data = response.get_json()
         assert data['success'] is True
         assert data['wip_batch_no'] is not None
-        assert data['material_cost'] > 0
+        assert data['material_cost'] == 0, 'biaya bahan baru ada setelah pemakaian dicatat'
 
         db_session.expire_all()
+        assert float(db.session.get(Inventory, inv.id).quantity_on_hand) == stok_sebelum
         updated_wo = db.session.get(WorkOrder, wo.id)
         assert updated_wo.status == 'in_progress'
         assert updated_wo.actual_start_date is not None

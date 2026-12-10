@@ -1,13 +1,14 @@
 """
-Fase 13 (fix_report_3.md, 2026-10-02): issue_materials()
-(PUT /api/production/material-issues/<id>/issue, routes/material_issue.py)
-physically deducts raw material Inventory via FIFO but never posted a GL
-journal for that consumption - found via a real end-to-end production test
-where a large batch of raw materials got consumed with zero accounting
-trace. Fixed: posts Dr Persediaan Barang Dalam Proses (WIP) /
-Cr Persediaan Bahan Baku for the real cost of whatever this call actually
-deducted (skipped when cost basis is 0, matching the zero-cost-material
-convention used elsewhere in this codebase).
+Fase 13 (fix_report_3.md, 2026-10-02): issue_materials() memotong stok bahan
+baku lewat FIFO tapi tidak pernah memposting jurnal untuk pemakaian itu -
+ketahuan dari uji produksi menyeluruh, sebatch besar bahan baku terpakai tanpa
+jejak akuntansi sama sekali.
+
+2026-12-10: endpoint itu TIDAK memotong stok lagi. Rantainya sekarang
+Permintaan Barang -> Kirim Barang -> Terima Barang -> Pemakaian Barang, dan
+jurnal Dr BDP / Cr Persediaan hidup di dokumen Pemakaian Barang - jaminannya
+dijaga di tests/test_pemakaian_barang.py. Yang dijaga DI SINI adalah
+penggantinya: tombol lama tidak boleh diam-diam memotong stok lagi.
 """
 from datetime import date
 
@@ -70,38 +71,28 @@ def _make_material_issue(db_session, test_material, test_user, required=50):
     return mi, item
 
 
-def test_issue_materials_posts_gl_journal_for_consumption(client, auth_headers, db_session, test_material, test_user):
-    persediaan, wip = _setup_materials_default_accounts(db_session)
-    _setup_reserved_inventory(db_session, test_material, quantity=100, unit_cost=5000)
-    mi, item = _make_material_issue(db_session, test_material, test_user, required=50)
+def test_tombol_keluarkan_lama_tidak_memotong_stok_lagi(client, auth_headers, db_session,
+                                                        test_material, test_user):
+    """Dulu menekan ini memotong stok FIFO dari gudang penyimpanan sekaligus
+    menjurnalnya. Sekarang gudang yang menyerahkan lewat Kirim Barang, dan
+    produksi yang mencatat Pemakaian Barang."""
+    from models.warehouse import Inventory
 
-    resp = client.put(f'/api/production/material-issues/{mi.id}/issue', json={}, headers=auth_headers)
-    assert resp.status_code == 200, resp.get_json()
-    data = resp.get_json()['data']
-    assert data['issued_items'] == 1
+    _setup_materials_default_accounts(db_session)
+    mi, item = _make_material_issue(db_session, test_material, test_user, required=50)
+    sebelum = sum(float(i.quantity_on_hand or 0) for i in
+                  Inventory.query.filter_by(material_id=test_material.id).all())
+
+    resp = client.put(f'/api/production/material-issues/{mi.id}/issue', json={},
+                      headers=auth_headers)
+    assert resp.status_code == 409, resp.get_json()
+    pesan = str(resp.get_json())
+    assert 'Kirim Barang' in pesan and 'Pemakaian Barang' in pesan
+
+    sesudah = sum(float(i.quantity_on_hand or 0) for i in
+                  Inventory.query.filter_by(material_id=test_material.id).all())
+    assert sesudah == sebelum, 'stok gudang tidak boleh berkurang dari tombol ini'
 
     from models.finance import AccountingEntry
-    entries = AccountingEntry.query.filter_by(reference_type='material_issue', reference_id=mi.id).all()
-    assert len(entries) == 2, 'harus ada 2 baris jurnal (Dr WIP / Cr Persediaan Bahan Baku)'
-
-    by_account = {e.account_id: e for e in entries}
-    assert float(by_account[wip.id].debit_amount) == 250000.0  # 50 kg * 5000
-    assert float(by_account[persediaan.id].credit_amount) == 250000.0
-    total_debit = sum(float(e.debit_amount or 0) for e in entries)
-    total_credit = sum(float(e.credit_amount or 0) for e in entries)
-    assert total_debit == total_credit  # jurnal harus balance
-
-
-def test_issue_materials_skips_gl_when_cost_is_zero(client, auth_headers, db_session, test_material, test_user):
-    """Zero-cost material (master data belum lengkap) - tidak boleh posting
-    jurnal Rp0 palsu, sama seperti konvensi zero-cost yang sudah ada."""
-    persediaan, wip = _setup_materials_default_accounts(db_session)
-    _setup_reserved_inventory(db_session, test_material, quantity=100, unit_cost=0)
-    mi, item = _make_material_issue(db_session, test_material, test_user, required=50)
-
-    resp = client.put(f'/api/production/material-issues/{mi.id}/issue', json={}, headers=auth_headers)
-    assert resp.status_code == 200, resp.get_json()
-
-    from models.finance import AccountingEntry
-    entries = AccountingEntry.query.filter_by(reference_type='material_issue', reference_id=mi.id).all()
-    assert len(entries) == 0
+    assert not AccountingEntry.query.filter_by(reference_type='material_issue',
+                                               reference_id=mi.id).all()

@@ -2688,179 +2688,20 @@ def start_work_order(id):
             bom = BillOfMaterials.query.filter_by(product_id=wo.product_id, is_active=True).first()
             bom_items_to_issue = bom.items if bom else []
 
-        if bom:
-            # Check opname lock for all BOM materials before issuing
-            from utils.opname_lock import check_opname_lock
-            for bom_item in bom_items_to_issue:
-                lock = check_opname_lock(material_id=bom_item.material_id)
-                if lock['locked']:
-                    return jsonify({'error': lock['message']}), 423
-            
-            # Check if material issue already exists (prevent double deduct)
-            existing_mi = MaterialIssue.query.filter_by(
-                work_order_id=id,
-                status='issued'
-            ).first()
-            
-            if not existing_mi:
-                # Create and auto-issue materials
-                issue_number = generate_number('MI', MaterialIssue, 'issue_number')
-                
-                mi = MaterialIssue(
-                    issue_number=issue_number,
-                    work_order_id=id,
-                    issue_date=datetime.utcnow(),
-                    requested_by=user_id,
-                    approved_by=user_id,
-                    issued_by=user_id,
-                    status='issued',
-                    priority='normal',
-                    issue_type='production',
-                    approved_date=datetime.utcnow(),
-                    issued_date=datetime.utcnow(),
-                    notes=f'Auto-issued when starting Work Order {wo.wo_number}'
-                )
-                db.session.add(mi)
-                db.session.flush()
-                
-                # Issue materials from BOM (snapshot preferred - quantity_planned
-                # is already correctly scaled to this WO; live BOMItem.quantity
-                # still needs the *wo.quantity scaling it always needed).
-                for idx, bom_item in enumerate(bom_items_to_issue, 1):
-                    if hasattr(bom_item, 'quantity_planned') and bom_item.quantity_planned is not None:
-                        required_qty = float(bom_item.quantity_planned)
-                    else:
-                        # UOM conversion (2026-10-20): bom_item.quantity is in
-                        # this BOM line's own uom, not necessarily the
-                        # material's stock-tracking UOM - see BOMItem.conversion_factor.
-                        required_qty = float(bom_item.quantity) * float(wo.quantity) * float(bom_item.conversion_factor or 1)
-                    
-                    # Find inventory with stock
-                    inventories = Inventory.query.filter(
-                        Inventory.material_id == bom_item.material_id,
-                        Inventory.quantity_on_hand > 0,
-                        Inventory.is_active == True
-                    ).order_by(Inventory.expiry_date.asc().nullslast()).all()
-                    
-                    remaining_to_issue = required_qty
-
-                    # 2026-09-21: resolve material cost up front so it can be
-                    # stamped on each batch's InventoryTransaction below
-                    # (previously computed AFTER the movements were created,
-                    # at line ~2464, and only ever used for MaterialIssueItem
-                    # - the ledger itself never got a cost value).
-                    material_for_cost = db.session.get(Material, bom_item.material_id)
-                    unit_cost = float(material_for_cost.cost_per_unit) if material_for_cost and material_for_cost.cost_per_unit else 0
-
-                    # Find production zone for transfer (if exists)
-                    from models.warehouse import WarehouseZone, WarehouseLocation
-                    production_zone = WarehouseZone.query.filter_by(
-                        zone_type='production',
-                        is_active=True
-                    ).first()
-                    production_location = None
-                    if production_zone:
-                        production_location = WarehouseLocation.query.filter_by(
-                            zone_id=production_zone.id,
-                            is_active=True
-                        ).first()
-                    
-                    for inv in inventories:
-                        if remaining_to_issue <= 0:
-                            break
-                        
-                        issue_qty = min(float(inv.quantity_on_hand), remaining_to_issue)
-                        source_location_id = inv.location_id
-                        
-                        # Deduct from source inventory
-                        inv.quantity_on_hand = float(inv.quantity_on_hand) - issue_qty
-                        if float(inv.quantity_available) >= issue_qty:
-                            inv.quantity_available = float(inv.quantity_available) - issue_qty
-                        inv.updated_at = datetime.utcnow()
-                        
-                        # If production location exists, create inventory there
-                        if production_location:
-                            # Check if inventory already exists in production location
-                            prod_inv = Inventory.query.filter_by(
-                                material_id=bom_item.material_id,
-                                location_id=production_location.id,
-                                batch_number=inv.batch_number
-                            ).first()
-                            
-                            if prod_inv:
-                                # Convert to float to avoid Decimal conflicts
-                                prod_inv.quantity_on_hand = float(prod_inv.quantity_on_hand or 0) + float(issue_qty)
-                                prod_inv.quantity_available = float(prod_inv.quantity_available or 0) + float(issue_qty)
-                            else:
-                                prod_inv = Inventory(
-                                    material_id=bom_item.material_id,
-                                    location_id=production_location.id,
-                                    quantity_on_hand=issue_qty,
-                                    quantity_available=issue_qty,
-                                    batch_number=inv.batch_number,
-                                    lot_number=inv.lot_number,
-                                    work_order_id=id,
-                                    stock_status='in_production',
-                                    is_active=True
-                                )
-                                db.session.add(prod_inv)
-                            
-                            db.session.flush()
-
-                            # Single transfer transaction: source -> production location
-                            movement = record_inventory_transaction(
-                                transaction_type='transfer',
-                                direction='out',
-                                quantity=issue_qty,
-                                material_id=bom_item.material_id,
-                                from_location_id=source_location_id,
-                                to_location_id=production_location.id,
-                                reference_number=issue_number,
-                                reference_type='material_issue',
-                                batch_number=inv.batch_number,
-                                unit_cost=unit_cost or None,
-                                total_cost=(unit_cost * issue_qty) if unit_cost else None,
-                                notes=f'Transfer to production for WO {wo.wo_number}',
-                                created_by=user_id
-                            )
-                        else:
-                            # No production location configured - record as plain stock_out
-                            movement = record_inventory_transaction(
-                                transaction_type='transfer',
-                                direction='out',
-                                quantity=issue_qty,
-                                material_id=bom_item.material_id,
-                                from_location_id=source_location_id,
-                                reference_number=issue_number,
-                                reference_type='material_issue',
-                                batch_number=inv.batch_number,
-                                unit_cost=unit_cost or None,
-                                total_cost=(unit_cost * issue_qty) if unit_cost else None,
-                                notes=f'Transfer to production for WO {wo.wo_number}',
-                                created_by=user_id
-                            )
-
-                        remaining_to_issue -= issue_qty
-
-                    # Calculate material cost
-                    issued_qty = required_qty - remaining_to_issue
-                    item_cost = issued_qty * unit_cost
-                    total_material_cost += item_cost
-                    
-                    # Create material issue item
-                    item = MaterialIssueItem(
-                        material_issue_id=mi.id,
-                        line_number=idx,
-                        material_id=bom_item.material_id,
-                        description=bom_item.material.name if bom_item.material else '',
-                        required_quantity=required_qty,
-                        issued_quantity=issued_qty,
-                        uom=bom_item.uom,
-                        unit_cost=unit_cost,
-                        total_cost=item_cost,
-                        status='issued' if remaining_to_issue <= 0 else 'partial'
-                    )
-                    db.session.add(item)
+        # Bahan TIDAK lagi dikeluarkan otomatis saat SPK dimulai (2026-12-10).
+        #
+        # Blok di sini dulu membuat Material Issue sendiri lalu memindahkan
+        # seluruh kebutuhan BOM dari gudang ke zona produksi - tanpa permintaan,
+        # tanpa gudang yang menyerahkan, dan tanpa ada yang menandatangani
+        # apa pun. Di produksi jalur itu tidak pernah terpakai sekali pun (0
+        # mutasi), sementara jalur yang dipakai orang - Permintaan Barang lalu
+        # dikeluarkan - memotong stok langsung dari gudang penyimpanan.
+        #
+        # Alur yang berlaku sekarang: Permintaan Barang (produksi minta) ->
+        # Pemindahan Barang (gudang menyerahkan ke Area Produksi) -> Pemakaian
+        # Barang (produksi mencatat yang benar-benar dipakai, di situlah
+        # jurnalnya). Biaya bahan pada WIP batch karena itu mulai dari nol dan
+        # bertambah saat pemakaian dicatat, bukan ditebak dari BOM di awal.
         
         _log_wo_status_change(wo, 'in_progress', user_id=user_id, notes='Batch dikonfirmasi / produksi dimulai')
         wo.actual_start_date = datetime.utcnow()

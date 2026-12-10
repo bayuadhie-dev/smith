@@ -384,39 +384,31 @@ def approve_material_issue(id):
 @jwt_required()
 @require_permission('materials.edit')
 def issue_materials(id):
-    """Issue materials — deduct from reserved inventory using FIFO with row-level locking.
-    Materials must be approved (reserved) first. Deducts from quantity_reserved bucket."""
-    from utils.material_issue_helper import keluarkan_bahan
-    try:
-        user_id = int(get_jwt_identity())
-        data = request.get_json() or {}
+    """Tidak dipakai lagi - bahan diserahkan lewat Kirim Barang, bukan di sini.
 
-        mi = db.session.get(MaterialIssue, id)
-        if not mi:
-            return error_response('Material issue not found'), 404
-        if mi.status not in ['approved', 'partial']:
-            return error_response(f'Cannot issue materials with status: {mi.status}'), 400
+    Sampai 2026-12-10 tombol ini memotong stok langsung dari gudang
+    penyimpanan secara FIFO dan sekaligus menjurnalnya sebagai pemakaian. Dua
+    hal keliru di situ: gudang tidak pernah benar-benar menyerahkan apa pun
+    (barangnya hilang begitu saja dari sistem, Area Produksi berdiri kosong),
+    dan bahan yang baru diantar sudah terlanjur dihitung terpakai padahal
+    belum tentu habis.
 
-        # Check opname lock for all materials in this issue
-        from utils.opname_lock import check_opname_lock
-        for item in mi.items:
-            if item.material_id:
-                lock = check_opname_lock(material_id=item.material_id)
-                if lock['locked']:
-                    return error_response(lock['message']), 423
+    Alurnya sekarang - sama dengan Accurate: Permintaan Barang (produksi
+    minta) -> Kirim Barang lalu Terima Barang (gudang menyerahkan ke Area
+    Produksi; stok pindah lokasi, tanpa jurnal) -> Pemakaian Barang (produksi
+    mencatat yang benar-benar dipakai; di situlah Dr BDP / Cr Persediaan).
 
-        issued_count, fifo_details = keluarkan_bahan(mi, user_id, data.get('items', []))
-        db.session.commit()
-
-        return success_response('Materials issued successfully (FIFO)', {
-            'issued_items': issued_count,
-            'status': mi.status,
-            'fifo_details': fifo_details
-        }), 200
-
-    except Exception as e:
-        db.session.rollback()
-        return error_response(str(e)), 500
+    Endpoint-nya sengaja dipertahankan supaya yang masih menekan tombol lama
+    mendapat kalimat yang memberitahu harus ke mana, bukan diam-diam memotong
+    stok lagi.
+    """
+    mi = db.session.get(MaterialIssue, id)
+    if not mi:
+        return error_response('Material issue not found'), 404
+    return error_response(
+        f'Permintaan {mi.issue_number} tidak dikeluarkan dari sini lagi. Bahannya '
+        'diserahkan gudang lewat Kirim Barang ke Area Produksi, lalu produksi '
+        'mencatat Pemakaian Barang atas yang benar-benar dipakai.'), 409
 
 
 @material_issue_bp.route('/material-issues/retry-insufficient', methods=['POST'])

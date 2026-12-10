@@ -321,7 +321,7 @@ def test_pemindahan_kemarin_tercatat_bertanggal_kemarin(client, auth_headers, gu
 def test_nomor_ikut_tanggal_dokumennya(client, auth_headers, gudang):
     tgl = date.today().replace(day=1)
     no = _buat(client, auth_headers, gudang, transfer_date=tgl.isoformat()).get_json()['transfer_number']
-    assert no.startswith(f'IT/{tgl:%y}/{tgl:%m}/')
+    assert no.startswith(f'KB/{tgl:%y}/{tgl:%m}/')
 
 
 def test_tanggal_masa_depan_ditolak(client, auth_headers, gudang):
@@ -351,10 +351,11 @@ def test_daftar_penerimaan_memuat_dokumen_penerimaannya(client, auth_headers, gu
 
     rows = client.get('/api/stock-transfers/receipts?origin=transfer',
                       headers=auth_headers).get_json()['receipts']
-    penerimaan = [r for r in rows if r['number'] == f'{nomor}-1']
-    assert penerimaan, 'dokumen penerimaannya tidak muncul di layar Penerimaan Barang'
+    # Terima Barang dokumen tersendiri: nomornya TB/.., bukan nomor kirim + "-1"
+    penerimaan = [r for r in rows if (r['number'] or '').startswith('TB/')
+                  and r['source_number'] == nomor]
+    assert penerimaan, 'dokumen penerimaannya tidak muncul di layar Terima Barang'
     assert penerimaan[0]['date'] == date.today().isoformat()
-    assert penerimaan[0]['source_number'] == nomor
 
 
 def test_kiriman_yang_menunggu_tetap_muncul_untuk_diambil(client, auth_headers, gudang):
@@ -383,7 +384,7 @@ def test_penerimaan_di_gudang_lain_terbaca_apa_adanya(client, auth_headers, guda
     assert any('LOG-C-01' in x for x in d['received_locations'])
     rows = client.get('/api/stock-transfers/receipts?origin=transfer',
                       headers=auth_headers).get_json()['receipts']
-    diterima = [r for r in rows if r['number'].endswith('-1')][0]
+    diterima = [r for r in rows if (r['number'] or '').startswith('TB/')][0]
     assert 'LOG-C-01' in (diterima['to_label'] or '')
 
 

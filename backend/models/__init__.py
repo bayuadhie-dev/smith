@@ -94,6 +94,7 @@ from .expense import Expense, Reimbursement, ReimbursementApproval
 from .bank_transfer import BankTransfer
 from .production_roll import ProductionRoll
 from .petty_cash import PettyCashFund, PettyCashTransaction, PettyCashReplenishment, PettyCashCategoryAccount
+from .material_usage import MaterialUsage, MaterialUsageItem
 from .purchase_voucher import PurchaseVoucher, PurchaseVoucherAttachment, PurchaseVoucherItem
 from .spc import SPCParameter, SPCProductSpec, SPCSample, SPCMeasurement, SPCControlLimitHistory
 from .accurate import AccurateConfig, AccurateItemMapping, AccurateSyncLog
@@ -206,6 +207,7 @@ __all__ = [
     'Expense', 'Reimbursement', 'ReimbursementApproval',
     'PettyCashFund', 'PettyCashTransaction', 'PettyCashReplenishment', 'PettyCashCategoryAccount',
     'PurchaseVoucher', 'PurchaseVoucherItem', 'PurchaseVoucherAttachment',
+    'MaterialUsage', 'MaterialUsageItem',
     'BankTransfer', 'ProductionRoll',
     'StockTransfer', 'StockTransferLine', 'StockTransferReceipt', 'StockTransferReceiptLine',
     # Accurate models
