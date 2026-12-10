@@ -1,687 +1,406 @@
-import React, { useState, useEffect } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
-import { useLanguage } from '../../contexts/LanguageContext';
-import {
-  CubeIcon,
-  DocumentTextIcon,
-  ExclamationCircleIcon,
-  ExclamationTriangleIcon,
-  CalendarIcon,
-  HashtagIcon,
-  MapPinIcon,
-  PlusIcon,
-  BookmarkIcon,
-  TrashIcon,
-  UserIcon,
-  XMarkIcon
-} from '@heroicons/react/24/outline';
-import SearchableSelect from '../../components/SearchableSelect';
+/**
+ * Permintaan Barang - bentuk pengisiannya mengikuti Accurate.
+ *
+ * Yang lama: satu KARTU bertumpuk per baris barang, dengan tombol "Tambah
+ * Item" yang menerbitkan kartu baru, label besar-besar, dan daftar barang yang
+ * diambil dari `/api/materials` TANPA per_page - bawaannya 20 baris, dari
+ * 1.400-an barang Fengsheng. Barang yang mau diminta hampir pasti tidak ada di
+ * pilihannya, dan tidak ada apa pun di layar yang memberi tahu kenapa.
+ *
+ * Yang sekarang, sama seperti Accurate: kepala dokumen ringkas di atas, lalu
+ * SATU tabel yang diisi per sel. Baris kosong di bawah selalu ada - begitu
+ * barangnya dipilih, baris kosong berikutnya muncul sendiri, jadi tidak ada
+ * tombol "tambah baris" yang perlu dicari. Satuan terisi sendiri dari
+ * barangnya, stok gudang tercetak di sebelahnya (Accurate menyebutnya kuantitas
+ * gudang), dan tombol "Ambil" mengisi barisnya dari BOM SPK - itu idiom
+ * Accurate: Ambil mengisi formulir, bukan langsung membuat dokumen.
+ *
+ * Diminta pemilik 2026-12-10: "cara inputnya masih ga sama dengan accurate".
+ */
+import { useEffect, useMemo, useState } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
+import { ArrowDownOnSquareIcon, TrashIcon } from '@heroicons/react/24/outline'
+import axiosInstance from '../../utils/axiosConfig'
+import SearchableSelect from '../../components/SearchableSelect'
 import NumberInput from '../../components/ui/NumberInput'
-import { getApiURL } from '../../utils/apiConfig'
-interface WorkOrder {
-  id: number;
-  wo_number: string;
-  product: {
-    name: string;
-    code: string;
-  };
-  status: string;
+import { PageHeader } from '../../components/ui/PageKit'
+import { showError, showSuccess } from '../../components/ui'
+
+interface Bahan { id: number; code: string; name: string; uom: string | null; category: string | null; stock_available: number }
+interface Spk { id: number; wo_number: string; quantity: number; uom: string | null; product_code: string | null; product_name: string | null }
+interface Lokasi { id: number; label: string; zone_type: string | null }
+
+interface Baris {
+  material_id: number | null
+  description: string
+  required_quantity: string
+  uom: string
+  warehouse_location_id: number | null
+  notes: string
+  /** Terisi kalau barisnya datang dari BOM - dipakai untuk catatan di layar saja. */
+  bom_quantity?: number
 }
 
-interface Material {
-  id: number;
-  name: string;
-  code: string;
-  uom: string;
+const KOSONG: Baris = {
+  material_id: null, description: '', required_quantity: '', uom: '',
+  warehouse_location_id: null, notes: '',
 }
 
-interface Location {
-  id: number;
-  location_code: string;
-  zone: {
-    name: string;
-  };
-}
+const hariIni = () => new Date().toISOString().slice(0, 10)
+const angka = (n: number, d = 4) => n.toLocaleString('id-ID', { maximumFractionDigits: d })
 
-interface IssueItem {
-  line_number: number;
-  material_id: number | null;
-  description: string;
-  required_quantity: number;
-  uom: string;
-  warehouse_location_id: number | null;
-  batch_number: string;
-  notes: string;
-}
+const JENIS = [
+  { value: 'production', label: 'Produksi' },
+  { value: 'maintenance', label: 'Perawatan' },
+  { value: 'rework', label: 'Pengerjaan ulang' },
+  { value: 'sample', label: 'Sampel / uji' },
+]
+const PRIORITAS = [
+  { value: 'low', label: 'Rendah' },
+  { value: 'normal', label: 'Normal' },
+  { value: 'high', label: 'Tinggi' },
+  { value: 'urgent', label: 'Sangat mendesak' },
+]
 
-interface MaterialIssueFormData {
-  work_order_id: number;
-  issue_date: string;
-  required_date: string;
-  issue_type: string;
-  priority: string;
-  department: string;
-  cost_center: string;
-  notes: string;
-  special_instructions: string;
-  items: IssueItem[];
-}
+export default function MaterialIssueForm() {
+  const navigate = useNavigate()
 
-const MaterialIssueForm: React.FC = () => {
-  const { t } = useLanguage();
+  const [bahan, setBahan] = useState<Bahan[]>([])
+  const [spks, setSpks] = useState<Spk[]>([])
+  const [lokasi, setLokasi] = useState<Lokasi[]>([])
+  const [memuat, setMemuat] = useState(true)
 
-  const navigate = useNavigate();
-  const { id } = useParams();
-  const isEdit = Boolean(id);
+  const [spk, setSpk] = useState<number | null>(null)
+  const [jenis, setJenis] = useState('production')
+  const [prioritas, setPrioritas] = useState('normal')
+  const [tanggal, setTanggal] = useState(hariIni())
+  const [perlu, setPerlu] = useState('')
+  const [departemen, setDepartemen] = useState('')
+  const [catatan, setCatatan] = useState('')
 
-  const [formData, setFormData] = useState<MaterialIssueFormData>({
-    work_order_id: 0,
-    issue_date: new Date().toISOString().split('T')[0],
-    required_date: '',
-    issue_type: 'production',
-    priority: 'normal',
-    department: '',
-    cost_center: '',
-    notes: '',
-    special_instructions: '',
-    items: [{
-      line_number: 1,
-      material_id: null,
-      description: '',
-      required_quantity: 0,
-      uom: '',
-      warehouse_location_id: null,
-      batch_number: '',
-      notes: ''
-    }]
-  });
-
-  const [workOrders, setWorkOrders] = useState<WorkOrder[]>([]);
-  const [materials, setMaterials] = useState<Material[]>([]);
-  const [locations, setLocations] = useState<Location[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
-
-  const issueTypes = [
-    { value: 'production', label: t('navigation.production') },
-    { value: 'maintenance', label: t('navigation.maintenance') },
-    { value: 'rework', label: 'Rework' },
-    { value: 'sample', label: 'Sample/Testing' }
-  ];
-
-  const priorities = [
-    { value: 'low', label: 'Low', color: 'text-gray-600 dark:text-gray-300' },
-    { value: 'normal', label: 'Normal', color: 'text-blue-600 dark:text-blue-400' },
-    { value: 'high', label: 'High', color: 'text-orange-600 dark:text-orange-400' },
-    { value: 'urgent', label: 'Urgent', color: 'text-red-600 dark:text-red-400' }
-  ];
+  const [baris, setBaris] = useState<Baris[]>([{ ...KOSONG }])
+  // Nomor dokumennya kelihatan sejak formulirnya dibuka, seperti Accurate - dan
+  // ikut berubah kalau tanggalnya dipindah ke bulan lain, karena periode
+  // nomornya mengikuti tanggal dokumen. Yang terbit sungguhan saat disimpan.
+  const [nomor, setNomor] = useState('')
+  const [ambilBusy, setAmbilBusy] = useState(false)
+  const [busy, setBusy] = useState(false)
 
   useEffect(() => {
-    fetchWorkOrders();
-    fetchMaterials();
-    fetchLocations();
-    if (isEdit) {
-      fetchMaterialIssue();
-    }
-  }, [id]);
-
-  const fetchWorkOrders = async () => {
-    try {
-      const response = await fetch(getApiURL('/api/production/work-orders?status=released,in_progress'), {
-        headers: {
-          'Authorization': `Bearer ${localStorage.getItem('token')}`
-        }
-      });
-      if (response.ok) {
-        const data = await response.json();
-        setWorkOrders(data.work_orders || []);
-      }
-    } catch (error) {
-      console.error('Failed to fetch work orders:', error);
-    }
-  };
-
-  const fetchMaterials = async () => {
-    try {
-      const response = await fetch(getApiURL('/api/materials'), {
-        headers: {
-          'Authorization': `Bearer ${localStorage.getItem('token')}`
-        }
-      });
-      if (response.ok) {
-        const data = await response.json();
-        setMaterials(data.materials || []);
-      }
-    } catch (error) {
-      console.error('Failed to fetch materials:', error);
-    }
-  };
-
-  const fetchLocations = async () => {
-    try {
-      const response = await fetch(getApiURL('/api/warehouse/locations'), {
-        headers: {
-          'Authorization': `Bearer ${localStorage.getItem('token')}`
-        }
-      });
-      if (response.ok) {
-        const data = await response.json();
-        setLocations(data.locations || []);
-      }
-    } catch (error) {
-      console.error('Failed to fetch locations:', error);
-    }
-  };
-
-  const fetchMaterialIssue = async () => {
-    try {
-      const response = await fetch(getApiURL(`/api/production/material-issues/${id}`), {
-        headers: {
-          'Authorization': `Bearer ${localStorage.getItem('token')}`
-        }
-      });
-      if (response.ok) {
-        const data = await response.json();
-        setFormData({
-          work_order_id: data.work_order_id,
-          issue_date: data.issue_date.split('T')[0],
-          required_date: data.required_date ? data.required_date.split('T')[0] : '',
-          issue_type: data.issue_type,
-          priority: data.priority,
-          department: data.department || '',
-          cost_center: data.cost_center || '',
-          notes: data.notes || '',
-          special_instructions: data.special_instructions || '',
-          items: data.items || []
-        });
-      }
-    } catch (error) {
-      console.error('Failed to fetch material issue:', error);
-    }
-  };
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setLoading(true);
-    setError('');
-
-    // Validation
-    if (formData.items.length === 0) {
-      setError('At least one item is required');
-      setLoading(false);
-      return;
-    }
-
-    const hasEmptyItems = formData.items.some(item => 
-      !item.description.trim() || item.required_quantity <= 0
-    );
-
-    if (hasEmptyItems) {
-      setError('All items must have description and quantity greater than 0');
-      setLoading(false);
-      return;
-    }
-
-    try {
-      const url = isEdit 
-        ? `/api/production/material-issues/${id}` 
-        : '/api/production/material-issues';
-      
-      const method = isEdit ? 'PUT' : 'POST';
-
-      const response = await fetch(url, {
-        method,
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${localStorage.getItem('token')}`
-        },
-        body: JSON.stringify(formData)
-      });
-
-      if (response.ok) {
-        navigate('/app/production/material-issues');
-      } else {
-        const errorData = await response.json();
-        setError(errorData.message || 'Failed to save material issue');
-      }
-    } catch (error) {
-      setError('Network error occurred');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
-    const { name, value } = e.target;
-    setFormData(prev => ({
-      ...prev,
-      [name]: name === 'work_order_id' ? Number(value) : value
-    }));
-  };
-
-  const handleItemChange = (index: number, field: keyof IssueItem, value: any) => {
-    setFormData(prev => ({
-      ...prev,
-      items: prev.items.map((item, i) => {
-        if (i === index) {
-          const updatedItem = {
-            ...item,
-            [field]: ['material_id', 'warehouse_location_id', 'required_quantity', 'line_number'].includes(field)
-              ? (value === '' ? (field.includes('_id') ? null : 0) : Number(value))
-              : value
-          };
-
-          // Auto-fill UOM when material is selected
-          if (field === 'material_id' && value) {
-            const selectedMaterial = materials.find(m => m.id === Number(value));
-            if (selectedMaterial) {
-              updatedItem.uom = selectedMaterial.uom;
-              updatedItem.description = selectedMaterial.name;
-            }
-          }
-
-          return updatedItem;
-        }
-        return item;
+    axiosInstance.get('/api/production/material-issues/pilihan')
+      .then((r) => {
+        setBahan(r.data.materials || [])
+        setSpks(r.data.work_orders || [])
+        setLokasi(r.data.locations || [])
       })
-    }));
-  };
+      .catch(() => showError('Daftar barang dan SPK gagal dimuat'))
+      .finally(() => setMemuat(false))
+  }, [])
 
-  const addItem = () => {
-    const newLineNumber = Math.max(...formData.items.map(item => item.line_number)) + 1;
-    setFormData(prev => ({
-      ...prev,
-      items: [...prev.items, {
-        line_number: newLineNumber,
-        material_id: null,
-        description: '',
-        required_quantity: 0,
-        uom: '',
-        warehouse_location_id: null,
-        batch_number: '',
-        notes: ''
-      }]
-    }));
-  };
+  useEffect(() => {
+    axiosInstance.get('/api/production/material-issues/next-number', { params: { tanggal } })
+      .then((r) => setNomor(r.data.next_number || ''))
+      .catch(() => setNomor(''))
+  }, [tanggal])
 
-  const removeItem = (index: number) => {
-    if (formData.items.length > 1) {
-      setFormData(prev => ({
-        ...prev,
-        items: prev.items.filter((_, i) => i !== index)
-      }));
+  const petaBahan = useMemo(() => new Map(bahan.map((b) => [b.id, b])), [bahan])
+  const spkDipilih = useMemo(() => spks.find((s) => s.id === spk) || null, [spks, spk])
+  const pilihanBahan = useMemo(
+    () => bahan.map((b) => ({ id: b.id, code: b.code, name: b.name })), [bahan])
+
+  /** Baris terakhir selalu kosong: begitu diisi, baris berikutnya muncul sendiri. */
+  const ubah = (i: number, isi: Partial<Baris>) => {
+    setBaris((lama) => {
+      const baru = lama.map((b, n) => (n === i ? { ...b, ...isi } : b))
+      const akhir = baru[baru.length - 1]
+      if (akhir.material_id || akhir.description.trim() || akhir.required_quantity) {
+        baru.push({ ...KOSONG })
+      }
+      return baru
+    })
+  }
+
+  const pilihBahan = (i: number, id: number | string | null) => {
+    const b = id ? petaBahan.get(Number(id)) : undefined
+    ubah(i, {
+      material_id: b ? b.id : null,
+      description: b ? b.name : '',
+      uom: b?.uom || '',
+    })
+  }
+
+  const hapus = (i: number) => setBaris((lama) => {
+    const sisa = lama.filter((_, n) => n !== i)
+    return sisa.length ? sisa : [{ ...KOSONG }]
+  })
+
+  /** Idiom Accurate: "Ambil" MENGISI formulirnya, yang mengisi masih bisa mengubah. */
+  const ambilBom = async () => {
+    if (!spk) return showError('Pilih SPK dulu, barisnya diambil dari BOM SPK itu')
+    setAmbilBusy(true)
+    try {
+      const r = await axiosInstance.get(`/api/production/material-issues/bom-lines/${spk}`)
+      const garis = (r.data.lines || []).filter((l: any) => l.required_quantity > 0)
+      if (!garis.length) {
+        return showError(r.data.message
+          || 'Tidak ada sisa kebutuhan BOM untuk SPK ini - semuanya sudah pernah diminta')
+      }
+      setBaris([
+        ...garis.map((l: any) => ({
+          material_id: l.material_id,
+          description: l.description,
+          required_quantity: String(l.required_quantity),
+          uom: l.uom || '',
+          warehouse_location_id: null,
+          notes: '',
+          bom_quantity: l.bom_quantity,
+        })),
+        { ...KOSONG },
+      ])
+      showSuccess(`${garis.length} baris diambil dari BOM ${r.data.bom_name || ''}`.trim())
+    } catch (e: any) {
+      showError(e?.response?.data?.error || 'Gagal mengambil baris dari BOM')
+    } finally { setAmbilBusy(false) }
+  }
+
+  const terisi = useMemo(
+    () => baris.filter((b) => b.material_id && Number(b.required_quantity) > 0), [baris])
+  const totalQty = terisi.reduce((t, b) => t + Number(b.required_quantity || 0), 0)
+  // Satuan boleh bercampur dalam satu permintaan, jadi totalnya hanya berarti
+  // kalau satuannya sama - kalau tidak, satuannya tidak ditulis.
+  const satuanSama = terisi.length > 0 && terisi.every((b) => b.uom === terisi[0].uom)
+
+  const simpan = async (lanjutBaru: boolean) => {
+    if (!spk) return showError('Pilih SPK yang bahannya diminta')
+    if (!terisi.length) return showError('Isi minimal satu barang beserta jumlahnya')
+    const setengah = baris.find((b) => (b.material_id && !(Number(b.required_quantity) > 0))
+      || (!b.material_id && Number(b.required_quantity) > 0))
+    if (setengah) {
+      return showError(setengah.material_id
+        ? `${setengah.description}: jumlahnya belum diisi`
+        : 'Ada baris berjumlah tapi barangnya belum dipilih')
     }
-  };
+    setBusy(true)
+    try {
+      const r = await axiosInstance.post('/api/production/material-issues', {
+        work_order_id: spk, issue_date: tanggal, required_date: perlu || undefined,
+        issue_type: jenis, priority: prioritas, department: departemen || undefined,
+        notes: catatan || undefined,
+        items: terisi.map((b) => ({
+          material_id: b.material_id, description: b.description,
+          required_quantity: Number(b.required_quantity), uom: b.uom,
+          warehouse_location_id: b.warehouse_location_id || undefined,
+          notes: b.notes || undefined,
+        })),
+      })
+      const nomorBaru = r.data?.data?.issue_number || r.data?.issue_number || ''
+      showSuccess(`Permintaan ${nomorBaru} disimpan`.replace('  ', ' '))
+      if (lanjutBaru) {
+        setBaris([{ ...KOSONG }]); setCatatan(''); setPerlu('')
+        // Nomor yang tadi ditampilkan sudah terpakai - pratinjaunya dimajukan.
+        axiosInstance.get('/api/production/material-issues/next-number', { params: { tanggal } })
+          .then((n) => setNomor(n.data.next_number || '')).catch(() => setNomor(''))
+      } else {
+        const id = r.data?.data?.id || r.data?.id
+        navigate(id ? `/app/production/material-issues/${id}` : '/app/production/material-issues')
+      }
+    } catch (e: any) {
+      showError(e?.response?.data?.error || e?.response?.data?.message
+        || 'Permintaan gagal disimpan')
+    } finally { setBusy(false) }
+  }
 
-  const selectedWorkOrder = workOrders.find(wo => wo.id === formData.work_order_id);
-  const getTotalItems = () => formData.items.length;
-  const getTotalQuantity = () => formData.items.reduce((sum, item) => sum + (item.required_quantity || 0), 0);
-
-  const getMinRequiredDate = () => {
-    const issueDate = new Date(formData.issue_date);
-    return issueDate.toISOString().split('T')[0];
-  };
+  const inp = 'w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-800 dark:text-white'
+  const sel = 'w-full rounded-md border border-gray-300 bg-white px-2 py-1.5 text-sm dark:border-gray-600 dark:bg-gray-800 dark:text-white'
+  const lbl = 'mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400'
+  const th = 'px-2 py-2 text-left text-xs font-medium text-gray-500 dark:text-gray-400'
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex items-center flex-wrap justify-between gap-3">
-        <div>
-          <div className="fn-label mb-1.5">PRODUKSI · PERMINTAAN BARANG</div>
-          <h1 className="text-[28px] font-semibold text-gray-900 dark:text-white tracking-tight leading-tight">
-            {isEdit ? t('production.update_issue') : t('production.create_issue')}
-          </h1>
-          <p className="text-gray-600 dark:text-gray-300">
-            {isEdit ? t('production.update_issue') : t('production.create_issue')}
-          </p>
+    <div className="space-y-4 p-6">
+      <PageHeader
+        eyebrow="PRODUKSI · PERMINTAAN BARANG"
+        title="Permintaan Barang Baru"
+        subtitle="Produksi meminta bahan ke gudang — nomornya terbit sendiri saat disimpan, mengikuti tanggal dokumennya"
+        actions={nomor ? (
+          <span className="rounded-md bg-gray-100 px-3 py-1.5 text-sm font-medium tabular-nums text-gray-700 dark:bg-gray-700 dark:text-gray-200"
+                title="Nomor yang akan dipakai. Terbit sungguhan saat disimpan.">
+            {nomor}
+          </span>
+        ) : undefined}
+      />
+
+      <div className="fn-card space-y-3 p-4">
+        <div className="grid gap-3 md:grid-cols-3">
+          <div className="md:col-span-2">
+            <label className={lbl}>SPK *</label>
+            <SearchableSelect
+              options={spks.map((s) => ({ id: s.id, code: s.wo_number, name: s.product_name || '' }))}
+              value={spk}
+              onChange={(v) => setSpk(v ? Number(v) : null)}
+              placeholder={memuat ? 'Memuat SPK...' : 'Cari nomor SPK atau nama produk'}
+            />
+            {spkDipilih && (
+              <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                {spkDipilih.product_code ? `${spkDipilih.product_code} — ` : ''}
+                {spkDipilih.product_name} · rencana {angka(spkDipilih.quantity, 2)} {spkDipilih.uom}
+              </p>
+            )}
+          </div>
+          <div>
+            <label className={lbl}>Tanggal *</label>
+            <input type="date" className={inp} value={tanggal} max={hariIni()}
+                   onChange={(e) => setTanggal(e.target.value)} />
+          </div>
+          <div>
+            <label className={lbl}>Jenis permintaan</label>
+            <select className={inp} value={jenis} onChange={(e) => setJenis(e.target.value)}>
+              {JENIS.map((j) => <option key={j.value} value={j.value}>{j.label}</option>)}
+            </select>
+          </div>
+          <div>
+            <label className={lbl}>Tanggal diperlukan</label>
+            <input type="date" className={inp} value={perlu} min={tanggal}
+                   onChange={(e) => setPerlu(e.target.value)} />
+          </div>
+          <div>
+            <label className={lbl}>Prioritas</label>
+            <select className={inp} value={prioritas} onChange={(e) => setPrioritas(e.target.value)}>
+              {PRIORITAS.map((p) => <option key={p.value} value={p.value}>{p.label}</option>)}
+            </select>
+          </div>
+          <div className="md:col-span-2">
+            <label className={lbl}>Keterangan</label>
+            <input className={inp} value={catatan} onChange={(e) => setCatatan(e.target.value)}
+                   placeholder="Mis. untuk batch pertama, bahan trial" />
+          </div>
+          <div>
+            <label className={lbl}>Departemen / bagian</label>
+            <input className={inp} value={departemen} onChange={(e) => setDepartemen(e.target.value)} />
+          </div>
         </div>
       </div>
 
-      {/* Form */}
-      <div className="fn-card">
-        <form onSubmit={handleSubmit} className="p-6 space-y-6">
-          {error && (
-            <div className="flex items-center gap-2 p-4 bg-red-50 border border-red-200 rounded-lg text-red-700 dark:bg-red-900/20 dark:text-red-300 dark:border-red-800">
-              <ExclamationCircleIcon className="h-5 w-5" />
-              <span>{error}</span>
-            </div>
-          )}
-
-          {/* Issue Header Information */}
-          <div className="space-y-6">
-            <h3 className="text-lg font-medium text-gray-900 dark:text-white border-b border-gray-200 dark:border-gray-700 pb-2">
-              {t('production.issue_information')}
-            </h3>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-2">
-                  <DocumentTextIcon className="inline h-4 w-4 mr-1" />
-                  {t('production.work_order')} *
-                </label>
-                <SearchableSelect
-                  options={workOrders.map(wo => ({
-                    id: wo.id,
-                    code: wo.wo_number,
-                    name: wo.product.name
-                  }))}
-                  value={formData.work_order_id || null}
-                  onChange={(val) => handleInputChange({ target: { name: 'work_order_id', value: val } } as any)}
-                  placeholder={t('common.search') + " " + t('production.work_order')}
-                />
-                {selectedWorkOrder && (
-                  <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-                    Product: {selectedWorkOrder.product.code} - {selectedWorkOrder.product.name}
-                  </p>
-                )}
-              </div>
-
-               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-2">
-                  {t('production.issue_type')} *
-                </label>
-                <select
-                  name="issue_type"
-                  value={formData.issue_type}
-                  onChange={handleInputChange}
-                  required
-                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-                >
-                  {issueTypes.map(type => (
-                    <option key={type.value} value={type.value}>
-                      {type.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-2">
-                  <CalendarIcon className="inline h-4 w-4 mr-1" />
-                  {t('common.date')} *
-                </label>
-                <input
-                  type="date"
-                  name="issue_date"
-                  value={formData.issue_date}
-                  onChange={handleInputChange}
-                  required
-                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-                />
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-2">
-                  {t('production.required_date')}
-                </label>
-                <input
-                  type="date"
-                  name="required_date"
-                  value={formData.required_date}
-                  onChange={handleInputChange}
-                  min={getMinRequiredDate()}
-                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-                />
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-2">
-                  <ExclamationTriangleIcon className="inline h-4 w-4 mr-1" />
-                  {t('common.priority')}
-                </label>
-                <select
-                  name="priority"
-                  value={formData.priority}
-                  onChange={handleInputChange}
-                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-                >
-                  {priorities.map(priority => (
-                    <option key={priority.value} value={priority.value}>
-                      {priority.label}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-2">
-                  <UserIcon className="inline h-4 w-4 mr-1" />
-                  {t('production.department')}
-                </label>
-                <input
-                  type="text"
-                  name="department"
-                  value={formData.department}
-                  onChange={handleInputChange}
-                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-                  placeholder="Enter department"
-                />
-              </div>
-
-               <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-2">
-                  {t('production.cost_center')}
-                </label>
-                <input
-                  type="text"
-                  name="cost_center"
-                  value={formData.cost_center}
-                  onChange={handleInputChange}
-                  className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-                  placeholder="Enter cost center"
-                />
-              </div>
-            </div>
+      <div className="fn-card p-0">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-200 px-4 py-3 dark:border-gray-700">
+          <div>
+            <h2 className="text-sm font-semibold text-gray-900 dark:text-white">Barang yang diminta</h2>
+            <p className="text-xs text-gray-500 dark:text-gray-400">
+              Pilih barangnya, satuannya terisi sendiri. Baris baru muncul sendiri begitu baris terakhir diisi.
+            </p>
           </div>
+          <button type="button" onClick={ambilBom} disabled={ambilBusy || !spk}
+                  title={spk ? 'Isi barisnya dari BOM SPK ini' : 'Pilih SPK dulu'}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-emerald-600 px-3 py-1.5 text-sm font-medium text-emerald-700 hover:bg-emerald-50 disabled:opacity-50 dark:border-emerald-700 dark:text-emerald-300 dark:hover:bg-emerald-900/20">
+            <ArrowDownOnSquareIcon className="h-4 w-4" />
+            {ambilBusy ? 'Mengambil...' : 'Ambil dari BOM SPK'}
+          </button>
+        </div>
 
-           {/* Material Items */}
-          <div className="space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-lg font-medium text-gray-900 dark:text-white">{t('production.material_items')}</h3>
-              <button
-                type="button"
-                onClick={addItem}
-                 className="px-3 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 focus:ring-2 focus:ring-blue-500 focus:ring-offset-2"
-              >
-                <PlusIcon className="inline h-4 w-4 mr-1" />
-                {t('common.add')} Item
-              </button>
-            </div>
-
-            <div className="space-y-4">
-              {formData.items.map((item, index) => (
-                <div key={index} className="p-4 border border-gray-200 dark:border-gray-700 rounded-lg space-y-4">
-                  <div className="flex items-center justify-between">
-                    <h4 className="font-medium text-gray-900 dark:text-white">
-                      <HashtagIcon className="inline h-4 w-4 mr-1" />
-                      Line {item.line_number}
-                    </h4>
-                    {formData.items.length > 1 && (
-                      <button
-                        type="button"
-                        onClick={() => removeItem(index)}
-                        className="text-red-600 hover:text-red-700 dark:text-red-400"
-                      >
-                        <TrashIcon className="h-4 w-4" />
-                      </button>
-                    )}
-                  </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div>
-                      <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-1">
-                        <CubeIcon className="inline h-4 w-4 mr-1" />{t('products.bom.material')}</label>
+        <div className="overflow-x-auto">
+          <table className="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-700">
+            <thead className="bg-gray-50 dark:bg-gray-900"><tr>
+              <th className={`${th} w-10 text-right`}>#</th>
+              <th className={`${th} min-w-[18rem]`}>Barang</th>
+              <th className={`${th} w-36 text-right`}>Kuantitas</th>
+              <th className={`${th} w-20`}>Satuan</th>
+              <th className={`${th} w-32 text-right`}>Stok gudang</th>
+              <th className={`${th} min-w-[12rem]`}>Gudang diminta</th>
+              <th className={`${th} min-w-[10rem]`}>Keterangan</th>
+              <th className={`${th} w-10`}></th>
+            </tr></thead>
+            <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
+              {baris.map((b, i) => {
+                const m = b.material_id ? petaBahan.get(b.material_id) : undefined
+                const q = Number(b.required_quantity) || 0
+                const kurang = m ? q > m.stock_available + 0.0001 : false
+                const terakhir = i === baris.length - 1
+                return (
+                  <tr key={i} className={terakhir ? 'bg-gray-50/60 dark:bg-gray-900/30' : ''}>
+                    <td className="px-2 py-1.5 text-right text-xs text-gray-400">{terakhir ? '' : i + 1}</td>
+                    <td className="px-2 py-1.5">
                       <SearchableSelect
-                        options={materials}
-                        value={item.material_id}
-                        onChange={(val) => handleItemChange(index, 'material_id', val)}
-                        placeholder="Select Material"
-                        className="text-sm min-w-[250px]"
+                        options={pilihanBahan}
+                        value={b.material_id}
+                        onChange={(v) => pilihBahan(i, v)}
+                        placeholder={memuat ? 'Memuat barang...' : 'Ketik kode atau nama barang'}
                       />
-                    </div>
+                    </td>
+                    <td className="px-2 py-1.5">
+                      <NumberInput className={`${sel} text-right ${kurang ? 'border-amber-400' : ''}`}
+                                   value={b.required_quantity}
+                                   onChange={(e: any) => ubah(i, { required_quantity: e.target.value })} />
+                      {b.bom_quantity !== undefined && b.bom_quantity !== q && (
+                        <p className="mt-0.5 text-[11px] text-gray-400">BOM: {angka(b.bom_quantity)}</p>
+                      )}
+                    </td>
+                    <td className="px-2 py-1.5 text-gray-600 dark:text-gray-300">{b.uom || '-'}</td>
+                    <td className="px-2 py-1.5 text-right tabular-nums">
+                      {m ? (
+                        <span className={kurang ? 'text-amber-700 dark:text-amber-300' : 'text-gray-600 dark:text-gray-300'}>
+                          {angka(m.stock_available)}
+                        </span>
+                      ) : <span className="text-gray-300">-</span>}
+                      {kurang && <p className="text-[11px] text-amber-700 dark:text-amber-300">kurang {angka(q - m!.stock_available)}</p>}
+                    </td>
+                    <td className="px-2 py-1.5">
+                      <select className={sel} value={b.warehouse_location_id ?? ''}
+                              onChange={(e) => ubah(i, { warehouse_location_id: e.target.value ? Number(e.target.value) : null })}>
+                        <option value="">Gudang mana saja</option>
+                        {lokasi.filter((l) => l.zone_type !== 'production').map((l) => (
+                          <option key={l.id} value={l.id}>{l.label}</option>
+                        ))}
+                      </select>
+                    </td>
+                    <td className="px-2 py-1.5">
+                      <input className={sel} value={b.notes}
+                             onChange={(e) => ubah(i, { notes: e.target.value })} />
+                    </td>
+                    <td className="px-2 py-1.5">
+                      {!terisi.length || terakhir ? null : (
+                        <button type="button" onClick={() => hapus(i)} title="Hapus baris"
+                                className="text-gray-400 hover:text-rose-600">
+                          <TrashIcon className="h-4 w-4" />
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                )
+              })}
+            </tbody>
+            <tfoot className="bg-gray-50 dark:bg-gray-900"><tr>
+              <td colSpan={2} className="px-2 py-2 text-xs text-gray-500 dark:text-gray-400">
+                {terisi.length} baris terisi
+              </td>
+              <td className="px-2 py-2 text-right text-sm font-semibold tabular-nums">
+                {angka(totalQty)}
+              </td>
+              <td className="px-2 py-2 text-xs text-gray-500 dark:text-gray-400">
+                {satuanSama ? terisi[0].uom : 'campuran'}
+              </td>
+              <td colSpan={4} />
+            </tr></tfoot>
+          </table>
+        </div>
+      </div>
 
-                    <div>
-                      <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-1">
-                        <MapPinIcon className="inline h-4 w-4 mr-1" />
-                      </label>
-                      <SearchableSelect
-                        options={locations.map(loc => ({
-                          id: loc.id,
-                          name: loc.location_code,
-                         label: `${loc.location_code} - ${loc.zone?.name || 'No Zone'}`
-                        }))}
-                        value={item.warehouse_location_id}
-                        onChange={(val) => handleItemChange(index, 'warehouse_location_id', val)}
-                        placeholder={t('common.search') + " " + t('warehouse.locations')}
-                        className="text-sm min-w-[250px]"
-                      />
-                    </div>
-                  </div>
+      <p className="text-xs text-gray-500 dark:text-gray-400">
+        Permintaan ini belum menggerakkan stok. Setelah disetujui, gudang menyerahkan bahannya
+        lewat Kirim Barang ke Area Produksi, produksi menerimanya, lalu mencatat Pemakaian Barang
+        atas yang benar-benar dipakai.
+      </p>
 
-                   <div>
-                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-1">
-                      {t('common.description')} *
-                    </label>
-                    <textarea
-                      value={item.description}
-                      onChange={(e) => handleItemChange(index, 'description', e.target.value)}
-                      required
-                      rows={2}
-                      className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-                      placeholder="Enter material description"
-                    />
-                  </div>
-
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                     <div>
-                      <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-1">
-                        {t('common.quantity')} *
-                      </label>
-                      <NumberInput
-                        value={item.required_quantity}
-                        onChange={(e) => handleItemChange(index, 'required_quantity', e.target.value)}
-                        required
-                        min="0"
-                        step="0.01"
-                        className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-1">
-                        Unit of Measure
-                      </label>
-                      <input
-                        type="text"
-                        value={item.uom}
-                        onChange={(e) => handleItemChange(index, 'uom', e.target.value)}
-                        className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-                        placeholder="e.g., Kg, Liter, Pcs"
-                      />
-                    </div>
-
-                      <div>
-                      <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-1">
-                        {t('production.batch_number')}
-                      </label>
-                      <input
-                        type="text"
-                        value={item.batch_number}
-                        onChange={(e) => handleItemChange(index, 'batch_number', e.target.value)}
-                        className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-                        placeholder="Enter batch number"
-                      />
-                    </div>
-                  </div>
-
-                   <div>
-                    <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-1">
-                      {t('production.item_notes')}
-                    </label>
-                    <input
-                      type="text"
-                      value={item.notes}
-                      onChange={(e) => handleItemChange(index, 'notes', e.target.value)}
-                      className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-                      placeholder="Enter notes for this item"
-                    />
-                  </div>
-                </div>
-              ))}
-            </div>
-
-            {/* Summary */}
-            <div className="p-4 bg-gray-50 dark:bg-gray-900 rounded-lg">
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-sm">
-                <div className="text-center">
-                  <div className="font-medium text-gray-900 dark:text-white">Total Items</div>
-                  <div className="text-blue-600 dark:text-blue-400">{getTotalItems()}</div>
-                </div>
-                <div className="text-center">
-                  <div className="font-medium text-gray-900 dark:text-white">Total Quantity</div>
-                  <div className="text-blue-600 dark:text-blue-400">{getTotalQuantity().toFixed(2)}</div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Additional Information */}
-          <div className="space-y-6">
-             <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-2">
-                <DocumentTextIcon className="inline h-4 w-4 mr-1" />
-                {t('production.general_notes')}
-              </label>
-              <textarea
-                name="notes"
-                value={formData.notes}
-                onChange={handleInputChange}
-                rows={3}
-                className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-                placeholder="Enter general notes about the material issue..."
-              />
-            </div>
-
-             <div>
-              <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-2">
-                {t('production.special_instructions')}
-              </label>
-              <textarea
-                name="special_instructions"
-                value={formData.special_instructions}
-                onChange={handleInputChange}
-                rows={2}
-                className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-                placeholder="Enter special handling or delivery instructions..."
-              />
-            </div>
-          </div>
-
-          {/* Actions */}
-          <div className="flex items-center justify-end gap-4 pt-6 border-t border-gray-200 dark:border-gray-700 flex-wrap">
-            <button
-              type="button"
-              onClick={() => navigate('/app/production/material-issues')}
-              className="px-4 py-2 text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700 dark:bg-gray-900 focus:ring-2 focus:ring-gray-500 focus:ring-offset-2"
-            >
-              <XMarkIcon className="inline h-4 w-4 mr-2" />{t('common.cancel')}</button>
-            <button
-              type="submit"
-              disabled={loading}
-              className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-               <BookmarkIcon className="inline h-4 w-4 mr-2" />
-              {loading ? t('ui.saving') : isEdit ? t('production.update_issue') : t('production.create_issue')}
-            </button>
-          </div>
-        </form>
+      <div className="flex flex-wrap justify-end gap-2">
+        <Link to="/app/production/material-issues"
+              className="rounded-md border border-gray-300 px-4 py-2 text-sm dark:border-gray-600 dark:text-gray-200">Batal</Link>
+        <button type="button" disabled={busy} onClick={() => simpan(true)}
+                className="rounded-md border border-emerald-600 px-4 py-2 text-sm font-medium text-emerald-700 hover:bg-emerald-50 disabled:opacity-50 dark:border-emerald-700 dark:text-emerald-300 dark:hover:bg-emerald-900/20">
+          Simpan &amp; buat lagi
+        </button>
+        <button type="button" disabled={busy} onClick={() => simpan(false)}
+                className="rounded-md bg-emerald-700 px-4 py-2 text-sm font-medium text-white hover:bg-emerald-800 disabled:opacity-50">
+          {busy ? 'Menyimpan...' : 'Simpan'}
+        </button>
       </div>
     </div>
-  );
-};
-
-export default MaterialIssueForm;
+  )
+}

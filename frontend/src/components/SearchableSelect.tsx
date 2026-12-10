@@ -62,6 +62,16 @@ const SearchableSelect: React.FC<SearchableSelectProps> = ({
     return nameMatch || codeMatch || labelMatch;
   });
 
+  // Daftar panjang dipotong saat digambar. Master barang Fengsheng 1.400-an
+  // baris; menggambar semuanya setiap kali pilihan dibuka membuat tiap klik di
+  // tabel Permintaan Barang tersendat. Yang dipotong hanya TAMPILANNYA -
+  // pencariannya tetap menyusur seluruh daftar, jadi barang ke-1.300 tetap
+  // ketemu dengan mengetik kodenya.
+  const MAX_TAMPIL = 200;
+  const shownOptions = filteredOptions.length > MAX_TAMPIL
+    ? filteredOptions.slice(0, MAX_TAMPIL)
+    : filteredOptions;
+
   // Close dropdown when clicking outside
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -151,7 +161,7 @@ const SearchableSelect: React.FC<SearchableSelectProps> = ({
           setHighlightedIndex(0);
         } else {
           setHighlightedIndex(prev => 
-            prev < filteredOptions.length - 1 ? prev + 1 : prev
+            prev < shownOptions.length - 1 ? prev + 1 : prev
           );
         }
         break;
@@ -163,8 +173,8 @@ const SearchableSelect: React.FC<SearchableSelectProps> = ({
         break;
       case 'Enter':
         e.preventDefault();
-        if (isOpen && highlightedIndex >= 0 && filteredOptions[highlightedIndex]) {
-          handleSelect(filteredOptions[highlightedIndex].id);
+        if (isOpen && highlightedIndex >= 0 && shownOptions[highlightedIndex]) {
+          handleSelect(shownOptions[highlightedIndex].id);
         } else if (!isOpen) {
           setIsOpen(true);
         }
@@ -275,7 +285,7 @@ const SearchableSelect: React.FC<SearchableSelectProps> = ({
           {/* Options List */}
           <div ref={listRef} className="max-h-80 overflow-y-auto">
             {filteredOptions.length > 0 ? (
-              filteredOptions.map((option, index) => (
+              shownOptions.map((option, index) => (
                 <div
                   key={option.id}
                   data-option
@@ -302,6 +312,11 @@ const SearchableSelect: React.FC<SearchableSelectProps> = ({
             ) : (
               <div className="px-3 py-6 text-sm text-gray-500 dark:text-gray-400 text-center">
                 Tidak ada hasil ditemukan
+              </div>
+            )}
+            {filteredOptions.length > shownOptions.length && (
+              <div className="border-t border-gray-100 px-4 py-2 text-xs text-gray-500 dark:border-gray-700 dark:text-gray-400">
+                {shownOptions.length} dari {filteredOptions.length} ditampilkan — ketik untuk mempersempit
               </div>
             )}
           </div>

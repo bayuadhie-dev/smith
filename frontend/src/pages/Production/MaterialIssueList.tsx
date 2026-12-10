@@ -152,9 +152,16 @@ const MaterialIssueList: React.FC = () => {
         <div>
           <div className="fn-label mb-1.5">PRODUKSI · PERMINTAAN BARANG</div>
           <h1 className="text-[28px] font-semibold text-gray-900 dark:text-white tracking-tight leading-tight">Permintaan Barang</h1>
-          <p className="text-gray-600 dark:text-gray-300 mt-1">Kelola pengeluaran material untuk produksi</p>
+          <p className="text-gray-600 dark:text-gray-300 mt-1">Produksi meminta bahan ke gudang. Permintaan belum menggerakkan stok - gudang menyerahkannya lewat Kirim Barang.</p>
         </div>
         <div className="flex gap-2 flex-wrap">
+          <Link
+            to="/app/production/material-issues/new"
+            className="btn btn-primary flex items-center gap-2"
+          >
+            <PlusIcon className="h-5 w-5" />
+            Permintaan baru
+          </Link>
           <Link
             to="/app/production/material-issues/shortages"
             className="btn btn-secondary flex items-center gap-2"

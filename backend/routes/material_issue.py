@@ -7,7 +7,7 @@ from models.warehouse import Inventory, InventoryMovement, WarehouseLocation
 from models.product import Material
 from models.production import WorkOrder, BillOfMaterials, BOMItem
 from utils.i18n import success_response, error_response
-from utils import generate_number
+from utils import generate_number, tanggal_dokumen
 from datetime import datetime
 from sqlalchemy import func
 from utils.timezone import get_local_now, get_local_today
@@ -185,8 +185,40 @@ def create_material_issue():
             if not plan:
                 return error_response('Production plan not found'), 404
 
+        # Tanggal dokumennya, bukan tanggal pencatatannya. Formulirnya sudah
+        # lama mengirim `issue_date` dan di sini dibuang: permintaan yang
+        # dicatat untuk kemarin tetap tersimpan bertanggal hari ini, dan
+        # nomornya ikut periode hari ini - nomor yang bertentangan dengan
+        # tanggalnya sendiri (masukan Giwa 2026-12-02: "harusnya otomatisnya
+        # setelah pilih tanggal mas, buat semua transaksi").
+        sekarang = get_local_now()
+        tgl = tanggal_dokumen(data.get('issue_date')) or sekarang
+        if tgl.date() > sekarang.date():
+            return error_response('Tanggal permintaan tidak boleh di masa depan'), 400
+        # Bertanggal hari ini tetap memakai jam sekarang, supaya urutan dokumen
+        # dalam satu hari tidak tertumpuk di tengah malam semua.
+        if tgl.date() == sekarang.date():
+            tgl = sekarang
+
+        # Barisnya diperiksa SEBELUM dokumennya dibuat. Dulu baris berbarang
+        # tak dikenal dilewati diam-diam (`continue`), jadi permintaan bisa
+        # tersimpan dengan baris lebih sedikit dari yang diisi - tanpa sepatah
+        # kata pun di layar.
+        items_data = data.get('items', [])
+        if not items_data:
+            return error_response('Isi minimal satu barang yang diminta'), 400
+        for n, it in enumerate(items_data, 1):
+            if not db.session.get(Material, it.get('material_id')):
+                return error_response(f'Baris {n}: barangnya belum dipilih atau '
+                                      'tidak ditemukan'), 400
+            try:
+                if float(it.get('required_quantity') or 0) <= 0:
+                    raise ValueError
+            except (TypeError, ValueError):
+                return error_response(f'Baris {n}: jumlah yang diminta harus lebih dari 0'), 400
+
         # Generate issue number
-        issue_number = generate_number('MI', MaterialIssue, 'issue_number')
+        issue_number = generate_number('MI', MaterialIssue, 'issue_number', tanggal=tgl)
 
         # Create material issue
         mi = MaterialIssue(
@@ -195,7 +227,7 @@ def create_material_issue():
             sales_order_id=sales_order_id,
             production_plan_id=production_plan_id,
             trigger_source=data.get('trigger_source', 'manual'),
-            issue_date=get_local_now(),
+            issue_date=tgl,
             requested_by=user_id,
             status='pending',
             priority=data.get('priority', 'normal'),
@@ -209,12 +241,8 @@ def create_material_issue():
         db.session.flush()
         
         # Add items
-        items_data = data.get('items', [])
         for idx, item_data in enumerate(items_data, 1):
             material = db.session.get(Material, item_data['material_id'])
-            if not material:
-                continue
-            
             item = MaterialIssueItem(
                 material_issue_id=mi.id,
                 line_number=idx,
@@ -244,6 +272,145 @@ def create_material_issue():
     except Exception as e:
         db.session.rollback()
         return error_response(str(e)), 500
+
+@material_issue_bp.route('/material-issues/next-number', methods=['GET'])
+@jwt_required()
+@require_permission('materials.view', 'production.view')
+def nomor_berikutnya():
+    """Nomor yang AKAN dipakai, tanpa memakainya.
+
+    Di Accurate nomor dokumennya kelihatan sejak formulirnya dibuka. Nomornya
+    ikut periode tanggal dokumen, jadi ganti tanggal ke bulan lain = nomornya
+    ikut berubah; nomor sebenarnya baru terbit saat disimpan.
+    """
+    from utils.helpers import peek_number
+
+    tgl = tanggal_dokumen(request.args.get('tanggal'))
+    return jsonify({'next_number': peek_number('MI', MaterialIssue, 'issue_number',
+                                               tanggal=tgl)}), 200
+
+
+@material_issue_bp.route('/material-issues/pilihan', methods=['GET'])
+@jwt_required()
+@require_permission('materials.view', 'production.view')
+def pilihan_permintaan():
+    """Seluruh isi pilihan formulir Permintaan Barang dalam satu panggilan.
+
+    Formulirnya dulu memanggil `/api/materials` tanpa `per_page`, yang bawaannya
+    **20 baris** - dari 1.400-an barang Fengsheng, 20 yang muncul. Barang yang
+    mau diminta hampir pasti tidak ada di daftarnya, dan tidak ada apa pun di
+    layar yang memberi tahu kenapa. Itu sebab terbesar formulirnya terasa tidak
+    bisa dipakai (2026-12-10).
+
+    Stok yang ada ikut dikirim, seperti Accurate menampilkan kuantitas gudang di
+    sebelah barangnya - supaya yang meminta tahu barangnya ada atau tidak
+    sebelum permintaannya disimpan.
+    """
+    from models.warehouse import WarehouseZone
+
+    stok = {}
+    for mid, qty in db.session.query(
+            Inventory.material_id,
+            func.coalesce(func.sum(Inventory.quantity_available), 0)).filter(
+            Inventory.material_id.isnot(None),
+            Inventory.is_active == True).group_by(Inventory.material_id).all():  # noqa: E712
+        stok[mid] = float(qty or 0)
+
+    bahan = [{
+        'id': m.id, 'code': m.code, 'name': m.name, 'uom': m.primary_uom,
+        'category': m.category, 'material_type': m.material_type,
+        'stock_available': round(stok.get(m.id, 0.0), 4),
+    } for m in Material.query.filter(Material.is_active == True)  # noqa: E712
+        .order_by(Material.code).all()]
+
+    spk = [{
+        'id': w.id, 'wo_number': w.wo_number, 'status': w.status,
+        'quantity': float(w.quantity or 0), 'uom': w.uom,
+        'product_code': getattr(w.product, 'code', None) if w.product else None,
+        'product_name': getattr(w.product, 'name', None) if w.product else None,
+    } for w in WorkOrder.query.filter(WorkOrder.status.in_(['released', 'in_progress']))
+        .order_by(WorkOrder.id.desc()).limit(300).all()]
+
+    lokasi = [{
+        'id': l.id, 'location_code': l.location_code, 'zone_name': z.name,
+        'zone_type': z.zone_type, 'label': f'{z.name} / {l.location_code}',
+    } for l, z in db.session.query(WarehouseLocation, WarehouseZone)
+        .join(WarehouseZone, WarehouseZone.id == WarehouseLocation.zone_id)
+        .filter(WarehouseLocation.is_active == True,  # noqa: E712
+                WarehouseZone.is_active == True)  # noqa: E712
+        .order_by(WarehouseZone.name, WarehouseLocation.location_code).all()]
+
+    return jsonify({'materials': bahan, 'work_orders': spk, 'locations': lokasi}), 200
+
+
+@material_issue_bp.route('/material-issues/bom-lines/<int:work_order_id>', methods=['GET'])
+@jwt_required()
+@require_permission('materials.view', 'production.view')
+def bom_lines_for_wo(work_order_id):
+    """Baris BOM satu SPK, siap diisikan ke formulir Permintaan Barang.
+
+    Cara Accurate: tombol "Ambil" MENGISI formulirnya, lalu yang mengisi masih
+    bisa mengubah angkanya sebelum disimpan. Yang sudah ada
+    (POST .../from-work-order/<id>) langsung membuat dokumennya di server tanpa
+    bisa dilihat dulu, dan menolak kalau sudah ada permintaan yang menggantung -
+    jadi tidak bisa dipakai untuk mengisi formulir.
+
+    Yang sudah pernah diminta pada SPK ini ikut dikurangi, supaya menekan
+    "Ambil" dua kali tidak melipatgandakan permintaannya. Diminta pemilik
+    2026-12-10 ("cara inputnya masih ga sama dengan Accurate").
+    """
+    wo = db.session.get(WorkOrder, work_order_id)
+    if not wo:
+        return error_response('SPK tidak ditemukan'), 404
+
+    bom = BillOfMaterials.query.filter_by(product_id=wo.product_id, is_active=True).first()
+    if not bom:
+        return jsonify({'lines': [], 'message': 'Produk SPK ini belum punya BOM aktif, jadi '
+                                                'barisnya diisi sendiri.'}), 200
+
+    # Sudah diminta pada SPK ini (permintaan yang belum dibatalkan).
+    diminta = {}
+    for mi in MaterialIssue.query.filter(MaterialIssue.work_order_id == work_order_id,
+                                         MaterialIssue.status != 'cancelled').all():
+        for it in mi.items:
+            if it.material_id:
+                diminta[it.material_id] = diminta.get(it.material_id, 0.0) + float(
+                    it.required_quantity or 0)
+
+    baris = []
+    for idx, bi in enumerate(bom.items, 1):
+        if not bi.material_id:
+            continue
+        # Satuan stok, bukan satuan baris BOM - conversion_factor sudah dipakai,
+        # jadi labelnya harus ikut yang sama (sama seperti pembuatan dari BOM).
+        butuh = (float(bi.quantity or 0) * float(wo.quantity or 0)
+                 * float(bi.conversion_factor or 1))
+        sisa = butuh - diminta.get(bi.material_id, 0.0)
+        tersedia = float(db.session.query(
+            func.coalesce(func.sum(Inventory.quantity_available), 0)).filter(
+            Inventory.material_id == bi.material_id,
+            Inventory.is_active == True).scalar() or 0)  # noqa: E712
+        bahan = bi.material
+        baris.append({
+            'line_number': idx,
+            'material_id': bi.material_id,
+            'item_code': getattr(bahan, 'code', None),
+            'description': getattr(bahan, 'name', '') or '',
+            'uom': getattr(bahan, 'primary_uom', None) or bi.uom,
+            'bom_quantity': round(butuh, 4),
+            'already_requested': round(diminta.get(bi.material_id, 0.0), 4),
+            'required_quantity': round(max(sisa, 0.0), 4),
+            'stock_available': round(tersedia, 4),
+            'kurang': round(max(sisa - tersedia, 0.0), 4),
+        })
+
+    return jsonify({
+        'wo_number': wo.wo_number, 'wo_quantity': float(wo.quantity or 0), 'uom': wo.uom,
+        'product_name': getattr(wo.product, 'name', None) if wo.product else None,
+        'bom_name': getattr(bom, 'name', None) or getattr(bom, 'bom_number', None),
+        'lines': baris,
+    }), 200
+
 
 @material_issue_bp.route('/material-issues/from-work-order/<int:work_order_id>', methods=['POST'])
 @jwt_required()
