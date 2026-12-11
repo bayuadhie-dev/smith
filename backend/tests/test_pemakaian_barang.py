@@ -218,3 +218,119 @@ def test_mutasi_pemakaian_berkode_gerakan_261(client, auth_headers, area):
                 json={'reason': 'salah catat'})
     masuk = InventoryTransaction.query.filter_by(reference_type='material_usage_cancel').first()
     assert masuk.movement_type == '262'
+
+
+# ── Chemical boleh langsung dari gudangnya (pemilik 2026-12-11) ─────────────
+#
+# "Chemical dari gudang chemical. Kain dan bahan kemas dari area produksi
+#  (krn harusnya ada staging di awal dari area WH ke Prod)"
+
+@pytest.fixture
+def kimia(db_session, area):
+    """Satu bahan kimia yang stoknya duduk di gudang kimia, bukan di area."""
+    from models.product import Material
+    from models.warehouse import Inventory, WarehouseLocation, WarehouseZone
+
+    bahan = Material(code='KIM-PKI', name='Ethanol Pakai', material_type='chemical_materials',
+                     category='BAHAN KIMIA', primary_uom='LTR', cost_per_unit=20000,
+                     is_active=True)
+    zona = WarehouseZone(code='WH-KIM-PKI', name='Gudang Chemical Pakai', zone_type='storage',
+                         material_type='chemical_materials')
+    db_session.add_all([bahan, zona])
+    db_session.commit()
+    lok = WarehouseLocation(zone_id=zona.id, location_code='KIM-01', rack='R', level='L',
+                            position='P', capacity=9999, capacity_uom='LTR')
+    db_session.add(lok)
+    db_session.commit()
+    db_session.add(Inventory(material_id=bahan.id, location_id=lok.id, batch_number='K-1',
+                             quantity_on_hand=400, quantity_available=400,
+                             stock_status='available', is_active=True))
+    db_session.commit()
+    return {'bahan': bahan, 'lokasi': lok, 'zona': zona}
+
+
+def test_kimia_boleh_dipakai_langsung_dari_gudang_chemical(client, auth_headers, area, kimia):
+    """Kimia tidak di-staging: drum dan tangkinya tetap di gudang kimia."""
+    from models.warehouse import Inventory
+
+    r = client.post('/api/material-usages', headers=auth_headers, json={
+        'usage_date': date.today().isoformat(), 'from_location_id': area['produksi'].id,
+        'items': [{'material_id': kimia['bahan'].id, 'quantity': 30, 'uom': 'LTR',
+                   'from_location_id': kimia['lokasi'].id}]})
+    assert r.status_code == 201, r.get_json()
+
+    sisa = sum(float(i.quantity_on_hand or 0) for i in
+               Inventory.query.filter_by(location_id=kimia['lokasi'].id).all())
+    assert sisa == pytest.approx(370)
+
+
+def test_satu_dokumen_bisa_mengambil_dari_dua_tempat(client, auth_headers, area, kimia):
+    """Kain/kemasan dari area produksi DAN kimia dari gudangnya, satu dokumen."""
+    r = client.post('/api/material-usages', headers=auth_headers, json={
+        'usage_date': date.today().isoformat(), 'from_location_id': area['produksi'].id,
+        'items': [
+            {'material_id': area['bahan'].id, 'quantity': 50, 'uom': 'KG',
+             'batch_number': 'P-1'},
+            {'material_id': kimia['bahan'].id, 'quantity': 10, 'uom': 'LTR',
+             'from_location_id': kimia['lokasi'].id},
+        ]})
+    assert r.status_code == 201, r.get_json()
+    d = r.get_json()
+    asal = {i['item_name']: i['from_location_id'] for i in d['items']}
+    assert asal['Rayon Pakai'] == area['produksi'].id
+    assert asal['Ethanol Pakai'] == kimia['lokasi'].id
+    assert _stok(area, area['produksi']) == pytest.approx(450)
+
+
+def test_bukan_kimia_tetap_tidak_boleh_dari_gudang(client, auth_headers, area, kimia):
+    """Kain dan kemasan tetap harus diserahkan gudang dulu."""
+    r = client.post('/api/material-usages', headers=auth_headers, json={
+        'usage_date': date.today().isoformat(), 'from_location_id': area['produksi'].id,
+        'items': [{'material_id': area['bahan'].id, 'quantity': 10, 'uom': 'KG',
+                   'from_location_id': area['gudang'].id}]})
+    assert r.status_code == 400
+    pesan = r.get_json()['error']
+    assert 'Hanya bahan kimia' in pesan and 'Kirim Barang' in pesan
+    assert _stok(area, area['gudang']) == pytest.approx(800)
+
+
+def test_pembatalan_mengembalikan_ke_tempat_asal_tiap_baris(client, auth_headers, area, kimia):
+    """Dua baris dari dua tempat harus pulang ke tempatnya masing-masing."""
+    from models.warehouse import Inventory
+
+    uid = client.post('/api/material-usages', headers=auth_headers, json={
+        'usage_date': date.today().isoformat(), 'from_location_id': area['produksi'].id,
+        'items': [
+            {'material_id': area['bahan'].id, 'quantity': 50, 'uom': 'KG', 'batch_number': 'P-1'},
+            {'material_id': kimia['bahan'].id, 'quantity': 10, 'uom': 'LTR',
+             'from_location_id': kimia['lokasi'].id},
+        ]}).get_json()['id']
+
+    r = client.post(f'/api/material-usages/{uid}/cancel', headers=auth_headers,
+                    json={'reason': 'salah catat'})
+    assert r.status_code == 200, r.get_json()
+    assert _stok(area, area['produksi']) == pytest.approx(500)
+    kembali = sum(float(i.quantity_on_hand or 0) for i in
+                  Inventory.query.filter_by(location_id=kimia['lokasi'].id).all())
+    assert kembali == pytest.approx(400), 'kimia harus pulang ke gudang kimia'
+
+
+def test_gudang_kimia_muncul_di_pilihan(client, auth_headers, area, kimia):
+    d = client.get('/api/material-usages/pilihan', headers=auth_headers).get_json()
+    assert any('Gudang Chemical Pakai' in g['label'] for g in d['gudang_kimia'])
+
+
+def test_isi_gudang_kimia_hanya_menampilkan_kimianya(client, auth_headers, area, kimia,
+                                                     db_session):
+    """Gudang bukan area produksi hanya boleh menawarkan bahan kimianya."""
+    from models.warehouse import Inventory
+
+    db_session.add(Inventory(material_id=area['bahan'].id, location_id=kimia['lokasi'].id,
+                             batch_number='NYASAR', quantity_on_hand=99, quantity_available=99,
+                             stock_status='available', is_active=True))
+    db_session.commit()
+
+    d = client.get(f'/api/material-usages/stok/{kimia["lokasi"].id}',
+                   headers=auth_headers).get_json()
+    kode = {b['item_code'] for b in d['lines']}
+    assert 'KIM-PKI' in kode and 'BHN-PKI' not in kode

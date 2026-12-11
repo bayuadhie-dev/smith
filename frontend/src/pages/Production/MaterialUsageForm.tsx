@@ -5,7 +5,7 @@ import { PageHeader } from '../../components/ui/PageKit'
 import { showError, showSuccess } from '../../components/ui'
 import NumberInput from '../../components/ui/NumberInput'
 
-interface Area { id: number; label: string; item_count: number; total_qty: number }
+interface Area { id: number; label: string; item_count: number; total_qty?: number }
 interface Spk { id: number; wo_number: string; status: string; product_name: string | null; batches: { id: number; batch_number: string | null }[] }
 interface StokLine {
   inventory_id: number; material_id: number | null; product_id: number | null
@@ -21,6 +21,10 @@ export default function MaterialUsageForm() {
   const navigate = useNavigate()
   const [params] = useSearchParams()
   const [areas, setAreas] = useState<Area[]>([])
+  // Kimia dipakai langsung dari gudangnya, tidak lewat staging - jadi isiannya
+  // bukan cuma area produksi (keputusan pemilik 2026-12-11).
+  const [gudangKimia, setGudangKimia] = useState<Area[]>([])
+  const [sumber, setSumber] = useState<'area' | 'kimia'>('area')
   const [spks, setSpks] = useState<Spk[]>([])
   const [memuatPilihan, setMemuatPilihan] = useState(true)
 
@@ -40,6 +44,7 @@ export default function MaterialUsageForm() {
       .then((r) => {
         const a: Area[] = r.data.area_produksi || []
         setAreas(a)
+        setGudangKimia(r.data.gudang_kimia || [])
         setSpks(r.data.work_orders || [])
         // Satu area saja: langsung dipilih, tidak ada gunanya menyuruh memilih
         // dari daftar berisi satu baris.
@@ -84,6 +89,7 @@ export default function MaterialUsageForm() {
           material_id: x.l.material_id, product_id: x.l.product_id,
           item_name: x.l.item_name, batch_number: x.l.batch_number,
           uom: x.l.uom, quantity: x.q,
+          from_location_id: Number(area),
         })),
       })
       showSuccess(`Pemakaian ${r.data.usage_number} tercatat`)
@@ -117,15 +123,29 @@ export default function MaterialUsageForm() {
       <div className="fn-card space-y-4 p-4">
         <div className="grid gap-3 md:grid-cols-2">
           <div>
-            <label className={lbl}>Area produksi (bahan diambil dari sini)</label>
+            <label className={lbl}>Bahan diambil dari</label>
+            <div className="mb-2 flex gap-2">
+              {([['area', 'Area Produksi'], ['kimia', 'Gudang Chemical']] as const).map(([k, t]) => (
+                <button key={k} type="button"
+                        onClick={() => { setSumber(k); setArea('') }}
+                        className={`rounded-md border px-3 py-1.5 text-sm ${sumber === k
+                          ? 'border-emerald-600 bg-emerald-50 text-emerald-800 dark:bg-emerald-900/30 dark:text-emerald-200'
+                          : 'border-gray-300 text-gray-600 dark:border-gray-600 dark:text-gray-300'}`}>{t}</button>
+              ))}
+            </div>
             <select className={sel} value={area} onChange={(e) => setArea(e.target.value)}>
               <option value="">Pilih...</option>
-              {areas.map((a) => (
+              {(sumber === 'area' ? areas : gudangKimia).map((a) => (
                 <option key={a.id} value={a.id}>
                   {a.label}{a.item_count > 0 ? ` — ${a.item_count} barang` : ' — kosong'}
                 </option>
               ))}
             </select>
+            <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+              {sumber === 'kimia'
+                ? 'Hanya bahan kimia yang boleh dipakai langsung dari gudang — kain dan kemasan diserahkan gudang dulu lewat Kirim Barang.'
+                : 'Kain dan kemasan dipakai dari area produksi, sesudah diterima dari gudang.'}
+            </p>
           </div>
           <div>
             <label className={lbl}>Tanggal pemakaian</label>
@@ -158,6 +178,10 @@ export default function MaterialUsageForm() {
         {area && (
           memuatStok ? (
             <p className="text-sm text-gray-500 dark:text-gray-400">Memuat isi area produksi...</p>
+          ) : stok.length === 0 && sumber === 'kimia' ? (
+            <p className="text-sm text-amber-700 dark:text-amber-300">
+              Tidak ada bahan kimia berstok di gudang ini.
+            </p>
           ) : stok.length === 0 ? (
             <div className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900 dark:border-blue-900 dark:bg-blue-900/20 dark:text-blue-100">
               Area ini kosong — belum ada bahan yang diserahkan gudang ke sini, jadi belum ada yang

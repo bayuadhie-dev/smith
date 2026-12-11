@@ -96,6 +96,11 @@ class MaterialUsageItem(db.Model):
     # pemakaian yang tidak berangkat dari permintaan mana pun.
     material_issue_item_id = db.Column(db.Integer, db.ForeignKey('material_issue_items.id'),
                                        nullable=True)
+    # Asal baris ini. Kosong = ikut `MaterialUsage.from_location_id`. Ada karena
+    # satu dokumen pemakaian mengambil dari dua tempat sekaligus: chemical dari
+    # Gudang Chemical, kain dan kemasan dari Area Produksi (pemilik 2026-12-11).
+    from_location_id = db.Column(db.Integer, db.ForeignKey('warehouse_locations.id'),
+                                 nullable=True)
     item_name = db.Column(db.String(255), nullable=False)
     batch_number = db.Column(db.String(100), nullable=True)
     uom = db.Column(db.String(20), nullable=True)
@@ -105,6 +110,7 @@ class MaterialUsageItem(db.Model):
     notes = db.Column(db.String(255), nullable=True)
 
     usage = db.relationship('MaterialUsage', back_populates='items')
+    from_location = db.relationship('WarehouseLocation')
     material = db.relationship('Material')
     product = db.relationship('Product')
 
@@ -116,6 +122,10 @@ class MaterialUsageItem(db.Model):
             'item_code': getattr(barang, 'code', None),
             'item_name': self.item_name, 'batch_number': self.batch_number,
             'uom': self.uom, 'quantity': float(self.quantity or 0),
+            'from_location_id': self.from_location_id,
+            'from_label': (f'{self.from_location.zone.name} / {self.from_location.location_code}'
+                           if self.from_location and getattr(self.from_location, 'zone', None)
+                           else None),
             'unit_cost': float(self.unit_cost or 0), 'total_cost': float(self.total_cost or 0),
             'notes': self.notes,
         }

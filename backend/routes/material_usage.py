@@ -50,17 +50,51 @@ def _waktu(tanggal):
     return datetime.combine(tanggal, datetime.max.time().replace(microsecond=0))
 
 
-def _lokasi_produksi(loc_id):
-    """Lokasi pemakaian harus berada di zona produksi."""
+def _lokasi_aktif(loc_id):
     lok = db.session.get(WarehouseLocation, int(loc_id)) if loc_id else None
     if not lok or not lok.is_active:
         raise PakaiError('Lokasi pemakaian tidak ditemukan atau sudah tidak aktif')
+    return lok
+
+
+def _lokasi_produksi(loc_id):
+    """Lokasi pemakaian harus berada di zona produksi."""
+    lok = _lokasi_aktif(loc_id)
     zona = db.session.get(WarehouseZone, lok.zone_id)
     if not zona or zona.zone_type != 'production':
         raise PakaiError(f'{getattr(zona, "name", "Lokasi itu")} bukan Area Produksi. Bahan '
                          'hanya boleh dipakai dari area produksi - gudang menyerahkannya '
                          'dulu lewat Kirim Barang.')
     return lok
+
+
+def _boleh_dari_gudang(barang):
+    """Chemical boleh dipakai langsung dari gudangnya sendiri.
+
+    Keputusan pemilik 2026-12-11: "Chemical dari gudang chemical. Kain dan
+    bahan kemas dari area produksi (krn harusnya ada staging di awal dari area
+    WH ke Prod)". Kimia memang tidak di-staging - tangki dan drumnya tetap di
+    gudang chemical sampai ditimbang.
+    """
+    return (getattr(barang, 'material_type', '') or '').lower() == 'chemical_materials'
+
+
+def _lokasi_baris(loc_id, barang, bawaan):
+    """Asal satu baris. Kosong = ikut asal dokumennya."""
+    if not loc_id:
+        return bawaan
+    lok = _lokasi_aktif(loc_id)
+    if lok.id == bawaan.id:
+        return lok
+    zona = db.session.get(WarehouseZone, lok.zone_id)
+    if zona and zona.zone_type == 'production':
+        return lok
+    if _boleh_dari_gudang(barang):
+        return lok
+    raise PakaiError(
+        f'{barang.name} diambil dari {getattr(zona, "name", "gudang itu")}, padahal bukan Area '
+        'Produksi. Hanya bahan kimia yang boleh dipakai langsung dari gudangnya; kain dan '
+        'kemasan diserahkan gudang dulu lewat Kirim Barang.')
 
 
 # ─────────────────────────────────────────────
@@ -88,6 +122,7 @@ def pilihan():
     # SPK yang sedang jalan ikut dikirim: pemakaian bahan hampir selalu untuk
     # satu SPK, dan tanpa itu biaya bahan pada WIP batch tidak pernah bertambah.
     from models.batch_scheduling import ProductionBatch
+    from models.product import Material
     from models.production import WorkOrder
     spk = (WorkOrder.query
            .filter(WorkOrder.status.in_(['released', 'in_progress']))
@@ -99,7 +134,25 @@ def pilihan():
         batch.setdefault(b.work_order_id, []).append(
             {'id': b.id, 'batch_number': getattr(b, 'batch_number', None)})
 
-    return jsonify({'area_produksi': [
+    # Gudang (selain area produksi) yang berisi bahan kimia - kimia dipakai
+    # langsung dari sana, tidak lewat staging.
+    gudang_kimia = []
+    for l, z, n in (db.session.query(WarehouseLocation, WarehouseZone,
+                                     db.func.count(Inventory.id))
+                    .join(WarehouseZone, WarehouseZone.id == WarehouseLocation.zone_id)
+                    .join(Inventory, Inventory.location_id == WarehouseLocation.id)
+                    .join(Material, Material.id == Inventory.material_id)
+                    .filter(WarehouseZone.zone_type != 'production',
+                            WarehouseZone.is_active.is_(True),
+                            WarehouseLocation.is_active.is_(True),
+                            Inventory.quantity_on_hand > 0, Inventory.is_active.is_(True),
+                            db.func.lower(Material.material_type) == 'chemical_materials')
+                    .group_by(WarehouseLocation.id, WarehouseZone.id)
+                    .order_by(WarehouseZone.name).all()):
+        gudang_kimia.append({'id': l.id, 'label': f'{z.name} / {l.location_code}',
+                             'item_count': int(n or 0)})
+
+    return jsonify({'gudang_kimia': gudang_kimia, 'area_produksi': [
         {'id': l.id, 'label': f'{z.name} / {l.location_code}',
          'item_count': isi.get(l.id, (0, 0.0))[0],
          'total_qty': round(isi.get(l.id, (0, 0.0))[1], 3)} for l, z in lokasi],
@@ -113,10 +166,16 @@ def pilihan():
 @jwt_required()
 @require_permission('production.view', 'warehouse.view')
 def stok_area(loc_id):
-    """Isi satu area produksi - inilah yang boleh dipakai."""
+    """Isi satu lokasi yang boleh dipakai.
+
+    Area produksi untuk semua barang; gudang lain hanya menampilkan bahan
+    kimianya, karena cuma kimia yang boleh dipakai langsung dari gudang.
+    """
     from models.product import Material, Product
 
-    _lokasi_produksi(loc_id)
+    lok = _lokasi_aktif(loc_id)
+    zona = db.session.get(WarehouseZone, lok.zone_id)
+    hanya_kimia = not (zona and zona.zone_type == 'production')
     baris = []
     for inv in (Inventory.query
                 .filter(Inventory.location_id == loc_id, Inventory.quantity_available > 0,
@@ -125,6 +184,8 @@ def stok_area(loc_id):
         obj = (db.session.get(Material, inv.material_id) if inv.material_id
                else db.session.get(Product, inv.product_id) if inv.product_id else None)
         if obj is None:
+            continue
+        if hanya_kimia and not _boleh_dari_gudang(obj):
             continue
         baris.append({
             'inventory_id': inv.id, 'material_id': inv.material_id, 'product_id': inv.product_id,
@@ -335,9 +396,11 @@ def buat():
             batch_number=(b.get('batch_number') or '').strip() or None,
             uom=b.get('uom') or getattr(barang, 'primary_uom', None), quantity=qty,
             notes=(b.get('notes') or '').strip() or None)
+        asal = _lokasi_baris(b.get('from_location_id'), barang, lok)
+        item.from_location_id = asal.id
         db.session.add(item)
         db.session.flush()
-        satuan, biaya = _potong_stok(lok.id, item, qty, u, user_id)
+        satuan, biaya = _potong_stok(asal.id, item, qty, u, user_id)
         item.unit_cost, item.total_cost = satuan, biaya
         total += biaya
 
@@ -392,7 +455,10 @@ def batalkan(uid):
     reverse_accounting_entries('material_usage', u.id, u.usage_date, user_id,
                                description=f'Pembatalan Pemakaian Barang {u.usage_number}')
     for b in u.items:
-        inv = Inventory.query.filter_by(location_id=u.from_location_id, material_id=b.material_id,
+        # Kembali ke tempat asal BARIS itu, bukan asal dokumennya - sejak satu
+        # dokumen boleh mengambil dari dua tempat, keduanya bisa berbeda.
+        asal_id = b.from_location_id or u.from_location_id
+        inv = Inventory.query.filter_by(location_id=asal_id, material_id=b.material_id,
                                         product_id=b.product_id, batch_number=b.batch_number,
                                         is_active=True).with_for_update().first()
         if inv:
@@ -400,13 +466,13 @@ def batalkan(uid):
             inv.quantity_available = _d(inv.quantity_available) + _d(b.quantity)
         else:
             db.session.add(Inventory(material_id=b.material_id, product_id=b.product_id,
-                                     location_id=u.from_location_id,
+                                     location_id=asal_id,
                                      quantity_on_hand=b.quantity, quantity_available=b.quantity,
                                      batch_number=b.batch_number, stock_status='available',
                                      is_active=True, created_by=user_id))
         record_inventory_transaction(
             transaction_type='material_usage_reversal', direction='in', quantity=float(b.quantity),
-            product_id=b.product_id, material_id=b.material_id, to_location_id=u.from_location_id,
+            product_id=b.product_id, material_id=b.material_id, to_location_id=asal_id,
             batch_number=b.batch_number, reference_type='material_usage_cancel',
             reference_id=u.id, reference_number=u.usage_number,
             unit_cost=float(b.unit_cost or 0), total_cost=float(b.total_cost or 0),
