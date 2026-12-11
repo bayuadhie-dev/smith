@@ -95,6 +95,9 @@ from .bank_transfer import BankTransfer
 from .production_roll import ProductionRoll
 from .petty_cash import PettyCashFund, PettyCashTransaction, PettyCashReplenishment, PettyCashCategoryAccount
 from .material_usage import MaterialUsage, MaterialUsageItem
+from .batch_record import (MasterBatchRecord, MasterBatchRecordItem,  # noqa: F401
+                           MasterBatchRecordStep, BatchRecord,
+                           BatchRecordItem, BatchRecordStep)
 from .purchase_voucher import PurchaseVoucher, PurchaseVoucherAttachment, PurchaseVoucherItem
 from .spc import SPCParameter, SPCProductSpec, SPCSample, SPCMeasurement, SPCControlLimitHistory
 from .accurate import AccurateConfig, AccurateItemMapping, AccurateSyncLog
@@ -208,6 +211,8 @@ __all__ = [
     'PettyCashFund', 'PettyCashTransaction', 'PettyCashReplenishment', 'PettyCashCategoryAccount',
     'PurchaseVoucher', 'PurchaseVoucherItem', 'PurchaseVoucherAttachment',
     'MaterialUsage', 'MaterialUsageItem',
+    'MasterBatchRecord', 'MasterBatchRecordItem', 'MasterBatchRecordStep',
+    'BatchRecord', 'BatchRecordItem', 'BatchRecordStep',
     'BankTransfer', 'ProductionRoll',
     'StockTransfer', 'StockTransferLine', 'StockTransferReceipt', 'StockTransferReceiptLine',
     # Accurate models

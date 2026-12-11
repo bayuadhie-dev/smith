@@ -327,6 +327,8 @@ function SidebarContent({ collapsed = false, onToggleCollapse }: { collapsed?: b
             // Admin Closing yang justru memakainya tiap hari (2026-12-02).
             { name: 'Tutup Batch', href: '/app/production/batch-close', icon: LockClosedIcon },
             { name: 'Laporan Batch', href: '/app/production/batch-records', icon: ClipboardDocumentCheckIcon },
+            { name: 'Batch Record', description: 'Satu lembar per bets: line clearance, penimbangan, prosedur, pH/IR', href: '/app/production/batch-records/lembar', icon: ClipboardDocumentCheckIcon },
+            { name: 'Master Batch Record', description: 'Cetakan terkendali (MBR): formula, langkah, Revision No', href: '/app/production/batch-records/master', icon: ClipboardDocumentCheckIcon },
             { name: 'Pemakaian Barang', description: 'Bahan yang benar-benar dipakai dari Area Produksi', href: '/app/production/material-usages', icon: ArrowsRightLeftIcon },
             { name: 'Stok WIP', href: '/app/production/wip-stock', icon: ArchiveBoxIcon },
             { name: 'Persetujuan Produksi', href: '/app/production/approvals', icon: ClipboardDocumentCheckIcon },
