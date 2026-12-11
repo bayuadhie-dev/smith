@@ -159,11 +159,25 @@ def create_waste_record():
             recorded_by=user_id
         )
         
-        # LOGIC FIX: Deduct stock from Warehouse Inventory (FIFO)
-        # Assuming waste is usually materials. If it's a product, we'd need a product_id.
-        # Check if the category or data provides a material_id
+        # Waste produksi itu RINCIAN dari angka pemakaian, bukan konsumsi
+        # tambahan. Pemilik 2026-12-11 memilih "rincian, bukan tambahan":
+        # angka pemakaian di Tutup Batch SUDAH termasuk waste, dan stoknya
+        # sudah dipotong sebesar angka itu lewat Pemakaian Barang/Material
+        # Issue - memotong lagi di sini membuatnya dobel.
+        #
+        # Waste di luar SPK (rusak di gudang, kedaluwarsa, bongkaran) tidak
+        # punya dokumen pemakaian apa pun, jadi di situ pemotongan stok
+        # memang satu-satunya yang mengeluarkannya dari stok - tetap jalan.
+        #
+        # Sebelum ini jalur pemotongan tidak pernah benar-benar jalan: tidak
+        # satu pun formulir waste mengirim material_id, jadi dobelnya baru
+        # akan muncul begitu kolom bahan ditambahkan ke formulirnya.
         material_id = data.get('material_id')
-        if material_id:
+        if material_id and data.get('work_order_id'):
+            record.notes = ((record.notes or '') +
+                            ('\n' if record.notes else '') +
+                            'Rincian pemakaian SPK - stok tidak dipotong lagi di sini.').strip()
+        elif material_id:
             from utils.fifo_helper import fifo_deduct_stock
             deduction = fifo_deduct_stock(
                 material_id=material_id,

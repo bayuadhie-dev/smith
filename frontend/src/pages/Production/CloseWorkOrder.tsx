@@ -31,6 +31,21 @@ interface ProductionBatchOption {
   admin_closed?: boolean;
 }
 
+interface BarisRekonsiliasi {
+  material_id: number | null;
+  item_code: string | null;
+  item_name: string;
+  uom: string;
+  bom: number;
+  pemakaian: number | null;
+  selisih: number | null;
+  waste_persen: number | null;
+  waste_tercatat: number;
+  waste_satuan_beda: { uom: string; quantity: number }[];
+  produk_bagus: number | null;
+  belum_diisi: number;
+}
+
 interface MaterialIssueRow {
   id: number;
   issue_number: string;
@@ -57,6 +72,9 @@ const SUSUT_CLASS: Record<string, string> = {
   wajar: 'text-emerald-700 dark:text-emerald-300',
 };
 
+const angka = (n: number | null | undefined) =>
+  Number(n || 0).toLocaleString('id-ID', { maximumFractionDigits: 3 });
+
 const kgFmt = (n: number | null | undefined) =>
   `${Number(n || 0).toLocaleString('id-ID', { maximumFractionDigits: 2 })} kg`;
 
@@ -70,7 +88,9 @@ export default function CloseWorkOrder() {
   const [batches, setBatches] = useState<ProductionBatchOption[]>([]);
   const [wasteRecords, setWasteRecords] = useState<WasteRecord[]>([]);
   const [wasteCategories, setWasteCategories] = useState<WasteCategory[]>([]);
-  const [wasteForm, setWasteForm] = useState({ category_id: '', production_batch_id: '', quantity: '', uom: 'KG', reason: '' });
+  const [wasteForm, setWasteForm] = useState({ category_id: '', production_batch_id: '', material_id: '', quantity: '', uom: 'KG', reason: '' });
+  const [rekon, setRekon] = useState<BarisRekonsiliasi[]>([]);
+  const [wasteTanpaBahan, setWasteTanpaBahan] = useState<any[]>([]);
   const [savingWaste, setSavingWaste] = useState(false);
 
   const [materialIssues, setMaterialIssues] = useState<MaterialIssueRow[]>([]);
@@ -92,7 +112,7 @@ export default function CloseWorkOrder() {
       const woRes = await axiosInstance.get(`/api/production/work-orders/${workOrderId}`);
       setWorkOrder(woRes.data.work_order);
 
-      await Promise.all([fetchWaste(), fetchWasteCategories(), fetchBatches(), fetchMaterialIssues(), fetchQcWarnings(), fetchSpunlace()]);
+      await Promise.all([fetchWaste(), fetchWasteCategories(), fetchBatches(), fetchMaterialIssues(), fetchQcWarnings(), fetchSpunlace(), fetchRekon()]);
     } catch (error) {
       console.error(error);
       toast.error('Gagal memuat data SPK');
@@ -118,6 +138,18 @@ export default function CloseWorkOrder() {
       setSpunlace(res.data?.is_spunlace ? res.data : null);
     } catch (error) {
       setSpunlace(null);
+    }
+  };
+
+  const fetchRekon = async () => {
+    // Rekap BOM vs pemakaian untuk seluruh SPK - inilah rekonsiliasi
+    // terhadap lembar MBR/PBR yang diisi tangan di lini.
+    try {
+      const res = await axiosInstance.get(`/api/production/work-orders/${workOrderId}/rekonsiliasi`);
+      setRekon(res.data.baris || []);
+      setWasteTanpaBahan(res.data.waste_tanpa_bahan || []);
+    } catch (error) {
+      console.error(error);
     }
   };
 
@@ -154,13 +186,17 @@ export default function CloseWorkOrder() {
         waste_date: new Date().toISOString(),
         work_order_id: Number(workOrderId),
         production_batch_id: wasteForm.production_batch_id ? Number(wasteForm.production_batch_id) : undefined,
+        // Tanpa bahannya, waste tidak bisa memecah angka pemakaian bahan mana
+        // pun - kolomnya sudah lama ada di tabel tapi tidak pernah dikirim
+        // dari sini, jadi catatan waste lama menggantung tanpa bahan.
+        material_id: wasteForm.material_id ? Number(wasteForm.material_id) : undefined,
         quantity: Number(wasteForm.quantity),
         uom: wasteForm.uom,
         reason: wasteForm.reason || undefined,
       });
       toast.success('Waste tercatat');
-      setWasteForm({ category_id: '', production_batch_id: '', quantity: '', uom: 'KG', reason: '' });
-      await fetchWaste();
+      setWasteForm({ category_id: '', production_batch_id: '', material_id: '', quantity: '', uom: 'KG', reason: '' });
+      await Promise.all([fetchWaste(), fetchRekon()]);
     } catch (error: any) {
       toast.error(error?.response?.data?.error || 'Gagal mencatat waste');
     } finally {
@@ -430,7 +466,12 @@ export default function CloseWorkOrder() {
       {/* Section 3: Waste */}
       <div className="bg-white dark:bg-gray-800 shadow rounded-lg p-6">
         <h2 className="text-lg font-medium text-gray-900 dark:text-white mb-4">3. Waste / Reject</h2>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 mb-4">
+        <p className="mb-3 text-sm text-gray-500 dark:text-gray-400">
+          Waste di sini <strong>rincian</strong> dari angka pemakaian, bukan tambahan: stoknya sudah
+          keluar lewat Pemakaian Barang sebesar angka pemakaian yang sudah termasuk waste. Pilih
+          bahannya supaya bisa dipecah di tabel rekonsiliasi di bawah.
+        </p>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 mb-4">
           <select
             className="input-field"
             value={wasteForm.category_id}
@@ -449,6 +490,21 @@ export default function CloseWorkOrder() {
             <option value="">Batch (opsional)...</option>
             {batches.map((b) => (
               <option key={b.id} value={b.id}>{b.batch_number}</option>
+            ))}
+          </select>
+          <select
+            className="input-field"
+            value={wasteForm.material_id}
+            onChange={(e) => {
+              const b = rekon.find((r) => String(r.material_id) === e.target.value);
+              setWasteForm({ ...wasteForm, material_id: e.target.value, uom: b ? b.uom : wasteForm.uom });
+            }}
+          >
+            <option value="">Bahan (biar bisa direkap)...</option>
+            {rekon.filter((r) => r.material_id).map((r) => (
+              <option key={r.material_id} value={String(r.material_id)}>
+                {r.item_code ? `${r.item_code} - ` : ''}{r.item_name}
+              </option>
             ))}
           </select>
           <NumberInput
@@ -505,10 +561,89 @@ export default function CloseWorkOrder() {
         )}
       </div>
 
-      {/* Section 4: Packing List */}
+      {/* Section 4: Rekonsiliasi pemakaian terhadap lembar MBR/PBR */}
+      <div className="bg-white dark:bg-gray-800 shadow rounded-lg p-6">
+        <h2 className="text-lg font-medium text-gray-900 dark:text-white mb-1">4. Rekonsiliasi Pemakaian</h2>
+        <p className="mb-4 text-sm text-gray-500 dark:text-gray-400">
+          BOM dibanding pemakaian nyata untuk seluruh SPK. Angka pemakaian sudah termasuk waste,
+          jadi selisihnya terhadap BOM itulah wastenya. Diisi dari lembar MBR/PBR yang sudah
+          selesai di lini.
+        </p>
+        {rekon.length === 0 ? (
+          <div className="text-sm text-gray-400">
+            Belum ada rincian bahan — muat BOM di Tutup Batch dulu.
+          </div>
+        ) : (
+          <div className="table-container">
+            <table className="table">
+              <thead>
+                <tr>
+                  <th>Bahan</th>
+                  <th className="text-right">BOM</th>
+                  <th className="text-right">Pemakaian</th>
+                  <th className="text-right">Produk bagus</th>
+                  <th className="text-right">Waste tercatat</th>
+                  <th className="text-right">Selisih</th>
+                  <th className="text-right" title="Selisih dibagi BOM">Waste</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
+                {rekon.map((r, i) => (
+                  <tr key={r.material_id ?? `n${i}`}>
+                    <td>
+                      {r.item_code ? `${r.item_code} - ` : ''}{r.item_name}
+                      {r.belum_diisi > 0 && (
+                        <span className="ml-2 text-xs text-amber-600 dark:text-amber-400">
+                          {r.belum_diisi} batch belum diisi
+                        </span>
+                      )}
+                      {r.waste_satuan_beda.length > 0 && (
+                        <div className="text-xs text-amber-600 dark:text-amber-400">
+                          Waste bersatuan lain, tidak ikut dipecah:{' '}
+                          {r.waste_satuan_beda.map((w) => `${angka(w.quantity)} ${w.uom}`).join(', ')}
+                        </div>
+                      )}
+                    </td>
+                    <td className="text-right tabular-nums">{angka(r.bom)} {r.uom}</td>
+                    <td className="text-right tabular-nums">
+                      {r.pemakaian === null ? '—' : `${angka(r.pemakaian)} ${r.uom}`}
+                    </td>
+                    <td className="text-right tabular-nums text-gray-500 dark:text-gray-400">
+                      {r.produk_bagus === null ? '—' : angka(r.produk_bagus)}
+                    </td>
+                    <td className="text-right tabular-nums text-gray-500 dark:text-gray-400">
+                      {r.waste_tercatat ? angka(r.waste_tercatat) : '—'}
+                    </td>
+                    <td className={`text-right tabular-nums ${
+                      r.selisih === null ? '' : r.selisih > 0
+                        ? 'text-amber-700 dark:text-amber-400'
+                        : r.selisih < 0 ? 'text-blue-700 dark:text-blue-400' : ''}`}>
+                      {r.selisih === null ? '—' : `${r.selisih > 0 ? '+' : ''}${angka(r.selisih)}`}
+                    </td>
+                    <td className="text-right tabular-nums">
+                      {r.waste_persen === null
+                        ? '—'
+                        : `${r.waste_persen > 0 ? '+' : ''}${r.waste_persen.toFixed(2)}%`}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {wasteTanpaBahan.length > 0 && (
+          <p className="mt-3 text-sm text-amber-700 dark:text-amber-400">
+            {wasteTanpaBahan.length} catatan waste SPK ini belum menyebut bahannya
+            ({wasteTanpaBahan.map((w) => w.record_number).join(', ')}), jadi tidak bisa dipecah
+            per bahan di tabel ini.
+          </p>
+        )}
+      </div>
+
+      {/* Section 5: Packing List */}
       {!spunlace && (
       <div className="bg-white dark:bg-gray-800 shadow rounded-lg p-6">
-        <h2 className="text-lg font-medium text-gray-900 dark:text-white mb-4">4. Packing List</h2>
+        <h2 className="text-lg font-medium text-gray-900 dark:text-white mb-4">5. Packing List</h2>
         {packPerCarton > 0 ? (
           <PackingListTab
             workOrderId={Number(workOrderId)}

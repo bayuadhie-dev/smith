@@ -26,6 +26,9 @@ interface Props {
   onViewInventory?: (item: BomTreeItem) => void;
 }
 
+const bulat = (n: number) =>
+  n.toLocaleString('id-ID', { maximumFractionDigits: 3 });
+
 function buildChildrenMap(items: BomTreeItem[]) {
   const map: Record<string, BomTreeItem[]> = {};
   items.forEach((item) => {
@@ -52,6 +55,19 @@ function TreeNode({
   const [expanded, setExpanded] = useState(true);
   const children = childrenMap[String(item.id)] || [];
   const isSubAssembly = item.item_type === 'wip_sub_assembly';
+
+  // Pemakaian yang diketik SUDAH termasuk waste (pemilik 2026-12-11: "harus
+  // ada 1 angka pemakaian di produk bagus + waste nya"), jadi selisihnya
+  // terhadap BOM itulah wastenya - "kolom yield diganti kolom waste =
+  // selisih dibagi BOM". Dihitung sambil mengetik supaya kelihatan sebelum
+  // disimpan, bukan sesudah batchnya ditutup.
+  const ketik = actualValues[item.id];
+  const pakai = ketik === '' || ketik == null
+    ? (item.quantity_actual ?? null)
+    : Number(ketik);
+  const selisih = pakai === null || Number.isNaN(pakai) ? null : pakai - item.quantity_planned;
+  const wastePersen = selisih === null || item.quantity_planned <= 0
+    ? null : (selisih / item.quantity_planned) * 100;
 
   return (
     <div>
@@ -109,6 +125,18 @@ function TreeNode({
             value={actualValues[item.id] ?? ''}
             onChange={(e) => onChangeActual(item.id, e.target.value)}
           />
+          <span className={`w-24 text-right text-sm tabular-nums ${
+            selisih === null ? 'text-gray-300 dark:text-gray-600'
+              : selisih > 0 ? 'text-amber-700 dark:text-amber-400'
+              : selisih < 0 ? 'text-blue-700 dark:text-blue-400'
+              : 'text-gray-500 dark:text-gray-400'}`}>
+            {selisih === null ? '—' : `${selisih > 0 ? '+' : ''}${bulat(selisih)}`}
+          </span>
+          <span className={`w-20 text-right text-sm tabular-nums ${
+            wastePersen === null ? 'text-gray-300 dark:text-gray-600'
+              : 'text-gray-600 dark:text-gray-300'}`}>
+            {wastePersen === null ? '—' : `${wastePersen > 0 ? '+' : ''}${wastePersen.toFixed(2)}%`}
+          </span>
         </div>
       </div>
       {expanded && children.map((child) => (
@@ -128,9 +156,12 @@ export default function WorkOrderBomActualTree({ items, actualValues, onChangeAc
 
   return (
     <div>
-      <div className="flex justify-between text-xs font-medium text-gray-500 uppercase pb-2 border-b border-gray-200 dark:border-gray-700 dark:text-gray-400">
-        <span>Bahan</span>
-        <span>Rencana / Aktual</span>
+      <div className="flex items-center text-xs font-medium text-gray-500 uppercase pb-2 border-b border-gray-200 dark:border-gray-700 dark:text-gray-400">
+        <span className="flex-1">Bahan</span>
+        <span className="w-28 text-right">BOM</span>
+        <span className="w-28 pl-3">Pemakaian</span>
+        <span className="w-24 pl-3 text-right">Selisih</span>
+        <span className="w-20 pl-3 text-right" title="Selisih dibagi BOM">Waste</span>
       </div>
       {roots.map((item) => (
         <TreeNode key={item.id} item={item} childrenMap={childrenMap} actualValues={actualValues} onChangeActual={onChangeActual} onViewInventory={onViewInventory} />

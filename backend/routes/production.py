@@ -3052,6 +3052,111 @@ def cancel_batch_confirmation(batch_id):
         return jsonify({'error': str(e)}), 500
 
 
+def _rekonsiliasi_wo(wo):
+    """Rekap BOM vs pemakaian nyata untuk SELURUH SPK, per bahan.
+
+    Pemilik 2026-12-11: "MBR dan PBR itu ga perlu ada di ERP, ketika MBR dan
+    PBR selesai di record manual baru rekonsiliasi terhadap Tutup SPK." Jadi
+    lembar batch record tetap kertas; yang direkonsiliasi di sini angkanya.
+
+    Pemakaian itu SATU angka yang sudah termasuk waste ("harus ada 1 angka
+    pemakaian di produk bagus + waste nya"), dan catatan waste dipakai untuk
+    MEMECAH angka itu - bukan ditambahkan lagi, supaya tidak dobel:
+
+        pemakaian  = produk bagus + waste
+        selisih    = pemakaian - BOM
+        waste%     = selisih / BOM
+
+    Waste dengan satuan berbeda dari satuan BOM-nya tidak dikurangkan diam-diam
+    (waste direkam default KG sementara BOM bisa PCS/ROL) - dilaporkan sebagai
+    `waste_satuan_beda` supaya kelihatan, bukan dihitung ngawur.
+    """
+    from models.waste import WasteRecord
+
+    items = WorkOrderBOMItem.query.filter(
+        WorkOrderBOMItem.work_order_id == wo.id,
+        WorkOrderBOMItem.item_type != 'wip_sub_assembly',
+    ).order_by(WorkOrderBOMItem.line_number).all()
+
+    # Waste per bahan untuk SPK ini. Hanya yang punya material_id - sebelum
+    # 2026-12-11 formulir waste di Tutup SPK tidak pernah mengirim material_id,
+    # jadi catatan lama tidak bisa dikaitkan ke bahan mana pun.
+    waste_per_bahan = {}
+    waste_tanpa_bahan = []
+    for w in WasteRecord.query.filter(WasteRecord.work_order_id == wo.id).all():
+        if not w.material_id:
+            waste_tanpa_bahan.append({
+                'record_number': w.record_number,
+                'quantity': float(w.quantity or 0), 'uom': w.uom,
+                'category': w.category.name if w.category else None,
+            })
+            continue
+        d = waste_per_bahan.setdefault(w.material_id, {})
+        d[w.uom] = d.get(w.uom, 0.0) + float(w.quantity or 0)
+
+    baris = {}
+    for i in items:
+        # Bahan ketik-bebas tidak punya material_id, jadi dikelompokkan per
+        # kode/nama supaya tetap terekap dan tidak hilang dari tabelnya.
+        kunci = ('m', i.material_id) if i.material_id else ('n', i.item_code or i.item_name)
+        r = baris.get(kunci)
+        if not r:
+            r = baris[kunci] = {
+                'material_id': i.material_id, 'item_code': i.item_code,
+                'item_name': i.item_name, 'uom': i.uom,
+                'bom': 0.0, 'pemakaian': 0.0, 'belum_diisi': 0, 'jumlah_baris': 0,
+            }
+        r['jumlah_baris'] += 1
+        r['bom'] += float(i.quantity_planned or 0)
+        if i.quantity_actual is None:
+            r['belum_diisi'] += 1
+        else:
+            r['pemakaian'] += float(i.quantity_actual)
+
+    hasil = []
+    for r in baris.values():
+        bom, pakai = r['bom'], r['pemakaian']
+        lengkap = r['belum_diisi'] == 0
+        waste = waste_per_bahan.get(r['material_id'], {}) if r['material_id'] else {}
+        waste_sesuai = float(waste.get(r['uom'], 0) or 0)
+        waste_beda = [{'uom': u, 'quantity': q} for u, q in waste.items() if u != r['uom']]
+        selisih = (pakai - bom) if lengkap else None
+        hasil.append({
+            **{k: v for k, v in r.items() if k != 'jumlah_baris'},
+            'pemakaian': pakai if lengkap else None,
+            'selisih': selisih,
+            # Kolom waste% menggantikan yield (pemilik 2026-12-11: "kolom yield
+            # diganti kolom waste = selisih dibagi BOM").
+            'waste_persen': (round(selisih / bom * 100, 2)
+                             if (selisih is not None and bom > 0) else None),
+            'waste_tercatat': waste_sesuai,
+            'waste_satuan_beda': waste_beda,
+            'produk_bagus': (pakai - waste_sesuai) if lengkap else None,
+        })
+
+    return {
+        'work_order_id': wo.id, 'wo_number': wo.wo_number,
+        'baris': hasil,
+        'waste_tanpa_bahan': waste_tanpa_bahan,
+        'total': {
+            'bom': round(sum(r['bom'] for r in hasil), 4),
+            'bahan': len(hasil),
+            'belum_diisi': sum(1 for r in hasil if r['pemakaian'] is None),
+        },
+    }
+
+
+@production_bp.route('/work-orders/<int:id>/rekonsiliasi', methods=['GET'])
+@jwt_required()
+@require_permission('work_orders.view')
+def rekonsiliasi_work_order(id):
+    """Rekap untuk halaman Tutup SPK - lihat _rekonsiliasi_wo()."""
+    wo = db.session.get(WorkOrder, id)
+    if not wo:
+        return jsonify({'error': 'Work order tidak ditemukan'}), 404
+    return jsonify(_rekonsiliasi_wo(wo)), 200
+
+
 def _check_closing_requirements(wo):
     """Gate untuk 'Tutup SPK' (lihat routes untuk halaman Tutup SPK) - hanya berlaku untuk
     WO barang jadi (product.material_type == 'finished_goods'). WO tahap WIP/Premix/Waste
