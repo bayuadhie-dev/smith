@@ -7,8 +7,8 @@ Istilah pabriknya (pemilik 2026-12-11):
     kopian batch record          satu lembar terisi untuk satu bets.
 
 Kodenya berpola MBR-<produk>-<no urut> dan PBR-<produk>-<no urut>; segmen
-tengahnya produk atau mereknya ("MBR-IDM = IDM itu indomaret", "MBF = makam
-beta farma/octenic"). Dua kertas MBR-IDM-01 dan PBR-MBF-01 itu karena itu dua
+tengahnya produk atau mereknya ("MBR-IDM = IDM itu indomaret", "MBF = Mahakam
+Beta Farma", merek Octenic). Dua kertas MBR-IDM-01 dan PBR-MBF-01 itu karena itu dua
 PRODUK yang berbeda - "yg kamu lihat bukan pasangannya".
 
 IDENTITAS LEMBARNYA ADALAH NOMOR BATCH - "setiap kopian batch record identitas

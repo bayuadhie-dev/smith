@@ -7,10 +7,10 @@
  *   MBR-<produk>-<no urut>   cetakan mixing/produksi
  *   PBR-<produk>-<no urut>   cetakan pengemasan
  *
- * Segmen tengahnya produk atau mereknya ("IDM itu indomaret", "MBF = makam
- * beta farma/octenic") - jadi MBR-IDM-01 dan PBR-MBF-01 itu dua produk yang
- * berbeda, "yg kamu lihat bukan pasangannya". Satu cetakan punya Revision No
- * sendiri.
+ * Segmen tengahnya produk atau mereknya ("IDM itu indomaret", "MBF =
+ * Mahakam Beta Farma", merek Octenic) - jadi MBR-IDM-01 dan PBR-MBF-01 itu
+ * dua produk yang berbeda, "yg kamu lihat bukan pasangannya". Satu cetakan
+ * punya Revision No sendiri.
  *
  * Formulanya diketik sekali: persentase DAN jumlah kiloan untuk ukuran bets
  * baku (pemilik: "sudah diketik juga jumlah kiloan dalam ukuran batch yang

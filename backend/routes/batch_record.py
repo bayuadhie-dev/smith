@@ -7,7 +7,7 @@ awalannya ditentukan tahapnya:
     PBR-<produk>-<no urut>   cetakan pengemasan
 
 Segmen tengahnya produk atau mereknya: "MBR-IDM = IDM itu indomaret",
-"MBF = makam beta farma/octenic". Jadi MBR-IDM-01 dan PBR-MBF-01 yang terlihat
+"MBF = Mahakam Beta Farma" (Octenic). Jadi MBR-IDM-01 dan PBR-MBF-01 yang terlihat
 di kertas itu dua PRODUK yang berbeda - "yg kamu lihat bukan pasangannya" -
 bukan lembar mixing dan lembar kemasan untuk satu bets.
 

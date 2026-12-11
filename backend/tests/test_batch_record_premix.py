@@ -164,7 +164,7 @@ def test_kode_tanpa_nomor_urut_ditolak(client, auth_headers):
 def test_mbr_dan_pbr_produk_beda_bukan_pasangan(client, auth_headers, formula):
     """Pemilik: "yg kamu lihat bukan pasangannya".
 
-    MBR-IDM-01 itu Indomaret, PBR-MBF-01 itu Makam Beta Farma/Octenic - dua
+    MBR-IDM-01 itu Indomaret, PBR-MBF-01 itu Mahakam Beta Farma (Octenic) - dua
     produk. Yang memasangkan lembar cuma nomor batch, dan nomor batch yang sama
     boleh dipakai di cetakan berbeda justru supaya bisa dipasangkan.
     """
