@@ -168,22 +168,35 @@ def _dict(t, full=False):
     return d
 
 
-def _already_transferred(source_type, source_id, material_id, product_id, from_location_id=None):
+def _already_transferred(source_type, source_id, material_id, product_id, from_location_id=None,
+                         abaikan_transfer_id=None):
+    """`abaikan_transfer_id`: lihat catatan di _dalam_jalan()."""
     q = db.session.query(db.func.coalesce(db.func.sum(StockTransferLine.quantity), 0)).join(StockTransfer).filter(
         StockTransfer.source_type == source_type, StockTransfer.source_id == source_id,
         StockTransfer.status.notin_(('cancelled', 'returned')))
+    if abaikan_transfer_id:
+        q = q.filter(StockTransfer.id != abaikan_transfer_id)
     if from_location_id:
         q = q.filter(StockTransfer.from_location_id == from_location_id)
     q = q.filter(StockTransferLine.material_id == material_id) if material_id else q.filter(StockTransferLine.product_id == product_id)
     return _d(q.scalar())
 
 
-def _dalam_jalan(source_type, source_id, material_id, product_id, from_location_id=None):
-    """Qty yang sudah dikirim tapi belum diterima untuk satu dokumen sumber."""
+def _dalam_jalan(source_type, source_id, material_id, product_id, from_location_id=None,
+                 abaikan_transfer_id=None):
+    """Qty yang sudah dikirim tapi belum diterima untuk satu dokumen sumber.
+
+    `abaikan_transfer_id` dipakai saat MENGUBAH sebuah draft: baris draft itu
+    sendiri sudah terhitung di sini, jadi tanpa dikecualikan, menyimpan ulang
+    dokumen yang sama tanpa mengubah apa pun akan ditolak karena sisanya
+    seolah habis terpakai oleh dirinya sendiri.
+    """
     q = (db.session.query(StockTransferLine)
          .join(StockTransfer, StockTransfer.id == StockTransferLine.transfer_id)
          .filter(StockTransfer.source_type == source_type, StockTransfer.source_id == source_id,
                  StockTransfer.status.in_(('draft', 'shipped', 'partial'))))
+    if abaikan_transfer_id:
+        q = q.filter(StockTransfer.id != abaikan_transfer_id)
     if from_location_id:
         q = q.filter(StockTransfer.from_location_id == from_location_id)
     q = q.filter(StockTransferLine.material_id == material_id) if material_id \
@@ -191,7 +204,7 @@ def _dalam_jalan(source_type, source_id, material_id, product_id, from_location_
     return sum((_d(l.quantity) - _d(l.received_quantity) for l in q.all()), Decimal('0'))
 
 
-def _sisa_dokumen(source_type, source_id, from_location_id=None):
+def _sisa_dokumen(source_type, source_id, from_location_id=None, abaikan_transfer_id=None):
     """Sisa yang belum dipindahkan per barang untuk satu dokumen sumber.
 
     Angka yang SAMA dengan yang dipakai mengisi layar - dipakai juga untuk
@@ -213,7 +226,8 @@ def _sisa_dokumen(source_type, source_id, from_location_id=None):
         # Yang masih harus dikurangi cuma yang sudah dikirim tapi belum
         # diterima - barangnya sudah keluar gudang, belum sampai produksi.
         for mid, pid in list(sisa):
-            sisa[(mid, pid)] -= _dalam_jalan(source_type, source_id, mid, pid, from_location_id)
+            sisa[(mid, pid)] -= _dalam_jalan(source_type, source_id, mid, pid, from_location_id,
+                                             abaikan_transfer_id)
         return sisa
     elif source_type == 'grn':
         g = db.session.get(GoodsReceivedNote, source_id)
@@ -231,7 +245,8 @@ def _sisa_dokumen(source_type, source_id, from_location_id=None):
         if wo:
             sisa[(None, wo.product_id)] = _d(wo.quantity_good or wo.quantity_produced or 0)
     for (mid, pid) in list(sisa):
-        sisa[(mid, pid)] -= _already_transferred(source_type, source_id, mid, pid, from_location_id)
+        sisa[(mid, pid)] -= _already_transferred(source_type, source_id, mid, pid, from_location_id,
+                                                abaikan_transfer_id)
     return sisa
 
 
@@ -329,8 +344,15 @@ def daftar_pemindahan():
 @jwt_required()
 @require_permission('warehouse.view')
 def sources():
-    """Permintaan Barang dan Penerimaan Barang (GRN) yang masih punya qty belum dipindahkan."""
+    """Permintaan Barang dan Penerimaan Barang (GRN) yang masih punya qty belum dipindahkan.
+
+    `?abaikan=<id transfer>` mengecualikan satu pemindahan dari hitungan "sudah
+    dipindahkan". Dipakai layar saat MENGUBAH sebuah draft: barisnya sendiri
+    sudah terhitung, jadi tanpa ini sisanya tampak 0 dan draftnya tidak bisa
+    disimpan ulang.
+    """
     from models.purchasing import GoodsReceivedNote
+    abaikan = request.args.get('abaikan', type=int)
     out = []
     for mi in MaterialIssue.query.filter(MaterialIssue.status.in_(['pending', 'approved', 'issued'])).order_by(MaterialIssue.id.desc()).limit(200).all():
         lines = []
@@ -340,7 +362,8 @@ def sources():
             # menawarkan qty-nya lagi di sini berarti memindahkan barang untuk
             # permintaan yang sudah dilayani - dua kali untuk satu permintaan.
             rem = (_d(it.required_quantity) - _d(it.issued_quantity)
-                   - _already_transferred('material_issue', mi.id, it.material_id, it.product_id))
+                   - _already_transferred('material_issue', mi.id, it.material_id,
+                                          it.product_id, abaikan_transfer_id=abaikan))
             if rem > 0 and (it.material_id or it.product_id):
                 item = db.session.get(Material, it.material_id) if it.material_id else db.session.get(Product, it.product_id)
                 lines.append({'material_id': it.material_id, 'product_id': it.product_id, 'item_code': getattr(item, 'code', None),
@@ -357,7 +380,8 @@ def sources():
         for it in g.items:
             if not it.location_id or not (it.material_id or it.product_id):
                 continue
-            rem = _d(it.quantity_accepted) - _already_transferred('grn', g.id, it.material_id, it.product_id)
+            rem = _d(it.quantity_accepted) - _already_transferred(
+                'grn', g.id, it.material_id, it.product_id, abaikan_transfer_id=abaikan)
             if rem <= 0:
                 continue
             # Baris penerimaan tidak menyimpan kode barang sendiri - kodenya
@@ -382,7 +406,8 @@ def sources():
         if not wo or wo.status != 'completed' or not wo.product:
             continue
         qty = _d(wo.quantity_good or wo.quantity_produced or 0)
-        rem = qty - _already_transferred('packing_list', pl.id, None, wo.product_id)
+        rem = qty - _already_transferred('packing_list', pl.id, None, wo.product_id,
+                                         abaikan_transfer_id=abaikan)
         if rem > 0:
             out.append({'source_type': 'packing_list', 'source_id': pl.id, 'key': f'packing_list:{pl.id}',
                         'source_number': f'Packing List {wo.wo_number}', 'spk_number': wo.wo_number,
@@ -618,6 +643,120 @@ def create_transfer():
         current_app.logger.exception('Gagal membuat pemindahan barang')
         return jsonify({'error': 'Pemindahan gagal disimpan. Periksa isian barang dan gudangnya; '
                                  'kalau tetap gagal, laporkan nomor waktunya supaya bisa dilacak di log.'}), 500
+
+
+@stock_transfer_bp.route('/<int:tid>', methods=['PUT'])
+@jwt_required()
+@require_permission('warehouse.edit')
+def update_transfer(tid):
+    """Ubah pemindahan yang masih draft.
+
+    Sampai 2026-12-11 modul ini tidak punya endpoint ubah sama sekali: satu
+    angka salah ketik hanya bisa dibatalkan lalu diketik ulang dari nol.
+
+    Hanya selagi 'draft'. Begitu dikirim, stoknya sudah berpindah - mengubah
+    barisnya di situ akan membuat dokumennya tidak lagi menggambarkan barang
+    yang benar-benar keluar gudang.
+
+    Dokumen sumbernya tidak bisa diganti. Pemindahan atas Permintaan A yang
+    diubah jadi atas Permintaan B itu dokumen lain, bukan dokumen yang sama
+    yang dibetulkan - dan sisa kedua dokumennya ikut bergeser diam-diam.
+    """
+    try:
+        t = db.session.get(StockTransfer, tid)
+        if not t:
+            return jsonify({'error': 'Pemindahan tidak ditemukan'}), 404
+        if t.status != 'draft':
+            return jsonify({'error': f'Pemindahan {t.transfer_number} berstatus '
+                                     f'{STATUS_KIRIM.get(t.status, t.status)} - yang bisa diubah '
+                                     'hanya yang masih draft'}), 409
+
+        d = request.get_json() or {}
+        if ('source_type' in d and (d.get('source_type') or 'manual') != t.source_type) or                 ('source_id' in d and d.get('source_id') != t.source_id):
+            return jsonify({'error': 'Dokumen sumber tidak bisa diganti - batalkan '
+                                     'pemindahan ini lalu buat yang baru'}), 400
+
+        frm = d.get('from_location_id', t.from_location_id)
+        to = d.get('to_location_id', t.to_location_id)
+        if not frm or not to:
+            return jsonify({'error': 'Pilih gudang/lokasi asal dan tujuan'}), 400
+        if int(frm) == int(to):
+            return jsonify({'error': 'Lokasi asal dan tujuan tidak boleh sama'}), 400
+        for loc_id, label in ((frm, 'asal'), (to, 'tujuan')):
+            loc = db.session.get(WarehouseLocation, int(loc_id))
+            if not loc:
+                return jsonify({'error': f'Gudang/lokasi {label} tidak ditemukan'}), 400
+            if not loc.is_active:
+                return jsonify({'error': f'Gudang/lokasi {label} sudah tidak aktif'}), 400
+
+        tanggal = t.transfer_date
+        if 'transfer_date' in d:
+            tanggal = tanggal_dokumen(d.get('transfer_date'))
+            if d.get('transfer_date') and not tanggal:
+                return jsonify({'error': 'Tanggal pemindahan tidak valid'}), 400
+            tanggal = (tanggal.date() if hasattr(tanggal, 'date') else tanggal) or t.transfer_date
+            if tanggal > get_local_now().date():
+                return jsonify({'error': 'Tanggal pemindahan tidak boleh di masa depan'}), 400
+
+        lines_in = d.get('lines')
+        if lines_in is not None and not lines_in:
+            return jsonify({'error': 'Minimal satu barang'}), 400
+
+        # Sisa dokumen sumbernya diperiksa ulang TANPA menghitung draft ini
+        # sendiri - barisnya sudah masuk hitungan, jadi tanpa dikecualikan
+        # menyimpan ulang tanpa mengubah apa pun pun akan ditolak.
+        sisa = (_sisa_dokumen(t.source_type, t.source_id, int(frm), abaikan_transfer_id=t.id)
+                if t.source_type not in ('manual', 'production_return') else None)
+
+        baris_baru = []
+        if lines_in is not None:
+            diminta = {}
+            for l in lines_in:
+                qty = _d(l.get('quantity'))
+                mid, pid = l.get('material_id'), l.get('product_id')
+                if qty <= 0 or not (mid or pid):
+                    return jsonify({'error': 'Setiap baris butuh barang dan qty lebih dari 0'}), 400
+                if mid and pid:
+                    return jsonify({'error': 'Satu baris tidak boleh sekaligus bahan dan produk'}), 400
+                barang = db.session.get(Material, int(mid)) if mid else db.session.get(Product, int(pid))
+                if not barang:
+                    return jsonify({'error': f'Barang pada baris "{l.get("item_name") or "-"}" '
+                                             'tidak ditemukan'}), 400
+                if sisa is not None:
+                    k = (int(mid) if mid else None, int(pid) if pid else None)
+                    diminta[k] = diminta.get(k, Decimal('0')) + qty
+                    if diminta[k] > sisa.get(k, Decimal('0')) + Q:
+                        return jsonify({'error': f'{barang.name}: sisa yang belum dipindahkan dari '
+                                                 f'{t.source_number} hanya '
+                                                 f'{float(sisa.get(k, 0)):g} {barang.primary_uom or ""}'
+                                                 .strip()}), 400
+                baris_baru.append(StockTransferLine(
+                    material_id=mid, product_id=pid,
+                    item_code=l.get('item_code') or barang.code,
+                    item_name=l.get('item_name') or barang.name,
+                    uom=l.get('uom') or barang.primary_uom, quantity=qty,
+                    batch_number=l.get('batch_number') or None))
+
+        t.transfer_date = tanggal
+        t.from_location_id = int(frm)
+        t.to_location_id = int(to)
+        if 'notes' in d:
+            t.notes = d.get('notes') or None
+        if lines_in is not None:
+            for l in list(t.lines):
+                db.session.delete(l)
+            db.session.flush()
+            for l in baris_baru:
+                t.lines.append(l)
+
+        db.session.commit()
+        return jsonify({'message': f'Pemindahan {t.transfer_number} tersimpan',
+                        **_dict(t, full=True)}), 200
+    except Exception:
+        db.session.rollback()
+        current_app.logger.exception('Gagal mengubah pemindahan barang')
+        return jsonify({'error': 'Perubahan gagal disimpan. Periksa isian barang dan gudangnya; '
+                                 'kalau tetap gagal, laporkan jamnya supaya bisa dilacak di log.'}), 500
 
 
 @stock_transfer_bp.route('/<int:tid>/ship', methods=['POST'])

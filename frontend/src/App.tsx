@@ -563,6 +563,7 @@ function AppChildRoutes() {
                 <Route path="warehouse/adjustments/:id" element={<AdjustmentDetail />} />
                 <Route path="warehouse/transfers" element={<TransferHub />} />
                 <Route path="warehouse/transfers/new" element={<StockTransferForm />} />
+                <Route path="warehouse/transfers/:id/edit" element={<StockTransferForm />} />
                 <Route path="warehouse/transfers/receive" element={<TransferHub />} />
                 <Route path="warehouse/transfers/receive/new" element={<TerimaBarangForm />} />
                 <Route path="warehouse/transfers/:id" element={<StockTransferDetail />} />
@@ -713,6 +714,7 @@ function AppChildRoutes() {
                 <Route path="production/material-issues" element={<MaterialIssueList />} />
                 <Route path="production/material-issues/shortages" element={<MaterialIssueShortages />} />
                 <Route path="production/material-issues/new" element={<MaterialIssueForm />} />
+                <Route path="production/material-issues/:id/edit" element={<MaterialIssueForm />} />
                 <Route path="production/material-issues/:id" element={<MaterialIssueDetail />} />
                 <Route path="production/material-usages" element={<MaterialUsageList />} />
                 <Route path="production/material-usages/new" element={<MaterialUsageForm />} />

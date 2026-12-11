@@ -51,6 +51,8 @@ export default function StockTransferDetail() {
               </button>
             )}
             {t.status === 'draft' && <>
+              <Link to={`/app/warehouse/transfers/${t.id}/edit`}
+                    className="rounded-md border border-gray-300 px-3 py-1.5 text-sm dark:border-gray-600 dark:text-gray-200">Ubah</Link>
               <button disabled={busy} onClick={async () => { if (await confirmDialog('Kirim barang? Stok langsung keluar dari gudang asal dan menunggu diterima di tujuan.')) act('ship', {}, 'Dikirim') }} className="rounded-md bg-emerald-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-800 disabled:opacity-50">Kirim barang</button>
               <button disabled={busy} onClick={async () => { if (await confirmDialog('Batalkan draft pemindahan ini?')) act('cancel', {}, 'Dibatalkan') }} className="rounded-md border border-gray-300 px-3 py-1.5 text-sm dark:border-gray-600 dark:text-gray-200">Batalkan</button>
             </>}

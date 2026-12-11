@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react'
 import { useParams, useNavigate, Link } from 'react-router-dom'
 import {
+  PencilSquareIcon,
   ArrowLeftIcon,
   CheckCircleIcon,
   XCircleIcon,
@@ -330,6 +331,13 @@ const MaterialIssueDetail: React.FC = () => {
             <div className="flex gap-2 flex-wrap">
               {issue.status === 'pending' && (
                 <>
+                  <Link
+                    to={`/app/production/material-issues/${issue.id}/edit`}
+                    className="btn btn-secondary flex items-center gap-2"
+                  >
+                    <PencilSquareIcon className="h-5 w-5" />
+                    Ubah
+                  </Link>
                   <button
                     onClick={handleApprove}
                     disabled={actionLoading}

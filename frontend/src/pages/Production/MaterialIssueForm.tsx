@@ -27,7 +27,7 @@
  * Accurate karena Accurate memang tidak mengenal SPK.
  */
 import { useEffect, useMemo, useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { MagnifyingGlassIcon, TrashIcon } from '@heroicons/react/24/outline'
 import axiosInstance from '../../utils/axiosConfig'
 import SearchableSelect from '../../components/SearchableSelect'
@@ -56,6 +56,11 @@ const angka = (n: number, d = 4) => n.toLocaleString('id-ID', { maximumFractionD
 
 export default function MaterialIssueForm() {
   const navigate = useNavigate()
+  // Mode ubah: /material-issues/:id/edit. Hanya yang masih draft ('pending')
+  // yang boleh - setelah di-approve stoknya sudah dipesan FIFO, dan server
+  // menolaknya (409). Lihat update_material_issue() di routes/material_issue.py.
+  const { id: idUbah } = useParams()
+  const ubahMode = !!idUbah
 
   const [bahan, setBahan] = useState<Bahan[]>([])
   const [spks, setSpks] = useState<Spk[]>([])
@@ -90,11 +95,40 @@ export default function MaterialIssueForm() {
   }, [])
 
   // Nomornya kelihatan sejak formulirnya dibuka dan ikut periode tanggalnya.
+  // Dalam mode ubah nomornya sudah ada - tidak boleh ditimpa nomor berikutnya.
   useEffect(() => {
+    if (ubahMode) return
     axiosInstance.get('/api/production/material-issues/next-number', { params: { tanggal } })
       .then((r) => setNomor(r.data.next_number || ''))
       .catch(() => setNomor(''))
-  }, [tanggal])
+  }, [tanggal, ubahMode])
+
+  useEffect(() => {
+    if (!ubahMode) return
+    axiosInstance.get(`/api/production/material-issues/${idUbah}`)
+      .then((r) => {
+        const d = r.data?.data || r.data?.material_issue || r.data
+        if (d.status && d.status !== 'pending') {
+          showError('Permintaan ini sudah diproses — hanya yang masih draft yang bisa diubah')
+          return navigate(`/app/production/material-issues/${idUbah}`)
+        }
+        setNomor(d.issue_number || '')
+        setTanggal((d.issue_date || '').slice(0, 10) || hariIni())
+        setDariGudang(d.from_zone_id ?? null)
+        setKeGudang(d.to_zone_id ?? null)
+        setSpk(d.work_order_id ?? null)
+        setPrioritas(d.priority || 'normal')
+        setCatatan(d.notes || '')
+        setBaris((d.items || []).map((i: any) => ({
+          material_id: i.material_id, item_code: i.item_code || '',
+          item_name: i.description || i.material_name || '',
+          spesifikasi: i.specification || '', uom: i.uom || '',
+          quantity: String(i.required_quantity ?? ''),
+          tgl_diminta: (i.required_date || d.issue_date || '').slice(0, 10),
+        })))
+      })
+      .catch(() => showError('Permintaan gagal dimuat'))
+  }, [idUbah, ubahMode, navigate])
 
   const petaBahan = useMemo(() => new Map(bahan.map((b) => [b.id, b])), [bahan])
   const spkDipilih = useMemo(() => spks.find((s) => s.id === spk) || null, [spks, spk])
@@ -152,11 +186,10 @@ export default function MaterialIssueForm() {
     if (!baris.length) return showError('Belum ada barang. Cari barangnya di kotak pencarian di atas tabel.')
     const kosong = baris.find((b) => !(Number(b.quantity) > 0))
     if (kosong) return showError(`${kosong.item_name}: kuantitasnya belum diisi`)
-    if (!nomorOtomatis && !nomorManual.trim()) return showError('Nomor permintaannya belum diisi')
+    if (!ubahMode && !nomorOtomatis && !nomorManual.trim()) return showError('Nomor permintaannya belum diisi')
     setBusy(true)
     try {
-      const r = await axiosInstance.post('/api/production/material-issues', {
-        issue_number: nomorOtomatis ? undefined : nomorManual.trim(),
+      const isi = {
         from_zone_id: dariGudang, to_zone_id: keGudang || undefined,
         issue_date: tanggal, work_order_id: spk || undefined,
         priority: prioritas, notes: catatan || undefined,
@@ -166,10 +199,16 @@ export default function MaterialIssueForm() {
           specification: b.spesifikasi || undefined,
           required_date: b.tgl_diminta || undefined,
         })),
-      })
+      }
+      const r = ubahMode
+        ? await axiosInstance.put(`/api/production/material-issues/${idUbah}`, isi)
+        : await axiosInstance.post('/api/production/material-issues', {
+          issue_number: nomorOtomatis ? undefined : nomorManual.trim(), ...isi })
       const nomorBaru = r.data?.data?.issue_number || r.data?.issue_number || ''
-      showSuccess(`Permintaan ${nomorBaru} disimpan`.replace('  ', ' '))
-      if (lanjutBaru) {
+      showSuccess(r.data?.message || `Permintaan ${nomorBaru} disimpan`.replace('  ', ' '))
+      if (ubahMode) {
+        navigate(`/app/production/material-issues/${idUbah}`)
+      } else if (lanjutBaru) {
         setBaris([]); setCatatan(''); setNomorManual('')
         axiosInstance.get('/api/production/material-issues/next-number', { params: { tanggal } })
           .then((n) => setNomor(n.data.next_number || '')).catch(() => setNomor(''))
@@ -192,8 +231,10 @@ export default function MaterialIssueForm() {
     <div className="space-y-4 p-6">
       <PageHeader
         eyebrow="PERSEDIAAN · PERMINTAAN BARANG"
-        title="Permintaan Barang"
-        subtitle="Minta barang dikirim dari gudang lain. Permintaan belum menggerakkan stok — gudang mengirimnya lewat Pemindahan Barang."
+        title={ubahMode ? `Ubah Permintaan ${nomor}` : 'Permintaan Barang'}
+        subtitle={ubahMode
+          ? 'Masih draft, jadi isinya boleh dibetulkan. Setelah disetujui stoknya sudah dipesan dan tidak bisa diubah lagi.'
+          : 'Minta barang dikirim dari gudang lain. Permintaan belum menggerakkan stok — gudang mengirimnya lewat Pemindahan Barang.'}
       />
 
       {/* Kepala dokumen - tata letaknya mengikuti Accurate: tanggal & tipe di
@@ -220,6 +261,10 @@ export default function MaterialIssueForm() {
           <div className="grid grid-cols-[9rem_1fr] items-center gap-3">
             <label className={lbl}>Nomor # <span className="text-rose-500">*</span></label>
             <div className="flex items-center gap-2">
+              {ubahMode ? (
+                <input className={mati} value={nomor} readOnly
+                       title="Nomor dokumen tidak diganti dari layar; kalau tanggalnya pindah bulan, nomor otomatis ikut disesuaikan server" />
+              ) : (<>
               <button type="button" role="switch" aria-checked={nomorOtomatis}
                       onClick={() => setNomorOtomatis((v) => !v)}
                       title={nomorOtomatis ? 'Nomor otomatis. Klik untuk menulis sendiri.' : 'Nomor ditulis sendiri. Klik untuk kembali otomatis.'}
@@ -232,6 +277,7 @@ export default function MaterialIssueForm() {
                 <input className={kotak} value={nomorManual} placeholder="Tulis nomornya"
                        onChange={(e) => setNomorManual(e.target.value)} />
               )}
+              </>)}
             </div>
 
             <label className={lbl}>Gudang tujuan</label>
@@ -399,10 +445,12 @@ export default function MaterialIssueForm() {
       <div className="flex flex-wrap justify-end gap-2">
         <Link to="/app/production/material-issues"
               className="rounded-md border border-gray-300 px-4 py-2 text-sm dark:border-gray-600 dark:text-gray-200">Batal</Link>
+        {!ubahMode && (
         <button type="button" disabled={busy} onClick={() => simpan(true)}
                 className="rounded-md border border-blue-600 px-4 py-2 text-sm font-medium text-blue-700 hover:bg-blue-50 disabled:opacity-50 dark:border-blue-500 dark:text-blue-300 dark:hover:bg-blue-900/20">
           Simpan &amp; buat lagi
         </button>
+        )}
         <button type="button" disabled={busy} onClick={() => simpan(false)}
                 className="rounded-md bg-blue-700 px-4 py-2 text-sm font-medium text-white hover:bg-blue-800 disabled:opacity-50">
           {busy ? 'Menyimpan...' : 'Simpan'}

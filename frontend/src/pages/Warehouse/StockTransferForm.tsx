@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import axiosInstance from '../../utils/axiosConfig'
 import { PageHeader } from '../../components/ui/PageKit'
 import { showError, showSuccess } from '../../components/ui'
@@ -14,6 +14,10 @@ interface Loc { id: number; location_code: string; zone_name?: string; zone_type
 export default function StockTransferForm() {
   const navigate = useNavigate()
   const [params] = useSearchParams()
+  // Mode ubah: /warehouse/transfers/:id/edit. Hanya yang masih draft - begitu
+  // dikirim stoknya sudah berpindah, dan server menolaknya (409).
+  const { id: idUbah } = useParams()
+  const ubahMode = !!idUbah
   const [sources, setSources] = useState<Source[]>([])
   const [locs, setLocs] = useState<Loc[]>([])
   const [srcKind, setSrcKind] = useState<'material_issue' | 'grn' | 'packing_list' | 'stok'>(
@@ -32,11 +36,12 @@ export default function StockTransferForm() {
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
-    axiosInstance.get('/api/stock-transfers/sources').then((r) => setSources(r.data.sources || [])).catch(() => showError('Sumber pemindahan gagal dimuat'))
+    axiosInstance.get('/api/stock-transfers/sources', { params: ubahMode ? { abaikan: idUbah } : {} })
+      .then((r) => setSources(r.data.sources || [])).catch(() => showError('Sumber pemindahan gagal dimuat'))
     // Lokasi BESERTA isinya: tanpa ini orang memilih gudang kosong tanpa tahu,
     // lalu layarnya diam saja dan tidak ada yang bisa dipindah.
     axiosInstance.get('/api/stock-transfers/locations').then((r) => setLocs(r.data.locations || [])).catch(() => showError('Daftar lokasi gagal dimuat'))
-  }, [])
+  }, [ubahMode, idUbah])
 
   useEffect(() => {
     const g = params.get('grn')
@@ -48,6 +53,30 @@ export default function StockTransferForm() {
       setSrcKind('material_issue'); setSrcKey(`material_issue:${mi}`)
     }
   }, [sources]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Draft yang dibuka untuk diubah: isinya dipasang dulu, barisnya menyusul
+  // setelah daftar sumbernya datang (lihat efek di bawahnya).
+  const [isiAwal, setIsiAwal] = useState<any>(null)
+  useEffect(() => {
+    if (!ubahMode) return
+    axiosInstance.get(`/api/stock-transfers/${idUbah}`)
+      .then((r) => {
+        const d = r.data
+        if (d.status !== 'draft') {
+          showError('Pemindahan ini sudah diproses — hanya yang masih draft yang bisa diubah')
+          return navigate(`/app/warehouse/transfers/${idUbah}`)
+        }
+        setFrom(String(d.from_location_id || ''))
+        setTo(String(d.to_location_id || ''))
+        setNotes(d.notes || '')
+        setTanggal((d.transfer_date || '').slice(0, 10) || new Date().toISOString().slice(0, 10))
+        setSrcKind(d.source_type === 'manual' || d.source_type === 'production_return'
+          ? 'stok' : d.source_type)
+        if (d.source_id) setSrcKey(`${d.source_type}:${d.source_id}`)
+        setIsiAwal(d)
+      })
+      .catch(() => showError('Pemindahan gagal dimuat'))
+  }, [idUbah, ubahMode, navigate])
 
   const list = useMemo(() => sources.filter((s) => s.source_type === srcKind), [sources, srcKind])
   const src = useMemo(() => {
@@ -71,11 +100,22 @@ export default function StockTransferForm() {
 
   useEffect(() => {
     if (!src) { setQty({}); return }
+    // Mode ubah: qty-nya dari DOKUMENNYA, bukan dari sisa sumbernya - kalau
+    // diisi sisa, angka yang tadi diketik orang ikut tertimpa saat dibuka.
+    if (ubahMode && isiAwal) {
+      const dari = new Map((isiAwal.lines || []).map((l: any) => [
+        `${l.material_id || ''}-${l.product_id || ''}`, l.quantity]))
+      setQty(Object.fromEntries(src.lines.map((l, i) => {
+        const ada = dari.get(`${l.material_id || ''}-${l.product_id || ''}`)
+        return [i, ada === undefined ? '' : String(ada)]
+      })))
+      return
+    }
     // Dari dokumen: jumlahnya sudah jelas, diisikan. Dari stok gudang: dikosongkan,
     // karena yang dipindah biasanya sebagian - bukan seluruh isi gudang.
     setQty(srcKind === 'stok' ? {} : Object.fromEntries(src.lines.map((l, i) => [i, String(l.quantity)])))
     if (srcKind !== 'stok' && src.from_location_id) setFrom(String(src.from_location_id))
-  }, [src, srcKind])
+  }, [src, srcKind, ubahMode, isiAwal])
 
   const locLabel = (l: Loc) => l.label || `${l.zone_name ? l.zone_name + ' / ' : ''}${l.location_code}`
   // Isi gudang ikut ditulis di pilihannya - "kosong" harus kelihatan sebelum dipilih.
@@ -100,14 +140,19 @@ export default function StockTransferForm() {
     if (lebih) return showError(`${lebih.item_name}: maksimal ${lebih.quantity.toLocaleString('id-ID')} ${lebih.uom || ''}`)
     setBusy(true)
     try {
-      const r = await axiosInstance.post('/api/stock-transfers', {
-        source_type: src.source_type, source_id: src.source_id || undefined,
-        from_location_id: Number(from), to_location_id: Number(to), transfer_date: tanggal, notes, lines,
-      })
-      showSuccess(`Pemindahan ${r.data.transfer_number} dibuat`)
-      navigate(`/app/warehouse/transfers/${r.data.id}`)
+      const isi = {
+        from_location_id: Number(from), to_location_id: Number(to),
+        transfer_date: tanggal, notes, lines,
+      }
+      const r = ubahMode
+        ? await axiosInstance.put(`/api/stock-transfers/${idUbah}`, isi)
+        : await axiosInstance.post('/api/stock-transfers', {
+          source_type: src.source_type, source_id: src.source_id || undefined, ...isi })
+      showSuccess(r.data.message || `Pemindahan ${r.data.transfer_number} dibuat`)
+      navigate(`/app/warehouse/transfers/${r.data.id || idUbah}`)
     } catch (e: any) {
-      showError(e?.response?.data?.error || 'Gagal membuat pemindahan')
+      showError(e?.response?.data?.error
+        || (ubahMode ? 'Gagal menyimpan perubahan' : 'Gagal membuat pemindahan'))
     } finally { setBusy(false) }
   }
 
@@ -115,7 +160,11 @@ export default function StockTransferForm() {
   const lbl = 'mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400'
   return (
     <div className="space-y-4 p-6">
-      <PageHeader eyebrow="GUDANG · PEMINDAHAN" title="Pemindahan Barang Baru" subtitle="Pilih gudang asalnya untuk memindahkan barang yang sudah ada di sana, atau berangkat dari dokumen (Permintaan Barang / Penerimaan Barang / Packing List)" />
+      <PageHeader eyebrow="GUDANG · PEMINDAHAN"
+        title={ubahMode ? `Ubah Pemindahan ${isiAwal?.transfer_number || ''}`.trim() : 'Pemindahan Barang Baru'}
+        subtitle={ubahMode
+          ? 'Masih draft, jadi isinya boleh dibetulkan. Dokumen sumbernya tidak bisa diganti — batalkan lalu buat yang baru kalau memang salah sumber.'
+          : 'Pilih gudang asalnya untuk memindahkan barang yang sudah ada di sana, atau berangkat dari dokumen (Permintaan Barang / Penerimaan Barang / Packing List)'} />
       <div className="fn-card space-y-4 p-4">
         <div className="grid gap-3 md:grid-cols-2">
           <div>

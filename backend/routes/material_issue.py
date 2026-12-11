@@ -336,6 +336,143 @@ def create_material_issue():
         db.session.rollback()
         return error_response(str(e)), 500
 
+@material_issue_bp.route('/material-issues/<int:id>', methods=['PUT'])
+@jwt_required()
+@require_permission('materials.edit')
+def update_material_issue(id):
+    """Ubah permintaan yang masih draft (status 'pending').
+
+    Sampai 2026-12-11 modul ini sama sekali tidak punya endpoint ubah: sekali
+    tersimpan, satu angka yang salah ketik hanya bisa dibatalkan lalu diketik
+    ulang dari nol - termasuk seluruh barisnya.
+
+    Hanya selagi 'pending'. Begitu di-approve, stoknya sudah dipesan FIFO
+    (fifo_reserve_stock), dan mengubah barisnya di situ akan meninggalkan
+    pesanan stok yang tidak lagi cocok dengan dokumennya.
+    """
+    from models.warehouse import WarehouseZone
+
+    try:
+        mi = db.session.get(MaterialIssue, id)
+        if not mi:
+            return error_response('Permintaan tidak ditemukan'), 404
+        if mi.status != 'pending':
+            return error_response(f'Permintaan {mi.issue_number} sudah {mi.status} - '
+                                  'yang bisa diubah hanya yang masih draft'), 409
+        # Penjaga kedua: status boleh saja 'pending' sementara barisnya sudah
+        # terlanjur dipesan atau dikeluarkan lewat jalur lain.
+        for it in mi.items:
+            if float(it.issued_quantity or 0) > 0 or (it.reservation_status or 'none') != 'none':
+                return error_response(f'Baris {it.description} sudah dipesan/dikeluarkan - '
+                                      'batalkan permintaannya kalau mau diubah'), 409
+
+        data = request.get_json() or {}
+
+        dari = data.get('from_zone_id', mi.from_zone_id)
+        zona_asal = db.session.get(WarehouseZone, dari) if dari else None
+        if not zona_asal:
+            return error_response('Pilih gudang yang diminta mengirim barangnya'), 400
+        if not zona_asal.is_active:
+            return error_response(f'{zona_asal.name} sudah tidak aktif'), 400
+
+        tujuan = data.get('to_zone_id', mi.to_zone_id)
+        zona_tujuan = db.session.get(WarehouseZone, tujuan) if tujuan else None
+        if tujuan and not zona_tujuan:
+            return error_response('Gudang tujuan tidak ditemukan'), 400
+        if zona_tujuan and zona_tujuan.id == zona_asal.id:
+            return error_response('Gudang tujuan tidak boleh sama dengan gudang asal'), 400
+
+        sekarang = get_local_now()
+        tgl = mi.issue_date
+        if 'issue_date' in data:
+            tgl = tanggal_dokumen(data.get('issue_date')) or mi.issue_date
+            if tgl.date() > sekarang.date():
+                return error_response('Tanggal permintaan tidak boleh di masa depan'), 400
+            if tgl.date() == sekarang.date():
+                tgl = sekarang
+
+        items_data = data.get('items')
+        if items_data is not None:
+            if not items_data:
+                return error_response('Isi minimal satu barang yang diminta'), 400
+            for n, it in enumerate(items_data, 1):
+                if not db.session.get(Material, it.get('material_id')):
+                    return error_response(f'Baris {n}: barangnya belum dipilih atau '
+                                          'tidak ditemukan'), 400
+                try:
+                    if float(it.get('required_quantity') or 0) <= 0:
+                        raise ValueError
+                except (TypeError, ValueError):
+                    return error_response(f'Baris {n}: jumlah yang diminta harus lebih dari 0'), 400
+
+        # Nomor yang diketik sendiri boleh diganti, yang kembar tetap ditolak.
+        if 'issue_number' in data:
+            manual = (data.get('issue_number') or '').strip()
+            if not manual:
+                return error_response('Nomor permintaan tidak boleh dikosongkan'), 400
+            if manual != mi.issue_number and MaterialIssue.query.filter(
+                    MaterialIssue.issue_number == manual, MaterialIssue.id != mi.id).first():
+                return error_response(f'Nomor {manual} sudah dipakai permintaan lain'), 409
+            mi.issue_number = manual[:100]
+
+        # Nomor otomatis memuat periodenya (MI-202612-00001). Kalau tanggalnya
+        # dipindah ke bulan lain, nomor lamanya bertentangan dengan tanggalnya
+        # sendiri - persis yang dikeluhkan Giwa 2026-12-02. Yang diketik sendiri
+        # tidak diutak-atik: itu nomor dari kertasnya.
+        nomor_lama = mi.issue_number
+        awalan_lama = f'MI-{mi.issue_date:%Y%m}-'
+        if (tgl.strftime('%Y%m') != mi.issue_date.strftime('%Y%m')
+                and mi.issue_number.startswith(awalan_lama)):
+            mi.issue_number = generate_number('MI', MaterialIssue, 'issue_number', tanggal=tgl)
+
+        mi.issue_date = tgl
+        mi.from_zone_id = zona_asal.id
+        mi.to_zone_id = zona_tujuan.id if zona_tujuan else None
+        for kolom in ('priority', 'issue_type', 'department', 'notes', 'special_instructions'):
+            if kolom in data:
+                mi.__setattr__(kolom, data.get(kolom) or None)
+        if 'required_date' in data:
+            mi.required_date = (datetime.fromisoformat(data['required_date'])
+                                if data.get('required_date') else None)
+
+        if items_data is not None:
+            for it in list(mi.items):
+                db.session.delete(it)
+            db.session.flush()
+            for idx, item_data in enumerate(items_data, 1):
+                material = db.session.get(Material, item_data['material_id'])
+                item = MaterialIssueItem(
+                    material_issue_id=mi.id,
+                    line_number=idx,
+                    material_id=item_data['material_id'],
+                    description=item_data.get('description', material.name),
+                    required_quantity=item_data['required_quantity'],
+                    uom=item_data.get('uom', material.primary_uom),
+                    specification=(item_data.get('specification') or '').strip() or None,
+                    # Dihitung ulang dari gudang asal yang BERLAKU SEKARANG -
+                    # kalau gudangnya diganti, saldo awal gudang lama tidak ada
+                    # hubungannya lagi dengan permintaan ini.
+                    opening_balance=_stok_di_gudang(zona_asal.id, item_data['material_id']),
+                    required_date=(tanggal_dokumen(item_data.get('required_date')) or tgl).date(),
+                    warehouse_location_id=item_data.get('warehouse_location_id'),
+                    batch_number=item_data.get('batch_number'),
+                    unit_cost=material.unit_cost if hasattr(material, 'unit_cost') else None,
+                    status='pending')
+                if item.unit_cost:
+                    item.total_cost = float(item.unit_cost) * float(item.required_quantity)
+                db.session.add(item)
+
+        db.session.commit()
+        pesan = f'Permintaan {mi.issue_number} tersimpan'
+        if mi.issue_number != nomor_lama:
+            pesan += f' (nomor {nomor_lama} diganti mengikuti bulan tanggalnya)'
+        return success_response(pesan, {'id': mi.id, 'issue_number': mi.issue_number}), 200
+
+    except Exception as e:
+        db.session.rollback()
+        return error_response(str(e)), 500
+
+
 @material_issue_bp.route('/material-issues/next-number', methods=['GET'])
 @jwt_required()
 @require_permission('materials.view', 'production.view')

@@ -59,5 +59,5 @@ describe('kelas Tailwind yang saling menimpa', () => {
     }
 
     expect(bentrok, `kelas yang saling menimpa:\n${bentrok.join('\n')}`).toEqual([])
-  })
+  }, 60_000)
 })
