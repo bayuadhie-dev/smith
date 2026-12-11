@@ -663,6 +663,7 @@ function SidebarContent({ collapsed = false, onToggleCollapse }: { collapsed?: b
         { name: 'Accurate Integration', href: '/app/integration/accurate', icon: ArrowPathIcon, adminOnly: true },
         { name: 'Pengaturan Sistem', href: '/app/settings', icon: Cog6ToothIcon, permission: 'settings', superAdminOnly: true },
         { name: 'Konfigurasi Approval', description: 'Siapa me-review dan menyetujui per jenis transaksi, plus pemisahan tugas', href: '/app/settings/approval-config', icon: Cog6ToothIcon, permission: 'settings', superAdminOnly: true },
+        { name: 'Laporan Pemisahan Tugas', description: 'Akun yang bisa mengajukan sekaligus meloloskan, dan dokumen yang disetujui pengajunya sendiri', href: '/app/settings/sod-report', icon: Cog6ToothIcon, permission: 'settings', superAdminOnly: true },
       ]
     }
   ]

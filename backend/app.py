@@ -913,6 +913,11 @@ def create_app(config_class=Config):
     app.register_blueprint(material_usage_bp, url_prefix='/api/material-usages')
     from routes.bank_transfer import bank_transfer_bp
     app.register_blueprint(bank_transfer_bp, url_prefix='/api/finance/bank-transfers')
+
+    # Laporan pemisahan tugas: siapa bisa mengajukan sekaligus meloloskan, dan
+    # dokumen mana yang pengaju dan penyetujunya ternyata orang yang sama.
+    from routes.sod_report import sod_bp
+    app.register_blueprint(sod_bp, url_prefix='/api/sod')
     from routes.production_roll import production_roll_bp
     app.register_blueprint(production_roll_bp, url_prefix='/api/production/rolls')
     

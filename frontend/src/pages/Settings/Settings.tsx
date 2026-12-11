@@ -1512,6 +1512,26 @@ const Settings: React.FC = () => {
                   Atur approval
                 </button>
               </div>
+
+              {/* Laporan pemisahan tugas - rangkap wewenang dan kejadiannya */}
+              <div className="fn-card p-6">
+                <div className="flex items-center mb-4">
+                  <ShieldCheckIcon className="h-8 w-8 text-amber-600 mr-3 dark:text-amber-400" />
+                  <div>
+                    <h4 className="font-semibold text-gray-900 dark:text-white">Laporan Pemisahan Tugas</h4>
+                    <p className="text-sm text-gray-500 dark:text-gray-400">
+                      Akun yang bisa mengajukan sekaligus meloloskan, dan dokumen yang disetujui
+                      pengajunya sendiri.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  onClick={() => navigate('/app/settings/sod-report')}
+                  className="inline-flex items-center px-4 py-2 bg-amber-600 text-white rounded-md hover:bg-amber-700 transition-colors"
+                >
+                  Lihat laporan
+                </button>
+              </div>
             </div>
 
             {/* Info Panel */}

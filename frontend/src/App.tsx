@@ -409,6 +409,7 @@ const BackupRestore = lazy(() => muat(() => import('./pages/Settings/BackupResto
 const EmailSettings = lazy(() => muat(() => import('./pages/Settings/EmailSettings')))
 const KPITargetSettings = lazy(() => muat(() => import('./pages/Settings/KPITargetSettings')))
 const ApprovalConfigPage = lazy(() => muat(() => import('./pages/Settings/ApprovalConfigPage')))
+const SodReportPage = lazy(() => muat(() => import('./pages/Settings/SodReportPage')))
 const AccountPreferences = lazy(() => muat(() => import('./pages/Settings/AccountPreferences')))
 const SystemHealth = lazy(() => muat(() => import('./pages/Settings/SystemHealth')))
 const NettoDeductionRulesManager = lazy(() => muat(() => import('./pages/Settings/NettoDeductionRulesManager')))
@@ -1051,6 +1052,7 @@ function AppChildRoutes() {
                 <Route path="settings/email" element={<AdminRoute><EmailSettings /></AdminRoute>} />
                 <Route path="settings/kpi-targets" element={<AdminRoute><KPITargetSettings /></AdminRoute>} />
                 <Route path="settings/approval-config" element={<AdminRoute><ApprovalConfigPage /></AdminRoute>} />
+                <Route path="settings/sod-report" element={<AdminRoute><SodReportPage /></AdminRoute>} />
                 <Route path="settings/account-preferences" element={<StaffAdminRoute><AccountPreferences /></StaffAdminRoute>} />
                 <Route path="settings/system-health" element={<AdminRoute><SystemHealth /></AdminRoute>} />
                 <Route path="settings/netto-deductions" element={<AdminRoute><NettoDeductionRulesManager /></AdminRoute>} />
