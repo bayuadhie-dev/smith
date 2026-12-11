@@ -448,6 +448,7 @@ function SidebarContent({ collapsed = false, onToggleCollapse }: { collapsed?: b
             { name: 'Penerimaan Kas/Bank', href: '/app/finance/penerimaan', icon: BanknotesIcon },
             { name: 'Pembayaran Kas/Bank', href: '/app/finance/pembayaran', icon: BanknotesIcon },
             { name: 'Transfer Kas/Bank', href: '/app/finance/bank-transfers', icon: ArrowsRightLeftIcon },
+            { name: 'Rekonsiliasi Bank', description: 'Mutasi per bulan, centang yang cocok dengan rekening koran', href: '/app/finance/rekonsiliasi-bank', icon: ArrowsRightLeftIcon },
             { name: 'Rekap Uang Muka Lainnya', href: '/app/finance/rekap-uang-muka', icon: BanknotesIcon },
             { name: 'Anggaran', href: '/app/finance/budget', icon: CurrencyDollarIcon },
             { name: 'Arus Kas', href: '/app/finance/cash-flow', icon: ArrowsRightLeftIcon },
@@ -475,7 +476,7 @@ function SidebarContent({ collapsed = false, onToggleCollapse }: { collapsed?: b
                 { name: 'Utang Usaha', href: '/app/accounting/payable' },
               ]
             },
-            { name: 'Rekonsiliasi Bank', href: '/app/accounting/bank-reconciliation', icon: ArrowsRightLeftIcon },
+            { name: 'Rekonsiliasi Bank (impor rekening koran)', href: '/app/accounting/bank-reconciliation', icon: ArrowsRightLeftIcon },
             { name: 'Proses Akhir Bulan', href: '/app/accounting/period-close', icon: CalculatorIcon },
             { name: 'Pajak & e-Faktur', href: '/app/accounting/tax', icon: ReceiptPercentIcon },
             { name: 'Buku Besar WIP', href: '/app/finance/wip-ledger', icon: CubeIcon },

@@ -243,6 +243,7 @@ const FinanceInvoiceForm = lazy(() => muat(() => import('./pages/Finance/Invoice
 const AccountsReceivable = lazy(() => muat(() => import('./pages/Finance/AccountsReceivable')))
 const AccountsPayable = lazy(() => muat(() => import('./pages/Finance/AccountsPayable')))
 const GeneralLedger = lazy(() => muat(() => import('./pages/Finance/GeneralLedger')))
+const RekonsiliasiBulanan = lazy(() => muat(() => import('./pages/Finance/RekonsiliasiBulanan')))
 const ChartOfAccounts = lazy(() => muat(() => import('./pages/Finance/ChartOfAccounts')))
 const PeriodClose = lazy(() => muat(() => import('./pages/Finance/PeriodClose')))
 const RecurringPayment = lazy(() => muat(() => import('./pages/Finance/RecurringPayment')))
@@ -807,6 +808,7 @@ function AppChildRoutes() {
                 <Route path="finance/invoices/:id/edit" element={<FinanceInvoiceForm />} />
                 <Route path="finance/payments/:id" element={<PaymentDetail />} />
                 <Route path="finance/cash-bank" element={<CashBankManagement />} />
+                <Route path="finance/rekonsiliasi-bank" element={<RekonsiliasiBulanan />} />
                 <Route path="finance/costing" element={<CostingControlling />} />
                 <Route path="finance/consolidation" element={<Consolidation />} />
                 <Route path="finance/payments/new" element={<PaymentForm />} />

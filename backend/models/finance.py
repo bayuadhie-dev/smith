@@ -352,13 +352,25 @@ class AccountingEntry(db.Model):
     status = db.Column(db.String(50), nullable=False, default='draft')  # draft, posted, reversed
     posted_by = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
     posted_at = db.Column(db.DateTime, nullable=True)
+
+    # Rekonsiliasi bank (2026-12-11). Tandanya menempel di MUTASI BUKU, bukan
+    # di baris rekening koran - supaya membuka Buku Besar satu rekening bisa
+    # langsung menjawab "baris mana yang sudah dicocokkan". Dicentang dari layar
+    # Rekonsiliasi Bank, atau terisi sendiri saat satu baris rekening koran
+    # dicocokkan ke jurnal ini.
+    reconciled = db.Column(db.Boolean, nullable=False, default=False, index=True)
+    reconciled_at = db.Column(db.DateTime, nullable=True)
+    reconciled_by = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
+    bank_statement_id = db.Column(db.Integer, db.ForeignKey('bank_statements.id'), nullable=True)
+
     created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
-    
+
     # Relationships
     account = db.relationship('Account')
     cost_center = db.relationship('CostCenter')
-    posted_by_user = db.relationship('User')
+    posted_by_user = db.relationship('User', foreign_keys=[posted_by])
+    reconciled_by_user = db.relationship('User', foreign_keys=[reconciled_by])
 
 
 # FixedAsset retired 2026-09-17 - consolidated into models.asset_management.Asset
@@ -829,6 +841,13 @@ class BankStatement(db.Model):
     period_start = db.Column(db.Date, nullable=False)
     period_end = db.Column(db.Date, nullable=False)
     source_filename = db.Column(db.String(255), nullable=True)
+    # Berkas rekening korannya benar-benar disimpan (2026-12-11). Sebelumnya
+    # berkasnya dibaca lalu dibuang dan hanya namanya tersisa - jadi tidak ada
+    # yang bisa membukanya lagi waktu ditanya auditor. Boleh kosong: baris ini
+    # juga dipakai impor lama yang tidak menyimpan berkas.
+    file_path = db.Column(db.String(500), nullable=True)
+    file_size = db.Column(db.Integer, nullable=True)
+    notes = db.Column(db.Text, nullable=True)
     imported_by = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
     imported_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
 
