@@ -905,14 +905,12 @@ def create_app(config_class=Config):
     # Bon Pembelian Barang: belanja di luar jalur PO -> Penerimaan -> Faktur,
     # dirinci per barang, boleh ketik bebas atau pilih dari daftar (2026-12-08).
     from routes.material_usage import material_usage_bp
-    from routes.batch_record import batch_record_bp
     from routes.purchase_voucher import purchase_voucher_bp
     app.register_blueprint(purchase_voucher_bp, url_prefix='/api/purchase-vouchers')
 
     # Pemakaian Barang: produksi mencatat bahan yang benar-benar dipakai dari
     # Area Produksi - di sinilah jurnal Dr BDP / Cr Persediaan (2026-12-10).
     app.register_blueprint(material_usage_bp, url_prefix='/api/material-usages')
-    app.register_blueprint(batch_record_bp, url_prefix='/api/batch-records')
     from routes.bank_transfer import bank_transfer_bp
     app.register_blueprint(bank_transfer_bp, url_prefix='/api/finance/bank-transfers')
     from routes.production_roll import production_roll_bp

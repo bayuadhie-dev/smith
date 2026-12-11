@@ -160,9 +160,6 @@ const MaterialUsageList = lazy(() => muat(() => import('./pages/Production/Mater
 const MaterialUsageForm = lazy(() => muat(() => import('./pages/Production/MaterialUsageForm')))
 const MaterialUsageDetail = lazy(() => muat(() => import('./pages/Production/MaterialUsageDetail')))
 const MaterialReturnForm = lazy(() => muat(() => import('./pages/Production/MaterialReturnForm')))
-const BatchRecordSheetList = lazy(() => muat(() => import('./pages/Production/BatchRecordSheetList')))
-const BatchRecordSheetPage = lazy(() => muat(() => import('./pages/Production/BatchRecordSheetPage')))
-const MasterBatchRecordPage = lazy(() => muat(() => import('./pages/Production/MasterBatchRecordPage')))
 const WIPBatchForm = lazy(() => muat(() => import('./pages/Production/WIPBatchForm')))
 const ProductionApprovalList = lazy(() => muat(() => import('./pages/Production/ProductionApprovalList')))
 const ProductionApprovalDetail = lazy(() => muat(() => import('./pages/Production/ProductionApprovalDetail')))
@@ -719,9 +716,6 @@ function AppChildRoutes() {
                 <Route path="production/material-usages/new" element={<MaterialUsageForm />} />
                 <Route path="production/material-usages/:id" element={<MaterialUsageDetail />} />
                 <Route path="production/material-returns/new" element={<MaterialReturnForm />} />
-                <Route path="production/batch-records/lembar" element={<BatchRecordSheetList />} />
-                <Route path="production/batch-records/lembar/:id" element={<BatchRecordSheetPage />} />
-                <Route path="production/batch-records/master" element={<MasterBatchRecordPage />} />
                 <Route path="production/efficiency" element={<EfficiencyTracking />} />
                 <Route path="production/traceability" element={<Traceability />} />
                 <Route path="production/mbf-report" element={<MBFReportList />} />
