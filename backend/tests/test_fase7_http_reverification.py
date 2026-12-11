@@ -167,7 +167,8 @@ def test_budget_commitment_via_manual_po_approval_endpoint(client, auth_headers,
     )
 
 
-def test_budget_commitment_via_generic_workflow_approve_endpoint(client, auth_headers, db_session):
+def test_budget_commitment_via_generic_workflow_approve_endpoint(
+        client, auth_headers, auth_headers_kedua, auth_headers_ketiga, db_session):
     from models.approval_workflow import ApprovalWorkflow
 
     budget_line, po = _setup_material_budget_and_po(db_session, po_amount=2_000_000)
@@ -181,12 +182,14 @@ def test_budget_commitment_via_generic_workflow_approve_endpoint(client, auth_he
     assert resp_submit.status_code == 200, resp_submit.get_json()
     workflow_id = resp_submit.get_json()['data']['workflow_id']
 
-    resp_review = client.post(f'/api/approval/workflows/{workflow_id}/review', json={}, headers=auth_headers)
+    # Pemisahan tugas (2026-12-11): approver tidak boleh sama dengan pengaju
+    # maupun dengan reviewer, jadi tiga tahap ini tiga akun.
+    resp_review = client.post(f'/api/approval/workflows/{workflow_id}/review', json={}, headers=auth_headers_kedua)
     assert resp_review.status_code == 200, resp_review.get_json()
 
     assert float(budget_line.committed_amount) == 0
 
-    resp_approve = client.post(f'/api/approval/workflows/{workflow_id}/approve', json={}, headers=auth_headers)
+    resp_approve = client.post(f'/api/approval/workflows/{workflow_id}/approve', json={}, headers=auth_headers_ketiga)
     assert resp_approve.status_code == 200, resp_approve.get_json()
 
     db_session.refresh(budget_line)

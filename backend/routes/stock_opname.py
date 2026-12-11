@@ -4,6 +4,7 @@ Stock Opname (Physical Inventory Count) Routes
 from flask import Blueprint, request, jsonify, abort
 from flask_jwt_extended import jwt_required, get_jwt_identity
 from utils.auth_decorators import require_permission
+from utils.sod import langgar_sendiri
 from models import db
 from models.stock_opname import StockOpnameOrder, StockOpnameItem
 from models.warehouse import WarehouseZone, WarehouseLocation, Inventory
@@ -499,6 +500,15 @@ def approve_opname(id):
 
         if order.status != 'completed':
             return jsonify({'error': 'Opname belum selesai'}), 400
+
+        # Pemisahan tugas: yang membuat opname tidak boleh menyetujui
+        # penyesuaian stoknya sendiri - ini satu-satunya jalur di sistem yang
+        # mengubah kuantitas stok tanpa dokumen pergerakan barang. Berlaku
+        # juga untuk admin.
+        pelanggaran = langgar_sendiri(user_id, order.created_by,
+                                      f'Opname {order.opname_number}')
+        if pelanggaran:
+            return jsonify({'error': pelanggaran}), 403
 
         data = request.get_json()
         create_adjustments = data.get('create_adjustments', True)

@@ -104,6 +104,73 @@ def test_user(app, db_session):
 
 
 @pytest.fixture
+def test_user_kedua(app, db_session):
+    """Akun KEDUA, untuk menyetujui apa yang diajukan `test_user`.
+
+    Pemisahan tugas (2026-12-11): pengaju tidak boleh menyetujui dokumennya
+    sendiri, super admin sekalipun. Jadi alur yang berjalan sampai approve
+    butuh dua akun di tes, sama seperti butuh dua orang di pabrik.
+    """
+    password_hash = app.bcrypt.generate_password_hash('testpass123').decode('utf-8')
+    user = User(
+        username='testuser2',
+        email='test2@example.com',
+        full_name='Test User Kedua',
+        password_hash=password_hash,
+        is_admin=True,
+        is_super_admin=True,
+        is_active=True
+    )
+    db_session.add(user)
+    db_session.commit()
+    return user
+
+
+@pytest.fixture
+def auth_headers_kedua(client, test_user_kedua):
+    """Header JWT akun kedua - lihat `test_user_kedua`."""
+    response = client.post('/api/auth/login', json={
+        'username': 'testuser2',
+        'password': 'testpass123'
+    })
+    return {'Authorization': f'Bearer {response.json["access_token"]}'}
+
+
+@pytest.fixture
+def test_user_ketiga(app, db_session):
+    """Akun KETIGA - untuk alur dua tahap (review lalu approve).
+
+    Dua aturan SoD digabung berarti alur review+approve butuh TIGA orang:
+    pengaju, reviewer, dan approver, karena approver tidak boleh sama dengan
+    keduanya. Jenis transaksi yang di pabrik ini memang ditangani satu orang
+    bisa menyalakan `allow_reviewer_as_approver` di Konfigurasi Approval.
+    """
+    password_hash = app.bcrypt.generate_password_hash('testpass123').decode('utf-8')
+    user = User(
+        username='testuser3',
+        email='test3@example.com',
+        full_name='Test User Ketiga',
+        password_hash=password_hash,
+        is_admin=True,
+        is_super_admin=True,
+        is_active=True
+    )
+    db_session.add(user)
+    db_session.commit()
+    return user
+
+
+@pytest.fixture
+def auth_headers_ketiga(client, test_user_ketiga):
+    """Header JWT akun ketiga - lihat `test_user_ketiga`."""
+    response = client.post('/api/auth/login', json={
+        'username': 'testuser3',
+        'password': 'testpass123'
+    })
+    return {'Authorization': f'Bearer {response.json["access_token"]}'}
+
+
+@pytest.fixture
 def test_product(db_session):
     """Create test product"""
     product = Product(

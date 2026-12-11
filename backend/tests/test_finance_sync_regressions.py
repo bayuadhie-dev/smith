@@ -448,7 +448,7 @@ def test_grn_requires_approved_po(client, auth_headers, db_session):
         assert resp.status_code == 400 and 'setelah PO disetujui' in resp.get_json()['error'], status
 
 
-def test_workflow_approval_refused_in_closed_period(client, auth_headers, db_session):
+def test_workflow_approval_refused_in_closed_period(client, auth_headers, auth_headers_kedua, auth_headers_ketiga, db_session):
     from models.finance import AccountingEntry, PeriodClose
     kas, modal = _acc(db_session, '1-1010'), _acc(db_session, '3-1000')
     db_session.add(PeriodClose(period_year=2026, period_month=1))
@@ -459,8 +459,10 @@ def test_workflow_approval_refused_in_closed_period(client, auth_headers, db_ses
             'entry_date': '2026-01-15', 'description': 'x', 'reference': 'x', 'lines': [line(kas, 900, 0), line(modal, 0, 900)]}})
     wf = created.get_json()['workflow_id']
     assert client.post(f'/api/approval/workflows/{wf}/submit', json={}, headers=auth_headers).status_code == 200
-    assert client.post(f'/api/approval/workflows/{wf}/review', json={'notes': 'ok'}, headers=auth_headers).status_code == 200
-    resp = client.post(f'/api/approval/workflows/{wf}/approve', json={'notes': 'ok'}, headers=auth_headers)
+    # Pemisahan tugas (2026-12-11): approver tidak boleh sama dengan pengaju
+    # MAUPUN dengan reviewer, jadi alur dua tahap ini butuh tiga akun.
+    assert client.post(f'/api/approval/workflows/{wf}/review', json={'notes': 'ok'}, headers=auth_headers_kedua).status_code == 200
+    resp = client.post(f'/api/approval/workflows/{wf}/approve', json={'notes': 'ok'}, headers=auth_headers_ketiga)
     assert resp.status_code == 400 and 'ditutup' in resp.get_json()['error']
     assert AccountingEntry.query.filter_by(entry_date=date(2026, 1, 15)).count() == 0
 

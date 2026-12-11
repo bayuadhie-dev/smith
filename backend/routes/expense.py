@@ -6,6 +6,7 @@ Enterprise-grade expense management with receipt tracking and approval workflow
 from flask import Blueprint, request, jsonify, current_app, send_from_directory
 from flask_jwt_extended import jwt_required, get_jwt_identity
 from utils.auth_decorators import require_permission
+from utils.sod import id_user_employee, langgar_sendiri
 from werkzeug.utils import secure_filename
 from datetime import datetime
 import os
@@ -617,6 +618,14 @@ def approve_expense(expense_id):
 
         expense = Expense.query.get_or_404(expense_id)
 
+        # Pemisahan tugas - pengajunya tercatat dua tempat (submitted_by dan
+        # employee_id), cukup salah satunya cocok. Berlaku juga untuk admin.
+        pelanggaran = langgar_sendiri(
+            user_id, [expense.submitted_by, id_user_employee(expense.employee_id)],
+            f'Biaya {expense.expense_number}')
+        if pelanggaran:
+            return jsonify({'success': False, 'error': pelanggaran}), 403
+
         from utils.finance_helpers import is_period_locked
         if is_period_locked(expense.expense_date, transaction_type='expense'):
             return jsonify({'success': False, 'error': f'Periode {expense.expense_date.strftime("%Y-%m")} sudah ditutup (period-close). Tidak bisa approve expense di periode ini.'}), 400
@@ -924,6 +933,12 @@ def approve_reimbursement(reimbursement_id):
         
         if reimbursement.status != 'pending':
             return jsonify({'success': False, 'error': 'Only pending reimbursements can be approved'}), 400
+
+        pelanggaran = langgar_sendiri(
+            user_id, [reimbursement.submitted_by, id_user_employee(reimbursement.employee_id)],
+            f'Reimbursement {reimbursement.reimbursement_number}')
+        if pelanggaran:
+            return jsonify({'success': False, 'error': pelanggaran}), 403
         
         reimbursement.status = 'approved'
         reimbursement.approved_by = user_id

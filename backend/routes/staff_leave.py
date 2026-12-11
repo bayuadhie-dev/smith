@@ -4,6 +4,7 @@ from utils.auth_decorators import require_permission
 from models import db
 from models.hr import StaffLeaveRequest, OfficeLocation, Employee
 from models.user import User
+from utils.sod import id_user_employee, langgar_sendiri
 from datetime import datetime, date, timedelta
 from utils.timezone import get_local_now, get_local_today
 from utils.helpers import get_setting_value
@@ -206,6 +207,16 @@ def manager_approve_leave(request_id):
         is_admin = user and getattr(user, 'is_super_admin', False)
         if not (is_the_manager or is_admin):
             return jsonify({'error': 'Hanya manager departemen karyawan ini yang bisa approve'}), 403
+
+        # Pemisahan tugas: manager yang mengajukan izinnya sendiri tidak boleh
+        # menyetujui langkah managernya - atasannya yang harus. Pengajuan dari
+        # kiosk tanpa employee_id tidak punya akun untuk dibandingkan, jadi
+        # tidak kena.
+        pelanggaran = langgar_sendiri(
+            user_id, id_user_employee(leave_request.employee_id),
+            f'Izin {leave_request.request_number}')
+        if pelanggaran:
+            return jsonify({'error': pelanggaran}), 403
 
         data = request.get_json() or {}
         decision = data.get('decision', 'approved')
@@ -480,6 +491,12 @@ def approve_leave(request_id):
             return jsonify({'error': 'Pengajuan sudah diproses sebelumnya'}), 400
         if leave_request.manager_status not in ('approved', 'skipped'):
             return jsonify({'error': 'Menunggu approval manager terlebih dahulu'}), 400
+
+        pelanggaran = langgar_sendiri(
+            user_id, id_user_employee(leave_request.employee_id),
+            f'Izin {leave_request.request_number}')
+        if pelanggaran:
+            return jsonify({'error': pelanggaran}), 403
 
         leave_request.status = 'approved'
         leave_request.approved_by = user_id

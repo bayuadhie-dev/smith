@@ -11,6 +11,7 @@ from models import db, User
 from models.hr import Employee
 from models.petty_cash import PettyCashFund, PettyCashReplenishment, PettyCashTransaction
 from utils.auth_decorators import require_permission
+from utils.sod import id_user_employee, langgar_sendiri
 from utils.helpers import generate_number
 from utils.send_notification import send_notification
 
@@ -626,6 +627,13 @@ def approve_transaction(tid):
     u = _require_approver(t.fund)
     if t.status != 'submitted':
         raise PCError('Permintaan ini sudah diproses', 409)
+    # Pemisahan tugas: yang mengajukan kas kecil tidak boleh menyetujuinya
+    # sendiri, termasuk admin.
+    pelanggaran = langgar_sendiri(
+        u.id, [t.created_by, id_user_employee(t.requester_employee_id)],
+        f'Permintaan kas kecil {t.number}')
+    if pelanggaran:
+        raise PCError(pelanggaran, 403)
     t.status = 'approved'
     t.approved_by, t.approved_at = u.id, datetime.utcnow()
     t.approval_note = ((request.get_json(silent=True) or {}).get('note') or '').strip() or None
@@ -747,6 +755,10 @@ def approve_replenishment(rid):
     r = _get_rep(rid)
     if r.status != 'requested':
         raise PCError('Pengajuan ini sudah diproses', 409)
+    pelanggaran = langgar_sendiri(_me().id, r.created_by,
+                                  f'Pengisian ulang kas kecil {r.number}')
+    if pelanggaran:
+        raise PCError(pelanggaran, 403)
     r.status, r.approved_by, r.approved_at = 'approved', _me().id, datetime.utcnow()
     db.session.commit()
     return jsonify(rep_dict(r))

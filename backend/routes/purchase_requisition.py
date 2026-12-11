@@ -1,6 +1,7 @@
 from flask import Blueprint, request, jsonify
 from flask_jwt_extended import jwt_required, get_jwt_identity
 from utils.auth_decorators import require_permission
+from utils.sod import langgar_sendiri
 from datetime import datetime, date
 from models import db
 from models.purchasing import PurchaseRequisition, PRItem, PurchaseOrder, PurchaseOrderItem, Supplier, PRApproval
@@ -421,6 +422,11 @@ def approve_pr(pr_id):
             return jsonify({'error': 'Hanya PR berstatus submitted yang bisa di-approve'}), 400
         if pr.approval_steps:
             return jsonify({'error': 'PR ini punya approval berjenjang - gunakan endpoint approval-steps, bukan approve langsung.'}), 400
+
+        # Pemisahan tugas - berlaku juga untuk admin.
+        pelanggaran = langgar_sendiri(user_id, pr.requested_by, f'PR {pr.pr_number}')
+        if pelanggaran:
+            return jsonify({'error': pelanggaran}), 403
 
         data = request.get_json() or {}
         action = data.get('action', 'approve')  # approve or reject

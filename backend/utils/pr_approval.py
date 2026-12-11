@@ -71,6 +71,14 @@ def step_action(pr_id, level, user_id, action, comments=None, rejection_reason=N
     if prior:
         return {'error': f'Level {prior.approval_level} harus di-approve dulu sebelum level {level}.'}, 400
     user = db.session.get(User, user_id)
+    # Pemisahan tugas: pengaju tidak boleh menyetujui langkahnya sendiri,
+    # super admin sekalipun - pemeriksaan di bawah ini melewatkannya.
+    # Menolak PR sendiri tidak dilarang: itu membatalkan dokumennya sendiri.
+    if action == 'approve':
+        from utils.sod import langgar_sendiri
+        pelanggaran = langgar_sendiri(user_id, pr.requested_by, f'PR {pr.pr_number}')
+        if pelanggaran:
+            return {'error': pelanggaran}, 403
     if step.assigned_user_id:
         if not user.is_super_admin and user_id != step.assigned_user_id:
             who = db.session.get(User, step.assigned_user_id)

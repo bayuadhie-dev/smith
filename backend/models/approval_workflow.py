@@ -125,6 +125,13 @@ class ApprovalConfiguration(db.Model):
     # (the default) = escalation disabled for this type - opt-in, not forced.
     escalation_hours = db.Column(db.Integer, nullable=True)
 
+    # Pemisahan tugas (2026-12-11): secara bawaan yang me-review tidak boleh
+    # menyetujui - itu inti SoD-nya. Dinyalakan hanya untuk jenis transaksi
+    # yang orangnya memang cuma satu. Pengaju tidak boleh menyetujui
+    # dokumennya sendiri TIDAK punya saklar: itu berlaku di mana saja.
+    allow_reviewer_as_approver = db.Column(db.Boolean, default=False,
+                                           nullable=False, server_default='0')
+
     # Active Status
     is_active = db.Column(db.Boolean, default=True)
     

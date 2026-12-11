@@ -3,7 +3,7 @@ from datetime import datetime, timedelta
 
 
 @pytest.fixture
-def po_wf(db_session, test_user, test_material):
+def po_wf(db_session, test_user, test_user_kedua, test_material):
     from models.purchasing import Supplier, PurchaseOrder, PurchaseOrderItem
     from models.approval_workflow import ApprovalWorkflow, ApprovalConfiguration
     from models.user import Role, UserRole
@@ -16,6 +16,10 @@ def po_wf(db_session, test_user, test_material):
     role = Role(name='Mgr Test', is_active=True); db_session.add(role); db_session.commit()
     db_session.add(ApprovalConfiguration(transaction_type='purchase_order', reviewer_roles=['Mgr Test'], approver_roles=['Mgr Test'], is_active=True))
     db_session.add(UserRole(user_id=test_user.id, role_id=role.id))
+    # Pemisahan tugas (2026-12-11): PO ini diajukan test_user, jadi yang
+    # menyetujuinya lewat tautan email harus akun lain - dan akun itu butuh
+    # role yang sama supaya yang diuji SoD-nya, bukan pemeriksaan role.
+    db_session.add(UserRole(user_id=test_user_kedua.id, role_id=role.id))
     wf = ApprovalWorkflow(transaction_type='purchase_order', transaction_id=po.id, transaction_number=po.po_number,
                           status='pending_approval', current_step='approval', submitted_by=test_user.id)
     db_session.add(wf); db_session.commit()
@@ -38,15 +42,31 @@ def test_get_does_not_change_anything(client, db_session, test_user, po_wf):
     db_session.refresh(wf); assert wf.status == 'pending_approval'
 
 
-def test_approve_once_then_token_dead(client, db_session, test_user, po_wf):
+def test_approve_once_then_token_dead(client, db_session, test_user_kedua, po_wf):
     wf, po = po_wf
-    raw = _token(db_session, wf, test_user)
+    raw = _token(db_session, wf, test_user_kedua)
     r = client.post(f'/api/approval-email/{raw}', json={'action': 'approve'})
     assert r.status_code == 200, r.get_json()
     db_session.refresh(wf); db_session.refresh(po)
     assert wf.status == 'approved' and po.status == 'approved'
     assert client.post(f'/api/approval-email/{raw}', json={'action': 'approve'}).status_code == 400
     assert client.get(f'/api/approval-email/{raw}').status_code == 400
+
+
+def test_tautan_email_menolak_pengajunya_sendiri(client, db_session, test_user, po_wf):
+    """Jalur tautan email memakai approve_core yang sama dengan aplikasi.
+
+    Sebelum 2026-12-11 jalur ini satu-satunya yang paling mudah terlewat:
+    token sah, role cocok, dan tidak ada yang membandingkan penerima tautan
+    dengan pengaju dokumennya.
+    """
+    wf, po = po_wf
+    raw = _token(db_session, wf, test_user)       # test_user = pengajunya
+    r = client.post(f'/api/approval-email/{raw}', json={'action': 'approve'})
+    assert r.status_code == 403, r.get_json()
+    assert 'Pemisahan tugas' in r.get_json()['error']
+    db_session.refresh(wf); db_session.refresh(po)
+    assert wf.status == 'pending_approval' and po.status == 'pending_approval'
 
 
 def test_reject_needs_reason(client, db_session, test_user, po_wf):

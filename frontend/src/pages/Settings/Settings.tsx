@@ -1490,6 +1490,26 @@ const Settings: React.FC = () => {
                   onClick={() => navigate('/app/settings/backup-restore')}
                   className="inline-flex items-center px-4 py-2 bg-orange-600 text-white rounded-md hover:bg-orange-700 transition-colors"
                 >
+                  Kelola cadangan
+                </button>
+              </div>
+
+              {/* Konfigurasi Approval - termasuk saklar pemisahan tugas */}
+              <div className="fn-card p-6">
+                <div className="flex items-center mb-4">
+                  <ShieldCheckIcon className="h-8 w-8 text-emerald-600 mr-3 dark:text-emerald-400" />
+                  <div>
+                    <h4 className="font-semibold text-gray-900 dark:text-white">Konfigurasi Approval</h4>
+                    <p className="text-sm text-gray-500 dark:text-gray-400">
+                      Siapa me-review dan menyetujui per jenis transaksi, plus pemisahan tugas.
+                    </p>
+                  </div>
+                </div>
+                <button
+                  onClick={() => navigate('/app/settings/approval-config')}
+                  className="inline-flex items-center px-4 py-2 bg-emerald-600 text-white rounded-md hover:bg-emerald-700 transition-colors"
+                >
+                  Atur approval
                 </button>
               </div>
             </div>

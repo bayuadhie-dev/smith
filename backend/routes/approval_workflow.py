@@ -13,6 +13,7 @@ from datetime import datetime
 from sqlalchemy import or_, and_
 from utils.timezone import get_local_now, get_local_today
 from utils.finance_helpers import post_pending_journal, reserve_po_budget_commitment
+from utils.sod import langgar_workflow
 
 approval_bp = Blueprint('approval', __name__, url_prefix='/api/approval')
 
@@ -475,6 +476,12 @@ def review_core(workflow_id, current_user_id, data):
         if not allowed:
             return jsonify({'error': error_message}), 403
 
+        # Pemisahan tugas - BERLAKU JUGA UNTUK ADMIN (2026-12-11), yang di
+        # user_can_act_on() di atas dilewatkan begitu saja.
+        pelanggaran = langgar_workflow(workflow, int(current_user_id), 'review')
+        if pelanggaran:
+            return jsonify({'error': pelanggaran}), 403
+
         # Check if workflow is in pending_review status
         if workflow.status != 'pending_review':
             return jsonify({'error': 'Workflow is not pending review'}), 400
@@ -556,6 +563,15 @@ def approve_core(workflow_id, current_user_id, data):
         allowed, error_message = user_can_act_on(user, workflow, 'approval')
         if not allowed:
             return jsonify({'error': error_message}), 403
+
+        # Pemisahan tugas - dua aturan: bukan pengajunya, dan bukan yang
+        # me-review (kecuali jenis transaksi ini menyalakan saklarnya).
+        # Berlaku juga untuk admin.
+        config_sod = ApprovalConfiguration.query.filter_by(
+            transaction_type=workflow.transaction_type, is_active=True).first()
+        pelanggaran = langgar_workflow(workflow, int(current_user_id), 'approval', config_sod)
+        if pelanggaran:
+            return jsonify({'error': pelanggaran}), 403
 
         # Check if workflow is in pending_approval status
         if workflow.status != 'pending_approval':
@@ -734,25 +750,162 @@ def reject_core(workflow_id, current_user_id, data):
 def get_configurations():
     """Get approval configurations"""
     try:
-        configs = ApprovalConfiguration.query.filter_by(is_active=True).all()
-        
+        q = ApprovalConfiguration.query
+        if request.args.get('aktif', 'ya') != 'semua':
+            q = q.filter_by(is_active=True)
+        configs = q.order_by(ApprovalConfiguration.transaction_type).all()
+
         return jsonify({
-            'configurations': [{
-                'id': c.id,
-                'transaction_type': c.transaction_type,
-                'require_review': c.require_review,
-                'require_approval': c.require_approval,
-                'allow_reviewer_edit': c.allow_reviewer_edit,
-                'allow_approver_edit': c.allow_approver_edit,
-                'reviewer_roles': c.reviewer_roles,
-                'approver_roles': c.approver_roles,
-                'auto_create_journal': c.auto_create_journal,
-                'amount_threshold': float(c.amount_threshold) if c.amount_threshold else None
-            } for c in configs]
+            'configurations': [_config_dict(c) for c in configs]
         }), 200
         
     except Exception as e:
         return jsonify({'error': str(e)}), 500
+
+
+JENIS_TRANSAKSI = (
+    # Jenis yang benar-benar dipakai submit_workflow() di sistem ini. Disebut
+    # di sini supaya layarnya tidak memaksa orang mengetik kodenya dari ingatan
+    # - kode yang salah ketik membuat konfigurasinya tidak pernah terpakai dan
+    # tidak ada yang tahu kenapa.
+    ('purchase_order', 'Purchase Order'),
+    ('purchase_requisition', 'Permintaan Pembelian'),
+    ('sales_order', 'Sales Order'),
+    ('expense', 'Biaya'),
+    ('reimbursement', 'Reimbursement'),
+    ('journal_entry', 'Jurnal Manual'),
+    ('inventory_adjustment', 'Penyesuaian Stok'),
+    ('stock_opname', 'Stok Opname'),
+    ('production', 'Produksi'),
+    ('payment', 'Pembayaran'),
+)
+
+
+def _config_dict(c):
+    return {
+        'id': c.id,
+        'transaction_type': c.transaction_type,
+        'require_review': c.require_review,
+        'require_approval': c.require_approval,
+        'allow_reviewer_edit': c.allow_reviewer_edit,
+        'allow_approver_edit': c.allow_approver_edit,
+        'reviewer_roles': c.reviewer_roles or [],
+        'approver_roles': c.approver_roles or [],
+        'auto_create_journal': c.auto_create_journal,
+        'amount_threshold': float(c.amount_threshold) if c.amount_threshold else None,
+        'escalation_hours': c.escalation_hours,
+        'allow_reviewer_as_approver': bool(c.allow_reviewer_as_approver),
+        'is_active': c.is_active,
+    }
+
+
+def _isi_config(c, data):
+    """Terapkan isian ke satu konfigurasi. Memulangkan pesan error atau None."""
+    from models.user import Role
+
+    jenis = (data.get('transaction_type') or c.transaction_type or '').strip()
+    if not jenis:
+        return 'Jenis transaksi wajib dipilih'
+    c.transaction_type = jenis
+
+    for kolom in ('require_review', 'require_approval', 'allow_reviewer_edit',
+                  'allow_approver_edit', 'auto_create_journal', 'is_active',
+                  'allow_reviewer_as_approver'):
+        if kolom in data:
+            setattr(c, kolom, bool(data[kolom]))
+
+    # Role yang tidak ada diterima tanpa suara akan membuat gerbangnya menolak
+    # semua orang, dan pesannya cuma menyebut daftar role yang mustahil cocok.
+    nama_role = {r.name for r in Role.query.all()}
+    for kolom in ('reviewer_roles', 'approver_roles'):
+        if kolom not in data:
+            continue
+        isi = data.get(kolom) or []
+        if not isinstance(isi, list):
+            return f'{kolom} harus berupa daftar'
+        isi = [str(x).strip() for x in isi if str(x).strip()]
+        asing = [x for x in isi if x not in nama_role and x != 'admin']
+        if asing:
+            return f'Role tidak dikenal: {", ".join(asing)}'
+        setattr(c, kolom, isi)
+
+    if c.require_review and not (c.reviewer_roles or []):
+        return ('Tahap review dinyalakan tapi daftar role reviewer kosong - '
+                'tidak akan ada yang bisa me-review.')
+    if c.require_approval and not (c.approver_roles or []):
+        return ('Tahap approval dinyalakan tapi daftar role approver kosong - '
+                'tidak akan ada yang bisa menyetujui.')
+
+    if 'amount_threshold' in data:
+        nilai = data.get('amount_threshold')
+        c.amount_threshold = None if nilai in (None, '') else nilai
+    if 'escalation_hours' in data:
+        jam = data.get('escalation_hours')
+        if jam in (None, ''):
+            c.escalation_hours = None
+        else:
+            try:
+                jam = int(jam)
+            except (TypeError, ValueError):
+                return 'Jam eskalasi harus angka'
+            if jam < 1:
+                return 'Jam eskalasi minimal 1'
+            c.escalation_hours = jam
+    return None
+
+
+@approval_bp.route('/configurations/options', methods=['GET'])
+@jwt_required()
+@require_permission('approval.view')
+def get_configuration_options():
+    """Jenis transaksi dan role yang tersedia untuk layar konfigurasi."""
+    from models.user import Role
+
+    return jsonify({
+        'transaction_types': [{'code': k, 'label': v} for k, v in JENIS_TRANSAKSI],
+        'roles': sorted(r.name for r in Role.query.all()),
+    }), 200
+
+
+@approval_bp.route('/configurations', methods=['POST'])
+@jwt_required()
+@require_permission('settings.edit')
+def create_configuration():
+    """Buat konfigurasi approval untuk satu jenis transaksi."""
+    data = request.get_json() or {}
+    jenis = (data.get('transaction_type') or '').strip()
+    if jenis and ApprovalConfiguration.query.filter_by(transaction_type=jenis).first():
+        return jsonify({'error': f'Konfigurasi untuk "{jenis}" sudah ada - ubah yang itu.'}), 409
+
+    c = ApprovalConfiguration()
+    pesan = _isi_config(c, data)
+    if pesan:
+        return jsonify({'error': pesan}), 400
+    db.session.add(c)
+    db.session.commit()
+    return jsonify(_config_dict(c)), 201
+
+
+@approval_bp.route('/configurations/<int:config_id>', methods=['PUT'])
+@jwt_required()
+@require_permission('settings.edit')
+def update_configuration(config_id):
+    c = db.session.get(ApprovalConfiguration, config_id)
+    if not c:
+        return jsonify({'error': 'Konfigurasi tidak ditemukan'}), 404
+    data = request.get_json() or {}
+    if (data.get('transaction_type') or c.transaction_type) != c.transaction_type:
+        lain = ApprovalConfiguration.query.filter(
+            ApprovalConfiguration.transaction_type == data['transaction_type'],
+            ApprovalConfiguration.id != c.id).first()
+        if lain:
+            return jsonify({'error': f'Konfigurasi untuk "{data["transaction_type"]}" sudah ada.'}), 409
+    pesan = _isi_config(c, data)
+    if pesan:
+        db.session.rollback()
+        return jsonify({'error': pesan}), 400
+    db.session.commit()
+    return jsonify(_config_dict(c)), 200
 
 
 @approval_bp.route('/dashboard', methods=['GET'])

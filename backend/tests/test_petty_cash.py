@@ -3,6 +3,11 @@ from datetime import date
 from models.petty_cash import PettyCashFund
 
 
+# Pemisahan tugas (2026-12-11): yang mengajukan kas kecil tidak boleh
+# menyetujuinya sendiri, super admin sekalipun. Alur di bawah ini karena itu
+# mengajukan dengan `auth_headers` dan menyetujui dengan `auth_headers_kedua`.
+
+
 def _fund(db_session, custodian=None, approver=None, mode='app', opening=1000000):
     """Dana uji. Mode bawaan modul sekarang 'paper' (bon kertas, langsung tercatat);
     tes alur persetujuan memakai mode 'app' dengan saldo awal supaya hitungannya tetap."""
@@ -35,23 +40,23 @@ def test_validasi_aturan(client, auth_headers, db_session):
     assert dup.status_code == 400 and 'sudah dipakai' in dup.get_json()['error']
 
 
-def test_alur_persetujuan_pencairan_dan_pengisian(client, auth_headers, db_session):
+def test_alur_persetujuan_pencairan_dan_pengisian(client, auth_headers, auth_headers_kedua, db_session):
     _fund(db_session)
     t = client.post('/api/petty-cash/transactions', headers=auth_headers, json=_body(amount=450000, receipt_number='N1')).get_json()
     assert client.post(f"/api/petty-cash/transactions/{t['id']}/pay", headers=auth_headers).status_code == 409  # belum disetujui
-    assert client.post(f"/api/petty-cash/transactions/{t['id']}/approve", headers=auth_headers, json={}).status_code == 200
+    assert client.post(f"/api/petty-cash/transactions/{t['id']}/approve", headers=auth_headers_kedua, json={}).status_code == 200
     assert client.post(f"/api/petty-cash/transactions/{t['id']}/pay", headers=auth_headers).status_code == 200
     f = client.get('/api/petty-cash/fund', headers=auth_headers).get_json()
     assert f['balance'] == 550000 and f['total_paid'] == 450000 and not f['needs_replenishment']
     t2 = client.post('/api/petty-cash/transactions', headers=auth_headers, json=_body(amount=450000, receipt_number='N2', purpose='ATK', category='ATK dan fotokopi')).get_json()
-    client.post(f"/api/petty-cash/transactions/{t2['id']}/approve", headers=auth_headers, json={})
+    client.post(f"/api/petty-cash/transactions/{t2['id']}/approve", headers=auth_headers_kedua, json={})
     assert client.post(f"/api/petty-cash/transactions/{t2['id']}/pay", headers=auth_headers).status_code == 200
     f = client.get('/api/petty-cash/fund', headers=auth_headers).get_json()
     assert f['balance'] == 100000 and f['needs_replenishment'] and f['replenishment_reason'] == 'min_balance'
     assert f['suggested_replenishment'] == 900000
     # saldo tidak cukup untuk transaksi baru
     t3 = client.post('/api/petty-cash/transactions', headers=auth_headers, json=_body(amount=200000, receipt_number='N3')).get_json()
-    client.post(f"/api/petty-cash/transactions/{t3['id']}/approve", headers=auth_headers, json={})
+    client.post(f"/api/petty-cash/transactions/{t3['id']}/approve", headers=auth_headers_kedua, json={})
     assert client.post(f"/api/petty-cash/transactions/{t3['id']}/pay", headers=auth_headers).status_code == 409
     r = client.post('/api/petty-cash/replenishments', headers=auth_headers, json={})
     assert r.status_code == 201, r.get_json()
@@ -59,20 +64,20 @@ def test_alur_persetujuan_pencairan_dan_pengisian(client, auth_headers, db_sessi
     assert sorted(r.get_json()['transaction_numbers']) == sorted([t['number'], t2['number']])
     assert client.post('/api/petty-cash/replenishments', headers=auth_headers, json={}).status_code == 409  # sudah ada yang terbuka
     assert client.post(f'/api/petty-cash/replenishments/{rid}/receive', headers=auth_headers, json={}).status_code == 409  # belum disetujui Finance
-    assert client.post(f'/api/petty-cash/replenishments/{rid}/approve', headers=auth_headers).status_code == 200
+    assert client.post(f'/api/petty-cash/replenishments/{rid}/approve', headers=auth_headers_kedua).status_code == 200
     assert client.post(f'/api/petty-cash/replenishments/{rid}/receive', headers=auth_headers, json={}).status_code == 200
     f = client.get('/api/petty-cash/fund', headers=auth_headers).get_json()
     assert f['balance'] == 1000000 and not f['needs_replenishment']
     assert client.post(f"/api/petty-cash/transactions/{t3['id']}/pay", headers=auth_headers).status_code == 200
 
 
-def test_tolak_dan_laporan(client, auth_headers, db_session):
+def test_tolak_dan_laporan(client, auth_headers, auth_headers_kedua, db_session):
     _fund(db_session)
     a = client.post('/api/petty-cash/transactions', headers=auth_headers, json=_body(receipt_number='A1', amount=100000)).get_json()
     b = client.post('/api/petty-cash/transactions', headers=auth_headers, json=_body(receipt_number='B1', amount=200000, category='ATK dan fotokopi')).get_json()
     assert client.post(f"/api/petty-cash/transactions/{a['id']}/reject", headers=auth_headers, json={}).status_code == 400  # alasan wajib
     assert client.post(f"/api/petty-cash/transactions/{a['id']}/reject", headers=auth_headers, json={'reason': 'tidak perlu'}).status_code == 200
-    client.post(f"/api/petty-cash/transactions/{b['id']}/approve", headers=auth_headers, json={})
+    client.post(f"/api/petty-cash/transactions/{b['id']}/approve", headers=auth_headers_kedua, json={})
     client.post(f"/api/petty-cash/transactions/{b['id']}/pay", headers=auth_headers)
     # nota yang ditolak boleh dipakai lagi
     assert client.post('/api/petty-cash/transactions', headers=auth_headers, json=_body(receipt_number='A1', amount=50000)).status_code == 201
@@ -123,7 +128,7 @@ def test_hanya_penyetuju_dan_pemegang_kas_yang_ditunjuk(client, auth_headers, db
     assert client.post(f"/api/petty-cash/transactions/{t['id']}/pay", headers=_login(client, 'pemegangkas')).status_code == 200
 
 
-def test_banyak_kas_kecil_dan_akun_kas(client, auth_headers, db_session):
+def test_banyak_kas_kecil_dan_akun_kas(client, auth_headers, auth_headers_kedua, db_session):
     from models.finance import Account
     _fund(db_session)
     kas = Account(account_code='100001', account_name='Kas Operasional', account_type='asset', normal_balance='debit', is_cash_bank=True)
@@ -140,7 +145,7 @@ def test_banyak_kas_kecil_dan_akun_kas(client, auth_headers, db_session):
     assert [f['code'] for f in client.get('/api/petty-cash/funds', headers=auth_headers).get_json()['funds']] == ['KK-HR', 'KK-PBG']
     # transaksi di Purbalingga tidak memengaruhi kas HR
     t = client.post(f"/api/petty-cash/transactions?fund_id={pbg['id']}", headers=auth_headers, json=_body(receipt_number='P1', amount=300000)).get_json()
-    client.post(f"/api/petty-cash/transactions/{t['id']}/approve", headers=auth_headers, json={})
+    client.post(f"/api/petty-cash/transactions/{t['id']}/approve", headers=auth_headers_kedua, json={})
     client.post(f"/api/petty-cash/transactions/{t['id']}/pay", headers=auth_headers)
     assert client.get(f"/api/petty-cash/fund?fund_id={pbg['id']}", headers=auth_headers).get_json()['balance'] == -300000
     assert client.get('/api/petty-cash/fund', headers=auth_headers).get_json()['balance'] == 1000000
