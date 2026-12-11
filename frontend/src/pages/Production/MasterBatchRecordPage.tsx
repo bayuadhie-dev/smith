@@ -1,9 +1,16 @@
 /**
  * Master Batch Record (MBR) - cetakan terkendali per produk.
  *
- * Pemilik 2026-12-11: "MBR itu master batch record". Jadi MBR-IDM-01 (mixing)
- * dan PBR-MBF-01 (kemasan) dua-duanya cetakan semacam ini - yang membedakan
- * hanya tahapnya. Satu cetakan punya Revision No sendiri.
+ * Pemilik 2026-12-11: "MBR itu master batch record". Kodenya berpola, dan
+ * awalannya ditentukan tahapnya:
+ *
+ *   MBR-<produk>-<no urut>   cetakan mixing/produksi
+ *   PBR-<produk>-<no urut>   cetakan pengemasan
+ *
+ * Segmen tengahnya produk atau mereknya ("IDM itu indomaret", "MBF = makam
+ * beta farma/octenic") - jadi MBR-IDM-01 dan PBR-MBF-01 itu dua produk yang
+ * berbeda, "yg kamu lihat bukan pasangannya". Satu cetakan punya Revision No
+ * sendiri.
  *
  * Formulanya diketik sekali: persentase DAN jumlah kiloan untuk ukuran bets
  * baku (pemilik: "sudah diketik juga jumlah kiloan dalam ukuran batch yang
@@ -73,6 +80,9 @@ export default function MasterBatchRecordPage() {
     }).catch(() => showError('MBR gagal dibuka'))
   }
 
+  // MBR untuk mixing, PBR untuk kemasan - server menolak yang tidak cocok,
+  // jadi polanya ditunjukkan di muka supaya tidak ketahuan belakangan.
+  const awalan = form?.stage === 'kemasan' ? 'PBR' : 'MBR'
   const petaBahan = useMemo(() => new Map(bahan.map((b) => [b.id, b])), [bahan])
   const totalPersen = items.reduce((t, i) => t + (Number(i.percentage) || 0), 0)
   const totalJumlah = items.reduce((t, i) => t + (Number(i.quantity_std) || 0), 0)
@@ -167,7 +177,19 @@ export default function MasterBatchRecordPage() {
         ) : (
           <div className="space-y-4">
             <div className="fn-card grid gap-3 p-4 md:grid-cols-3">
-              {([['code', 'Kode (mis. MBR-IDM-01)'], ['title', 'Judul'], ['base_code', 'BASE CODE'],
+              <label className="text-sm">
+                <span className="mb-1 block text-xs text-gray-500 dark:text-gray-400">
+                  Kode ({awalan}-&lt;produk&gt;-&lt;no urut&gt;)
+                </span>
+                <input className={kotak} value={form.code || ''} placeholder={`${awalan}-IDM-01`}
+                       onChange={(e) => setForm({ ...form, code: e.target.value.toUpperCase() })} />
+                {form.code && !form.code.toUpperCase().startsWith(`${awalan}-`) && (
+                  <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">
+                    Cetakan {form.stage === 'kemasan' ? 'kemasan' : 'mixing'} diawali {awalan}-
+                  </p>
+                )}
+              </label>
+              {([['title', 'Judul'], ['base_code', 'BASE CODE'],
                  ['revision_no', 'Revision No'], ['batch_uom', 'Satuan bets'],
                  ['spec_text', 'Spesifikasi']] as const).map(([k, t]) => (
                 <label key={k} className="text-sm">

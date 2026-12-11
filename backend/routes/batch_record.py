@@ -1,11 +1,21 @@
-"""Batch Record - cetakan terkendali (MBR) dan kopian terisinya.
+"""Batch Record - cetakan terkendali dan kopian terisinya.
 
-Pemilik 2026-12-11: "MBR itu master batch record". Jadi MBR-IDM-01 (mixing) dan
-PBR-MBF-01 (kemasan) dua-duanya cetakan semacam ini, dibedakan oleh `stage`.
-Dan "setiap kopian batch record identitas nyambung ke nomor batch": nomor batch
-diminta sejak lembarnya diterbitkan, tidak boleh kembar per cetakan, dan tidak
-boleh dikosongkan belakangan. Nomor itulah yang menyandingkan lembar mixing
-dengan lembar kemasan untuk bets yang sama - `GET /?batch_number=` mencarinya.
+Pemilik 2026-12-11: "MBR itu master batch record". Kodenya berpola, dan
+awalannya ditentukan tahapnya:
+
+    MBR-<produk>-<no urut>   cetakan mixing/produksi
+    PBR-<produk>-<no urut>   cetakan pengemasan
+
+Segmen tengahnya produk atau mereknya: "MBR-IDM = IDM itu indomaret",
+"MBF = makam beta farma/octenic". Jadi MBR-IDM-01 dan PBR-MBF-01 yang terlihat
+di kertas itu dua PRODUK yang berbeda - "yg kamu lihat bukan pasangannya" -
+bukan lembar mixing dan lembar kemasan untuk satu bets.
+
+Yang dipasangkan tetap nomor batch: "setiap kopian batch record identitas
+nyambung ke nomor batch". Nomor itu diminta sejak lembarnya diterbitkan, tidak
+boleh kembar dalam satu cetakan, dan tidak boleh dikosongkan belakangan. Untuk
+satu produk, lembar MBR dan lembar PBR bets yang sama memakai nomor batch yang
+sama, dan `GET /?batch_number=` menyandingkannya.
 
 Catatan proses - premiksnya TIDAK pernah jadi barang berstok, karena BOM
 digabung sampai barang jadi.
@@ -20,7 +30,7 @@ Kain dan bahan kemas tidak disentuh di sini: keduanya direkonsiliasi di PBR
 (Packaging Batch Record) dan dicatat sekali sesudah pengemasan sekunder.
 
 Dua tingkat, mengikuti kertasnya:
-- MBR (`/master`) : cetakan terkendali per produk, punya Revision No.
+- Cetakan (`/master`) : terkendali per produk, punya Revision No.
 - Kopian (`/`)    : satu per bets yang benar-benar dibuat, dikenali dari nomor
                     batch-nya. Jumlah menurut formula DISKALAKAN ke ukuran bets
                     lembar itu, jadi bets 75 liter tidak perlu cetakan sendiri.
@@ -31,7 +41,7 @@ from flask import Blueprint, jsonify, request
 from flask_jwt_extended import get_jwt_identity, jwt_required
 
 from models import db
-from models.batch_record import (MasterBatchRecord, MasterBatchRecordItem,
+from models.batch_record import (TAHAP, MasterBatchRecord, MasterBatchRecordItem,
                                  MasterBatchRecordStep, BatchRecord,
                                  BatchRecordItem, BatchRecordStep)
 from utils import generate_number_v2, tanggal_dokumen
@@ -82,24 +92,36 @@ def daftar_master():
 def detail_master(mid):
     m = db.session.get(MasterBatchRecord, mid)
     if not m:
-        raise BatchError('Formula tidak ditemukan', 404)
+        raise BatchError('Cetakan tidak ditemukan', 404)
     return jsonify(m.to_dict()), 200
 
 
 def _isi_master(m, data, user_id):
     from models.product import Material
 
-    m.code = (data.get('code') or m.code or '').strip()
+    m.code = (data.get('code') or m.code or '').strip().upper()
     m.title = (data.get('title') or m.title or '').strip()
     if not m.code or not m.title:
-        raise BatchError('Kode dan judul formula wajib diisi')
+        raise BatchError('Kode dan judul cetakan wajib diisi')
     m.product_id = data.get('product_id') or None
     m.base_code = (data.get('base_code') or '').strip() or None
     m.revision_no = str(data.get('revision_no') or m.revision_no or '0')
     tahap = (data.get('stage') or m.stage or 'mixing').strip()
-    if tahap not in ('mixing', 'kemasan'):
+    if tahap not in TAHAP:
         raise BatchError('Tahapnya "mixing" atau "kemasan"')
     m.stage = tahap
+
+    # Kodenya berpola MBR-<produk>-<no urut> untuk mixing, PBR-... untuk
+    # kemasan. Awalan yang tidak cocok tahapnya dulu lolos tanpa ada yang
+    # menyadarinya - cetakan kemasan bernama MBR- baru terasa salah waktu
+    # lembarnya sudah dipakai di lini.
+    harus = 'PBR' if tahap == 'kemasan' else 'MBR'
+    if not m.code.startswith(harus + '-'):
+        raise BatchError(f'Kode cetakan {tahap} diawali "{harus}-" '
+                         f'— polanya {harus}-<produk>-<no urut>, mis. {harus}-IDM-01')
+    if len(m.code.split('-')) < 3:
+        raise BatchError(f'Kode belum lengkap — polanya {harus}-<produk>-<no urut>, '
+                         f'mis. {harus}-IDM-01')
     m.batch_size = _angka(data.get('batch_size'), float(m.batch_size or 0) or None)
     m.batch_uom = (data.get('batch_uom') or m.batch_uom or '').strip()
     if not m.batch_size or m.batch_size <= 0 or not m.batch_uom:
@@ -127,7 +149,7 @@ def _isi_master(m, data, user_id):
                 percentage=_angka(b.get('percentage')), quantity_std=jumlah,
                 uom=(b.get('uom') or getattr(bahan, 'primary_uom', None))))
         if not m.items:
-            raise BatchError('Formulanya belum berisi bahan apa pun')
+            raise BatchError('Cetakannya belum berisi bahan apa pun')
 
     for kind in ('clearance', 'procedure'):
         if kind not in data:
@@ -169,7 +191,7 @@ def ubah_master(mid):
     user_id = int(get_jwt_identity())
     m = db.session.get(MasterBatchRecord, mid)
     if not m:
-        raise BatchError('Formula tidak ditemukan', 404)
+        raise BatchError('Cetakan tidak ditemukan', 404)
     data = request.get_json() or {}
     kode = (data.get('code') or '').strip()
     if kode and kode != m.code and MasterBatchRecord.query.filter_by(code=kode).first():

@@ -2,14 +2,13 @@
  * Daftar kopian batch record - satu baris satu bets.
  *
  * Istilah pabriknya (pemilik 2026-12-11):
- *   MBR - Master Batch Record : cetakan terkendali, punya Revision No.
- *                               MBR-IDM-01 (mixing) dan PBR-MBF-01 (kemasan)
- *                               dua-duanya cetakan semacam ini.
- *   kopian batch record       : satu lembar terisi untuk satu bets (layar INI)
+ *   MBR - Master Batch Record    : cetakan mixing, MBR-<produk>-<no urut>
+ *   PBR - Packaging Batch Record : cetakan kemasan, PBR-<produk>-<no urut>
+ *   kopian batch record          : satu lembar terisi untuk satu bets (INI)
  *
- * "setiap kopian batch record identitas nyambung ke nomor batch" - jadi nomor
- * batch dipakai menyandingkan lembar mixing dengan lembar kemasan bets yang
- * sama, dan ditampilkan di kolomnya sendiri.
+ * "setiap kopian batch record identitas nyambung ke nomor batch" - jadi untuk
+ * satu produk, lembar MBR dan lembar PBR bets yang sama memakai nomor batch
+ * yang sama. Nomornya ditampilkan di kolomnya sendiri.
  *
  * Catatan proses, bukan transaksi stok - lihat routes/batch_record.py.
  */

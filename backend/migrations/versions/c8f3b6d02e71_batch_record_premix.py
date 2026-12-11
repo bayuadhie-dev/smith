@@ -1,14 +1,17 @@
 """Batch Record: formula baku dan catatan pembuatan premix
 
-Formulir kertas MBR-IDM-01 "MANUFACTURING BATCH RECORD - INDOMARET ALCOHOL WIPES"
-tidak punya tempat sama sekali di sistem. Isinya: line clearance, formula
+Formulir kertas MBR-IDM-01 (Indomaret Alcohol Wipes) tidak punya tempat sama
+sekali di sistem. Isinya: line clearance, formula
 dalam % beserta jumlahnya untuk ukuran bets baku, penimbangan nyata per bahan
 beserta nomor batch bahannya, enam langkah prosedur dengan jam mulai/selesai,
 spesifikasi pH dan IR, dan penyesuaian Trietanolamin kalau di luar spesifikasi.
 
 Dua tingkat, seperti kertasnya. Istilahnya dari pemilik 2026-12-11: "MBR itu
-master batch record" - jadi MBR-IDM-01 (mixing) dan PBR-MBF-01 (kemasan)
-dua-duanya cetakan terkendali, dibedakan oleh kolom `stage`.
+master batch record". Kodenya berpola MBR-<produk>-<no urut> untuk mixing dan
+PBR-<produk>-<no urut> untuk kemasan, dibedakan oleh kolom `stage`. Segmen
+tengahnya produk atau mereknya ("IDM itu indomaret", "MBF = makam beta
+farma/octenic"), jadi MBR-IDM-01 dan PBR-MBF-01 itu dua produk berbeda,
+bukan pasangan mixing-kemasan satu bets.
 - `master_batch_records` : cetakan terkendali per produk, punya Revision No.
   Formulanya diketik sekali lengkap dengan jumlah kiloan untuk ukuran bets baku
   (pemilik: "sudah diketik juga jumlah kiloan dalam ukuran batch yang baku").

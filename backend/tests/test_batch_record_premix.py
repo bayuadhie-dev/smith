@@ -131,9 +131,63 @@ def test_kode_formula_tidak_boleh_kembar(client, auth_headers, formula):
     assert r.status_code == 409 and 'sudah dipakai' in r.get_json()['error']
 
 
+def test_awalan_kode_harus_cocok_tahapnya(client, auth_headers):
+    """Pemilik: "MBR-nama produk-no urut" / "pbr-nama produk atau brand-no urut".
+
+    Cetakan kemasan bernama MBR- dulu lolos tanpa ada yang menyadarinya.
+    """
+    dasar = {'title': 'Kemasan Octenic', 'batch_size': 100, 'batch_uom': 'KTN',
+             'items': [{'item_name': 'X', 'quantity_std': 100}]}
+    r = client.post('/api/batch-records/master', headers=auth_headers,
+                    json={**dasar, 'code': 'MBR-MBF-01', 'stage': 'kemasan'})
+    assert r.status_code == 400 and 'PBR-' in r.get_json()['error']
+
+    r = client.post('/api/batch-records/master', headers=auth_headers,
+                    json={**dasar, 'code': 'PBR-MBF-01', 'stage': 'kemasan'})
+    assert r.status_code == 201, r.get_json()
+    assert r.get_json()['stage'] == 'kemasan'
+
+    # Dan sebaliknya: cetakan mixing tidak boleh diawali PBR-.
+    r = client.post('/api/batch-records/master', headers=auth_headers,
+                    json={**dasar, 'code': 'PBR-IDM-02', 'stage': 'mixing'})
+    assert r.status_code == 400 and 'MBR-' in r.get_json()['error']
+
+
+def test_kode_tanpa_nomor_urut_ditolak(client, auth_headers):
+    """Polanya tiga segmen - "MBR-nama produk-no urut"."""
+    r = client.post('/api/batch-records/master', headers=auth_headers, json={
+        'code': 'MBR-IDM', 'title': 'Tanpa urut', 'batch_size': 10,
+        'batch_uom': 'LTR', 'items': [{'item_name': 'X', 'quantity_std': 10}]})
+    assert r.status_code == 400 and 'belum lengkap' in r.get_json()['error']
+
+
+def test_mbr_dan_pbr_produk_beda_bukan_pasangan(client, auth_headers, formula):
+    """Pemilik: "yg kamu lihat bukan pasangannya".
+
+    MBR-IDM-01 itu Indomaret, PBR-MBF-01 itu Makam Beta Farma/Octenic - dua
+    produk. Yang memasangkan lembar cuma nomor batch, dan nomor batch yang sama
+    boleh dipakai di cetakan berbeda justru supaya bisa dipasangkan.
+    """
+    pbr = client.post('/api/batch-records/master', headers=auth_headers, json={
+        'code': 'PBR-IDM-01', 'title': 'Kemasan Indomaret', 'stage': 'kemasan',
+        'batch_size': 100, 'batch_uom': 'KTN',
+        'items': [{'item_name': 'KARTON', 'quantity_std': 100}]}).get_json()
+
+    nomor = 'IDM/26/12/900'
+    assert _lembar(client, auth_headers, formula, batch_number=nomor).status_code == 201
+    r = client.post('/api/batch-records', headers=auth_headers, json={
+        'mbr_id': pbr['id'], 'made_on': date.today().isoformat(),
+        'batch_number': nomor})
+    assert r.status_code == 201, r.get_json()
+
+    d = client.get(f'/api/batch-records?batch_number={nomor}',
+                   headers=auth_headers).get_json()
+    assert sorted(r['stage'] for r in d['records']) == ['kemasan', 'mixing']
+
+
 def test_formula_tanpa_ukuran_bets_ditolak(client, auth_headers):
     r = client.post('/api/batch-records/master', headers=auth_headers, json={
-        'code': 'MBR-X', 'title': 'Tanpa ukuran',
+        'code': 'MBR-X-01', 'title': 'Tanpa ukuran',
         'items': [{'item_name': 'X', 'quantity_std': 1}]})
     assert r.status_code == 400 and 'Ukuran bets' in r.get_json()['error']
 

@@ -339,6 +339,92 @@ def _jurnal(u, user_id):
         u.journal_number = entries[0].entry_number.rsplit('-', 1)[0]
 
 
+def _lokasi_berisi(material_id, batch_number=None):
+    """Lokasi yang BENAR-BENAR memegang barang ini, yang paling banyak isinya.
+
+    Dipakai pencatatan dari dokumen lain (mis. Manufacturing Batch Record)
+    yang tidak menyebut lokasinya: yang ditulis di kertas cuma "ethanol 117,15
+    L", bukan rak mana. Batch yang disebut didahulukan kalau ada.
+    """
+    q = Inventory.query.filter(Inventory.material_id == material_id,
+                               Inventory.quantity_available > 0,
+                               Inventory.is_active.is_(True))
+    baris = q.order_by(Inventory.quantity_available.desc()).all()
+    if batch_number:
+        cocok = [b for b in baris if (b.batch_number or '') == batch_number]
+        if cocok:
+            return db.session.get(WarehouseLocation, cocok[0].location_id)
+    if not baris:
+        return None
+    return db.session.get(WarehouseLocation, baris[0].location_id)
+
+
+def buat_pemakaian_internal(baris, user_id, tanggal=None, work_order_id=None,
+                            production_batch_id=None, catatan=None):
+    """Catat Pemakaian Barang dari dokumen lain, bukan dari formulirnya.
+
+    Dipakai Manufacturing Batch Record: menutup lembar mixing memotong kimianya
+    sebanyak yang benar-benar ditimbang. Lewat dokumen yang SAMA dengan
+    pemakaian lain supaya "bahan ini keluar ke mana" tetap satu tempat
+    melihatnya, dan jurnalnya ikut terbentuk.
+
+    `baris`: [{material_id, quantity, item_name, uom, batch_number, notes}]
+    Mengembalikan nomor dokumennya.
+    """
+    from models.product import Material
+
+    tgl = tanggal or get_local_now().date()
+    if hasattr(tgl, 'date'):
+        tgl = tgl.date()
+
+    lokasi_awal = None
+    siap = []
+    for n, b in enumerate(baris, start=1):
+        barang = db.session.get(Material, b.get('material_id'))
+        if not barang:
+            raise PakaiError(f'Baris {n}: barang tidak ditemukan')
+        qty = _d(b.get('quantity'))
+        if qty <= 0:
+            continue
+        lok = _lokasi_berisi(barang.id, b.get('batch_number'))
+        if not lok:
+            raise PakaiError(f'{barang.name}: tidak ada stoknya di gudang mana pun, '
+                             'jadi pemakaiannya tidak bisa dicatat')
+        lokasi_awal = lokasi_awal or lok
+        siap.append((barang, qty, lok, b))
+    if not siap:
+        return None
+
+    u = MaterialUsage(
+        usage_number=generate_number_v2('material_usage', 'PB', MaterialUsage, 'usage_number',
+                                        style='slashed', tanggal=tgl),
+        usage_date=tgl, from_location_id=lokasi_awal.id,
+        work_order_id=work_order_id or None, production_batch_id=production_batch_id or None,
+        notes=catatan, status='posted', created_by=user_id)
+    db.session.add(u)
+    db.session.flush()
+
+    total = 0.0
+    for n, (barang, qty, lok, b) in enumerate(siap, start=1):
+        item = MaterialUsageItem(
+            usage_id=u.id, line_number=n, material_id=barang.id,
+            from_location_id=lok.id,
+            item_name=(b.get('item_name') or barang.name)[:255],
+            batch_number=(b.get('batch_number') or '').strip() or None,
+            uom=b.get('uom') or barang.primary_uom, quantity=qty,
+            notes=(b.get('notes') or '').strip() or None)
+        db.session.add(item)
+        db.session.flush()
+        satuan, biaya = _potong_stok(lok.id, item, qty, u, user_id)
+        item.unit_cost, item.total_cost = satuan, biaya
+        total += biaya
+
+    u.total_cost = round(total, 2)
+    _jurnal(u, user_id)
+    _tambah_biaya_wip(u)
+    return u.usage_number
+
+
 @material_usage_bp.route('', methods=['POST'])
 @material_usage_bp.route('/', methods=['POST'])
 @jwt_required()

@@ -2,15 +2,20 @@
 
 Istilah pabriknya (pemilik 2026-12-11):
 
-    MBR - Master Batch Record    cetakan terkendali, punya Revision No.
-                                 MBR-IDM-01 (mixing) dan PBR-MBF-01 (kemasan)
-                                 dua-duanya cetakan semacam ini.
+    MBR - Master Batch Record    cetakan mixing/produksi, punya Revision No.
+    PBR - Packaging Batch Record cetakan pengemasan, punya Revision No.
     kopian batch record          satu lembar terisi untuk satu bets.
 
+Kodenya berpola MBR-<produk>-<no urut> dan PBR-<produk>-<no urut>; segmen
+tengahnya produk atau mereknya ("MBR-IDM = IDM itu indomaret", "MBF = makam
+beta farma/octenic"). Dua kertas MBR-IDM-01 dan PBR-MBF-01 itu karena itu dua
+PRODUK yang berbeda - "yg kamu lihat bukan pasangannya".
+
 IDENTITAS LEMBARNYA ADALAH NOMOR BATCH - "setiap kopian batch record identitas
-nyambung ke nomor batch". Itu pula yang menyambungkan lembar mixing dengan
-lembar kemasan untuk bets yang sama, jadi nomor batch wajib diisi sejak
-lembarnya diterbitkan, bukan menyusul saat ditutup.
+nyambung ke nomor batch". Untuk satu produk, lembar MBR dan lembar PBR bets
+yang sama memakai nomor batch yang sama; itulah yang menyandingkannya. Jadi
+nomor batch wajib diisi sejak lembarnya diterbitkan, bukan menyusul saat
+ditutup.
 
     MasterBatchRecord   cetakan: formula (% dan jumlah untuk ukuran bets baku),
                         line clearance, langkah prosedur, spesifikasi.
@@ -28,7 +33,8 @@ from . import db
 
 KIND = ('clearance', 'procedure')
 STATUS = ('draft', 'selesai', 'dibatalkan')
-# Cetakan untuk tahap yang mana. MBR-IDM-01 mixing, PBR-MBF-01 kemasan.
+# Cetakan untuk tahap yang mana - sekaligus menentukan awalan kodenya:
+# 'mixing' diawali MBR-, 'kemasan' diawali PBR-.
 TAHAP = ('mixing', 'kemasan')
 
 
@@ -37,13 +43,13 @@ class MasterBatchRecord(db.Model):
     __tablename__ = 'master_batch_records'
 
     id = db.Column(db.Integer, primary_key=True)
-    code = db.Column(db.String(50), unique=True, nullable=False, index=True)   # MBR-IDM-01
+    code = db.Column(db.String(50), unique=True, nullable=False, index=True)   # MBR-<produk>-<no urut>
     title = db.Column(db.String(255), nullable=False)
     product_id = db.Column(db.Integer, db.ForeignKey('products.id'), nullable=True)
     base_code = db.Column(db.String(100), nullable=True)                       # FSI/IDM-001-01/26
     revision_no = db.Column(db.String(20), nullable=False, default='0')
-    # Cetakan ini untuk tahap mana: 'mixing' (MBR-IDM-01) atau 'kemasan'
-    # (PBR-MBF-01). Keduanya cetakan terkendali, isinya yang berbeda.
+    # Cetakan ini untuk tahap mana. Menentukan awalan `code`: MBR- untuk
+    # mixing, PBR- untuk kemasan. Keduanya terkendali, isinya yang berbeda.
     stage = db.Column(db.String(20), nullable=False, default='mixing')
     # Ukuran bets baku: jumlah tiap bahan di `items` berlaku untuk ukuran INI.
     batch_size = db.Column(db.Numeric(15, 3), nullable=False)

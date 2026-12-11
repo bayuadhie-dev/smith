@@ -255,6 +255,32 @@ const navigate = useNavigate()
     }, 0)
   }
 
+  /** Dipanggil kalau validasi menolak isian. Tanpa ini tombol "Create Purchase
+   *  Order" diam saja: dari empat isian yang divalidasi, cuma dua yang pesannya
+   *  ditampilkan - galat pada Quantity dan Unit Price per baris tidak muncul di
+   *  mana pun, jadi layarnya tampak mati tanpa sebab (2026-12-09). */
+  const onInvalid = (errs: any) => {
+    const nama: Record<string, string> = {
+      supplier_id: 'Pemasok', order_date: 'Tanggal pesanan',
+      quantity: 'Quantity', unit_price: 'Unit Price',
+    }
+    const pesan: string[] = []
+    if (errs.supplier_id) pesan.push(`${nama.supplier_id}: ${errs.supplier_id.message}`)
+    if (errs.order_date) pesan.push(`${nama.order_date}: ${errs.order_date.message}`)
+    const baris = errs.items
+    if (Array.isArray(baris)) {
+      baris.forEach((b: any, i: number) => {
+        if (!b) return
+        Object.keys(b).forEach((k) => {
+          pesan.push(`Baris ${i + 1} — ${nama[k] || k}: ${b[k]?.message || 'belum benar'}`)
+        })
+      })
+    }
+    toast.error(pesan.length
+      ? `Belum bisa disimpan:\n${pesan.slice(0, 6).join('\n')}`
+      : 'Ada isian yang belum benar, periksa kembali formulirnya')
+  }
+
   const onSubmit = async (data: PurchaseOrderFormData) => {
     setIsLoading(true)
     try {
@@ -384,7 +410,7 @@ const navigate = useNavigate()
         </div>
       </div>
 
-      <form onSubmit={handleSubmit(onSubmit)} onKeyDown={enterMovesDown} className="space-y-6">
+      <form onSubmit={handleSubmit(onSubmit, onInvalid)} onKeyDown={enterMovesDown} className="space-y-6">
 <PendingAttachments files={attFiles} onChange={setAttFiles} entityType="purchase_order" entityId={isEdit ? id : undefined} />
         {/* Header Information */}
         <div className="card p-6">
@@ -672,6 +698,11 @@ const navigate = useNavigate()
                         className="input-field"
                         disabled={hasGrn}
                       />
+                      {errors.items?.[index]?.quantity && (
+                        <p className="mt-1 text-sm text-red-600 dark:text-red-400">
+                          {errors.items[index]?.quantity?.message as string}
+                        </p>
+                      )}
                       <select
                         {...register(`items.${index}.uom` as const)}
                         className="input-field mt-1 text-sm"
@@ -706,6 +737,11 @@ const navigate = useNavigate()
                         placeholder="0.00"
                         disabled={hasGrn}
                       />
+                      {errors.items?.[index]?.unit_price && (
+                        <p className="mt-1 text-sm text-red-600 dark:text-red-400">
+                          {errors.items[index]?.unit_price?.message as string}
+                        </p>
+                      )}
                     </div>
 
                     {watchedTaxable && (
