@@ -40,6 +40,10 @@ interface InventoryMovement {
   created_by: string;
   notes: string;
   status: string;
+  direction?: 'in' | 'out';
+  /** Saldo gudang SESUDAH baris ini - disusun ulang saat dibaca, per gudang. */
+  running_balance?: number | null;
+  running_balance_location?: string | null;
 }
 
 const MovementList: React.FC = () => {
@@ -339,6 +343,10 @@ const MovementList: React.FC = () => {
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider dark:text-gray-400">{t('production.product')}</th>
                   {sortTh('movement_type', 'Tipe')}
                   {sortTh('quantity', t('common.quantity'))}
+                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider dark:text-gray-400"
+                      title="Saldo gudang sesudah baris ini. Baris lama yang tidak punya gudang tidak bisa disaldokan.">
+                    Saldo
+                  </th>
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider dark:text-gray-400">Nilai</th>
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider dark:text-gray-400">Lokasi</th>
                   {sortTh('movement_date', t('common.date'))}
@@ -385,9 +393,33 @@ const MovementList: React.FC = () => {
                         </div>
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap">
-                        <div className="text-sm font-medium text-gray-900 dark:text-white">
-                          {movement.quantity.toLocaleString()}
+                        {/* Bertanda: tanpa ini baris masuk dan keluar tampil
+                            sebagai angka positif yang sama, dan penyesuaian
+                            +239.970 terbaca seperti jumlah stoknya sendiri. */}
+                        <div className={`text-sm font-medium tabular-nums ${
+                          movement.direction === 'out'
+                            ? 'text-rose-700 dark:text-rose-400'
+                            : 'text-emerald-700 dark:text-emerald-400'}`}>
+                          {movement.direction === 'out' ? '−' : '+'}
+                          {movement.quantity.toLocaleString('id-ID')}
                         </div>
+                      </td>
+                      <td className="px-6 py-4 whitespace-nowrap">
+                        {movement.running_balance === null || movement.running_balance === undefined ? (
+                          <span className="text-sm text-gray-400" title="Baris ini tidak terikat gudang mana pun, jadi tidak punya kartu stok untuk disaldokan">—</span>
+                        ) : (
+                          <div>
+                            <div className={`text-sm font-medium tabular-nums ${
+                              movement.running_balance < 0
+                                ? 'text-rose-600 dark:text-rose-400'
+                                : 'text-gray-900 dark:text-white'}`}>
+                              {movement.running_balance.toLocaleString('id-ID')}
+                            </div>
+                            {movement.running_balance_location && (
+                              <div className="text-[11px] text-gray-400">{movement.running_balance_location}</div>
+                            )}
+                          </div>
+                        )}
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap">
                         <div className="text-sm font-medium text-gray-900 dark:text-white">

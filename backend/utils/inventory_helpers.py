@@ -72,6 +72,73 @@ def _satuan_barang(product_id, material_id):
     return None
 
 
+def get_running_balances(txn_ids):
+    """Saldo berjalan per baris, dihitung ulang saat dibaca (2026-09-27, MB51).
+
+    InventoryTransaction.balance_before/balance_after cuma diisi ~3 dari 17
+    pemanggil record_inventory_transaction(), jadi tidak bisa dipercaya untuk
+    laporan. Di sini saldonya disusun ulang: jumlah bertanda berjalan (masuk +,
+    keluar -) lewat window function di atas SELURUH tabel - harus seluruh
+    riwayat supaya angkanya benar, walau yang diambil kembali hanya baris yang
+    sedang ditampilkan.
+
+    Saldonya PER GUDANG, bukan gabungan semua gudang (2026-12-01). Kartu stok
+    tulis tangan memang per gudang: gudang bahan baku mencatat 3.066,7 lalu
+    turun 8 kg jadi 3.058,7, turun 50 kg jadi 3.008,7. Dua percobaan sebelumnya
+    salah karena memaksakan satu saldo untuk semua gudang: dihitung penuh,
+    pemindahan terbaca sebagai barang hilang; dinolkan, dua pengambilan
+    berturut-turut jadi bersaldo sama dan terbaca seolah dirapel jadi satu
+    ("yang lihat stoknya bingung", gudang 2026-12-01).
+
+    Gudang yang dipakai: gudang asal untuk baris keluar, gudang tujuan untuk
+    baris masuk - jadi satu pemindahan muncul sebagai pengurangan di kartu
+    gudang asal dan penambahan di kartu gudang tujuan, persis seperti bukunya.
+    Baris tanpa gudang sama sekali (mis. penyesuaian lama) berkumpul di
+    kartunya sendiri; itu memang apa adanya, bukan dicampur ke gudang mana pun.
+    """
+    if not txn_ids:
+        return {}
+    from sqlalchemy import case, func
+
+    from models import db
+    from models.wms_advanced import InventoryTransaction
+
+    gudang = case((InventoryTransaction.direction == 'in', InventoryTransaction.to_location_id),
+                  else_=InventoryTransaction.from_location_id)
+    signed_qty = case((InventoryTransaction.direction == 'in', InventoryTransaction.quantity),
+                      else_=-InventoryTransaction.quantity)
+    running_balance_subq = db.session.query(
+        InventoryTransaction.id,
+        func.sum(signed_qty).over(
+            partition_by=[InventoryTransaction.product_id, InventoryTransaction.material_id, gudang],
+            order_by=[InventoryTransaction.transaction_date, InventoryTransaction.id],
+        ).label('running_balance'),
+        gudang.label('location_id'),
+    ).subquery()
+
+    rows = db.session.query(running_balance_subq.c.id, running_balance_subq.c.running_balance,
+                            running_balance_subq.c.location_id).filter(
+        running_balance_subq.c.id.in_(txn_ids)
+    ).all()
+    return {row.id: (float(row.running_balance) if row.running_balance is not None else None,
+                     row.location_id) for row in rows}
+
+
+def _nama_gudang_banyak(location_ids):
+    """Nama gudang untuk kolom saldo, satu query untuk seluruh halaman - tanpa
+    ini saldo per gudang tidak terbaca milik gudang yang mana, apalagi kalau
+    kolom Lokasi sedang disembunyikan."""
+    ids = {i for i in location_ids if i}
+    if not ids:
+        return {}
+    from models import db
+    from models.warehouse import WarehouseLocation, WarehouseZone
+    rows = (db.session.query(WarehouseLocation.id, WarehouseZone.name, WarehouseLocation.location_code)
+            .outerjoin(WarehouseZone, WarehouseLocation.zone_id == WarehouseZone.id)
+            .filter(WarehouseLocation.id.in_(ids)).all())
+    return {i: (nama or kode) for i, nama, kode in rows}
+
+
 def record_inventory_transaction(
     transaction_type, direction, quantity,
     product_id=None, material_id=None,

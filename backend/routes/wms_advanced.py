@@ -5,6 +5,9 @@ Full integration with Production, Materials, WIP, and Finished Goods.
 from flask import Blueprint, request, jsonify
 from flask_jwt_extended import jwt_required, get_jwt_identity
 from utils.auth_decorators import require_permission
+# Saldo berjalan tinggal di utils bersama penulis buku besarnya, supaya
+# layar lain (mis. Pergerakan Stok) tidak perlu mengimpor dari route ini.
+from utils.inventory_helpers import get_running_balances, _nama_gudang_banyak
 from models import (
     db, Inventory, InventoryMovement, WarehouseZone, WarehouseLocation,
     Product, Material, WorkOrder, ProductionRecord, Machine,
@@ -93,67 +96,6 @@ def resolve_account_for_transaction(txn):
         return {'code': None, 'name': None, 'source': 'unresolved'}
 
     return {'code': account.account_code, 'name': account.account_name, 'source': source}
-
-
-def get_running_balances(txn_ids):
-    """Saldo berjalan per baris, dihitung ulang saat dibaca (2026-09-27, MB51).
-
-    InventoryTransaction.balance_before/balance_after cuma diisi ~3 dari 17
-    pemanggil record_inventory_transaction(), jadi tidak bisa dipercaya untuk
-    laporan. Di sini saldonya disusun ulang: jumlah bertanda berjalan (masuk +,
-    keluar -) lewat window function di atas SELURUH tabel - harus seluruh
-    riwayat supaya angkanya benar, walau yang diambil kembali hanya baris yang
-    sedang ditampilkan.
-
-    Saldonya PER GUDANG, bukan gabungan semua gudang (2026-12-01). Kartu stok
-    tulis tangan memang per gudang: gudang bahan baku mencatat 3.066,7 lalu
-    turun 8 kg jadi 3.058,7, turun 50 kg jadi 3.008,7. Dua percobaan sebelumnya
-    salah karena memaksakan satu saldo untuk semua gudang: dihitung penuh,
-    pemindahan terbaca sebagai barang hilang; dinolkan, dua pengambilan
-    berturut-turut jadi bersaldo sama dan terbaca seolah dirapel jadi satu
-    ("yang lihat stoknya bingung", gudang 2026-12-01).
-
-    Gudang yang dipakai: gudang asal untuk baris keluar, gudang tujuan untuk
-    baris masuk - jadi satu pemindahan muncul sebagai pengurangan di kartu
-    gudang asal dan penambahan di kartu gudang tujuan, persis seperti bukunya.
-    Baris tanpa gudang sama sekali (mis. penyesuaian lama) berkumpul di
-    kartunya sendiri; itu memang apa adanya, bukan dicampur ke gudang mana pun.
-    """
-    if not txn_ids:
-        return {}
-    gudang = case((InventoryTransaction.direction == 'in', InventoryTransaction.to_location_id),
-                  else_=InventoryTransaction.from_location_id)
-    signed_qty = case((InventoryTransaction.direction == 'in', InventoryTransaction.quantity),
-                      else_=-InventoryTransaction.quantity)
-    running_balance_subq = db.session.query(
-        InventoryTransaction.id,
-        func.sum(signed_qty).over(
-            partition_by=[InventoryTransaction.product_id, InventoryTransaction.material_id, gudang],
-            order_by=[InventoryTransaction.transaction_date, InventoryTransaction.id],
-        ).label('running_balance'),
-        gudang.label('location_id'),
-    ).subquery()
-
-    rows = db.session.query(running_balance_subq.c.id, running_balance_subq.c.running_balance,
-                            running_balance_subq.c.location_id).filter(
-        running_balance_subq.c.id.in_(txn_ids)
-    ).all()
-    return {row.id: (float(row.running_balance) if row.running_balance is not None else None,
-                     row.location_id) for row in rows}
-
-
-def _nama_gudang_banyak(location_ids):
-    """Nama gudang untuk kolom saldo, satu query untuk seluruh halaman - tanpa
-    ini saldo per gudang tidak terbaca milik gudang yang mana, apalagi kalau
-    kolom Lokasi sedang disembunyikan."""
-    ids = {i for i in location_ids if i}
-    if not ids:
-        return {}
-    from models.warehouse import WarehouseLocation, WarehouseZone
-    rows = (db.session.query(WarehouseLocation.id, WarehouseZone.name, WarehouseLocation.location_code)
-            .outerjoin(WarehouseZone, WarehouseLocation.zone_id == WarehouseZone.id)
-            .filter(WarehouseLocation.id.in_(ids)).all())
-    return {i: (nama or kode) for i, nama, kode in rows}
 
 
 PEMINDAHAN = ('transfer', 'transfer_in', 'transfer_out')

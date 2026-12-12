@@ -1170,15 +1170,27 @@ def export_movements():
         if request.args.get('date_to'):
             q = q.filter(InventoryTransaction.transaction_date <= f"{request.args['date_to']} 23:59:59")
         rows = q.order_by(InventoryTransaction.transaction_date.desc()).limit(50000).all()
+        # Saldo ikut diekspor - yang dipakai orang mencocokkan dengan kartu
+        # stok tulis tangan justru berkas ini, bukan layarnya.
+        from utils.inventory_helpers import _nama_gudang_banyak, get_running_balances
+        saldo = get_running_balances([m.id for m in rows])
+        nama_gudang = _nama_gudang_banyak([lok for _, lok in saldo.values()])
+
         wb = openpyxl.Workbook()
         ws = wb.active
         ws.title = 'Mutasi Stok'
-        ws.append(['No. Mutasi', 'Tanggal', 'Tipe', 'Arah', 'Kode Barang', 'Nama Barang', 'Jumlah', 'Lokasi Asal', 'Lokasi Tujuan',
+        ws.append(['No. Mutasi', 'Tanggal', 'Tipe', 'Arah', 'Kode Barang', 'Nama Barang', 'Jumlah',
+                   'Saldo', 'Gudang Saldo', 'Lokasi Asal', 'Lokasi Tujuan',
                    'Batch', 'Tipe Referensi', 'No. Referensi', 'Status', 'Catatan'])
         for m in rows:
             item = m.product or m.material
+            nilai, lok = saldo.get(m.id, (None, None))
+            # Bertanda, sama seperti di layar: keluar negatif.
+            jumlah = float(m.quantity or 0)
             ws.append([m.transaction_number, m.transaction_date.strftime('%Y-%m-%d %H:%M') if m.transaction_date else '', m.transaction_type,
-                       m.direction, item.code if item else '', item.name if item else '', float(m.quantity or 0),
+                       m.direction, item.code if item else '', item.name if item else '',
+                       -jumlah if m.direction == 'out' else jumlah,
+                       nilai, nama_gudang.get(lok) or '',
                        m.from_location.location_code if m.from_location else '', m.to_location.location_code if m.to_location else '',
                        m.batch_number or '', m.reference_type or '', m.reference_number or '', m.status or '', m.notes or ''])
         for col in ws.columns:
@@ -1253,6 +1265,14 @@ def get_movements():
             query = query.order_by(InventoryTransaction.created_at.desc())
         movements = query.paginate(page=page, per_page=min(per_page, 1000), error_out=False)
 
+        # Saldo per gudang, disusun ulang saat dibaca - angka yang SAMA dengan
+        # layar WMS. Tanpa kolom ini daftarnya cuma berisi selisih, dan satu
+        # penyesuaian +239.970 terbaca seperti jumlah stoknya sendiri
+        # (pemilik 2026-12-11: "ini kok kurang 30?").
+        from utils.inventory_helpers import _nama_gudang_banyak, get_running_balances
+        saldo = get_running_balances([m.id for m in movements.items])
+        nama_gudang = _nama_gudang_banyak([lok for _, lok in saldo.values()])
+
         result = []
         for m in movements.items:
             product_code = ''
@@ -1278,6 +1298,10 @@ def get_movements():
                 'material_id': m.material_id,
                 'product_id': m.product_id,
                 'quantity': float(m.quantity),
+                # Arahnya ikut dikirim: tanpa ini masuk dan keluar tampil
+                # sebagai angka positif yang sama persis, dan baris penyesuaian
+                # tidak bisa dibedakan dari saldo awal.
+                'direction': m.direction,
                 'unit_cost': float(m.unit_cost) if m.unit_cost else 0,
                 'total_value': float(m.quantity) * float(m.unit_cost or 0),
                 'location_code': location_code,
@@ -1289,7 +1313,9 @@ def get_movements():
                 'created_by': created_by_name,
                 'notes': m.notes or '',
                 'status': m.status or 'completed',
-                'created_at': str(m.created_at) if m.created_at else ''
+                'created_at': str(m.created_at) if m.created_at else '',
+                'running_balance': saldo.get(m.id, (None, None))[0],
+                'running_balance_location': nama_gudang.get(saldo.get(m.id, (None, None))[1]),
             })
 
         return jsonify({
