@@ -261,12 +261,18 @@ export default function GRNForm() {
   }))
   const applyBulk = (loc: number | null) => { setBulkLocation(loc); if (loc) setRows((rs) => rs.map((r) => ({ ...r, location_id: loc }))) }
 
-  // Satuan fleksibel (mis. ROL -> PCS): jumlah diketik dalam satuan pilihan, disimpan dalam satuan baris (satuan dasar).
+  // Satuan fleksibel (mis. ROL -> PCS): jumlah diketik dalam satuan pilihan,
+  // disimpan dalam SATUAN DASAR barangnya.
+  //
+  // `r.uom` dulu dipakai sebagai satuan dasar, padahal isinya satuan baris PO.
+  // PO berbunyi ROL membuat pembaginya 8000 - dan kalau satuannya belum
+  // disentuh sama sekali, faktornya 1 dan 30 roll tersimpan sebagai 30 pcs
+  // (PO 26-10-OLC-003, ketahuan 2026-12-11). Pembaginya sekarang satuan dasar
+  // yang disebut uom-options, yaitu primary_uom barangnya.
   const factorOf = (r: Row) => {
     if (!r.entryUom || !r.uomOptions) return 1
     const f = r.uomOptions.find((o) => o.code === r.entryUom)?.factor
-    const base = r.uomOptions.find((o) => o.code.toLowerCase() === (r.uom || '').toLowerCase())?.factor || 1
-    return f ? f / base : 1
+    return f || 1
   }
   const uomCache = useRef<Record<string, { code: string; factor: number }[]>>({})
   useEffect(() => {
@@ -277,7 +283,20 @@ export default function GRNForm() {
       const apply = (opts: { code: string; factor: number }[]) => setRows((rs) => rs.map((x) => (x.key === r.key ? { ...x, uomOptions: opts } : x)))
       if (uomCache.current[key]) { apply(uomCache.current[key]); return }
       axiosInstance.get('/api/purchasing/uom-options', { params: r.material_id ? { material_id: r.material_id } : { product_id: r.product_id } })
-        .then((res) => { uomCache.current[key] = res.data.options || []; apply(uomCache.current[key]) })
+        .then((res) => {
+          uomCache.current[key] = res.data.options || []
+          // Satuan barisnya diluruskan ke satuan DASAR barang, dan satuan dari
+          // PO (mis. ROL) jadi satuan ketik bawaan - jadi yang mengetik tetap
+          // mengetik "30" seperti di surat jalan, tapi stoknya terisi 240.000.
+          const dasar = res.data.base
+          setRows((rs) => rs.map((x) => (x.key === r.key ? {
+            ...x,
+            uomOptions: uomCache.current[key],
+            ...(dasar && x.uom && dasar.toLowerCase() !== x.uom.toLowerCase()
+              ? { entryUom: x.entryUom || x.uom, uom: dasar }
+              : {}),
+          } : x)))
+        })
         .catch(() => { uomCache.current[key] = []; apply([]) })
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps

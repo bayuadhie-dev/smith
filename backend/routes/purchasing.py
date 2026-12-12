@@ -119,6 +119,16 @@ def _parse_manual_rate(value):
 def _po_amount_idr(po, amount):
     return float(amount or 0) * float(po.exchange_rate or 1)
 
+def _angka_atau_none(v):
+    """Angka dari isian formulir, atau None kalau kosong/bukan angka."""
+    if v in (None, ''):
+        return None
+    try:
+        return float(v)
+    except (TypeError, ValueError):
+        return None
+
+
 @purchasing_bp.route('/suppliers', methods=['GET'])
 @jwt_required()
 @require_permission('suppliers.view', 'finance.view')
@@ -1250,7 +1260,20 @@ def create_grn():
                 # receipt with no unit_cost here silently falls through to a
                 # less accurate material/product-level fallback cost.
                 po_item = db.session.get(PurchaseOrderItem, item_data['po_item_id']) if item_data.get('po_item_id') else None
-                receipt_unit_cost = (float(po_item.unit_price) * po_rate) if po_item and po_item.unit_price else None
+
+                # Harga PO itu per satuan PESAN; kuantitas di sini sudah dalam
+                # satuan STOK. Kalau berbeda (pesan 30 ROL, stok 240.000 PCS),
+                # harganya harus dibagi faktor yang sama - tanpa itu
+                # 240.000 x Rp 1.863.000 masuk ke nilai persediaan dan ke
+                # jurnal GR/IR sebagai Rp 447 miliar. `po_rate` di rumus ini
+                # kurs mata uang, bukan konversi satuan (ketahuan 2026-12-11).
+                faktor_satuan = 1.0
+                _ket = _angka_atau_none(item_data.get('entered_qty'))
+                if _ket and _ket > 0 and quantity_accepted:
+                    faktor_satuan = float(quantity_accepted) / _ket
+
+                receipt_unit_cost = ((float(po_item.unit_price) * po_rate / faktor_satuan)
+                                     if po_item and po_item.unit_price else None)
                 if receipt_unit_cost is None and not po_item:
                     # penerimaan tanpa PO: nilai dari harga yang diisi, atau harga pokok master barang
                     _c = item_data.get('unit_price') or (getattr(_item_obj, 'cost_per_unit', None) if material_id else getattr(_item_obj, 'cost', None))
@@ -1286,7 +1309,9 @@ def create_grn():
                 # place), so this reuses the same "is it inventory" gate as
                 # the stock movement above (product_id/material_id present).
                 if quantity_accepted > 0 and (po_item or receipt_unit_cost):
-                    line_amount = (quantity_accepted * float(po_item.unit_price or 0) * po_rate) if po_item else (quantity_accepted * float(receipt_unit_cost or 0))
+                    # Dibagi faktor satuan juga - lihat catatan di atas.
+                    line_amount = ((quantity_accepted * float(po_item.unit_price or 0) * po_rate / faktor_satuan)
+                                   if po_item else (quantity_accepted * float(receipt_unit_cost or 0)))
                     if line_amount > 0:
                         debit_slot = 'akun_persediaan_id'
                         try:

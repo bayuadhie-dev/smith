@@ -182,6 +182,39 @@ def _already_transferred(source_type, source_id, material_id, product_id, from_l
     return _d(q.scalar())
 
 
+def _harga_stok(inv):
+    """Harga satuan baris stok asal, atau None kalau memang tak diketahui.
+
+    Nol dianggap tidak diketahui: menuliskan 0 ke baris masuk membuat gudang
+    tujuan mengunci nilai 0 untuk selamanya, sementara None membiarkan
+    fifo_helper mencarinya sendiri lewat jalur cadangannya.
+    """
+    from utils.fifo_helper import _get_inventory_unit_cost
+
+    try:
+        harga = float(_get_inventory_unit_cost(inv) or 0)
+    except Exception:
+        return None
+    return harga or None
+
+
+def _harga_keluar(transfer_id, material_id, product_id, batch_number=None):
+    """Harga dari baris KELUAR pemindahan ini - nilai yang ikut barangnya."""
+    from models.wms_advanced import InventoryTransaction
+
+    q = InventoryTransaction.query.filter(
+        InventoryTransaction.reference_type == 'stock_transfer',
+        InventoryTransaction.reference_id == transfer_id,
+        InventoryTransaction.direction == 'out',
+        InventoryTransaction.unit_cost.isnot(None))
+    q = q.filter(InventoryTransaction.material_id == material_id) if material_id \
+        else q.filter(InventoryTransaction.product_id == product_id)
+    if batch_number:
+        q = q.filter(InventoryTransaction.batch_number == batch_number)
+    baris = q.order_by(InventoryTransaction.id.desc()).first()
+    return float(baris.unit_cost) if baris and baris.unit_cost else None
+
+
 def _dalam_jalan(source_type, source_id, material_id, product_id, from_location_id=None,
                  abaikan_transfer_id=None):
     """Qty yang sudah dikirim tapi belum diterima untuk satu dokumen sumber.
@@ -799,11 +832,17 @@ def ship_transfer(tid):
                 loc = db.session.get(WarehouseLocation, t.from_location_id)
                 if loc:
                     loc.occupied = float(loc.occupied or 0) - float(take)
+                # Harga ikut berpindah bersama barangnya. Tanpa ini baris
+                # masuk di gudang tujuan tidak berharga, dan FIFO di sana
+                # jatuh ke harga master barang - 0 untuk sebagian besar bahan.
+                harga = _harga_stok(r)
                 record_inventory_transaction(transaction_type='transfer_out', direction='out', quantity=float(take), material_id=l.material_id,
                                              product_id=l.product_id, from_location_id=t.from_location_id, to_location_id=t.to_location_id,
                                              batch_number=r.batch_number, lot_number=r.lot_number, reference_type='stock_transfer',
                                              reference_id=t.id, reference_number=t.transfer_number, created_by=user_id,
                                              transaction_date=_waktu_dokumen(t.transfer_date),
+                                             unit_cost=harga,
+                                             total_cost=(harga * float(take)) if harga else None,
                                              notes=f'Pemindahan {t.transfer_number}')
                 # Status stok ikut berjalan bersama barangnya: barang karantina
                 # harus tetap karantina di gudang tujuan.
@@ -903,11 +942,16 @@ def receive_transfer(tid):
                 dest.occupied = float(dest.occupied or 0) + float(qty)
             l.received_quantity = _d(l.received_quantity) + qty
             db.session.add(StockTransferReceiptLine(receipt_id=receipt.id, line_id=l.id, quantity=qty))
+            # Harga diambil dari baris KELUAR pemindahan yang sama - barang
+            # yang sama tidak boleh berganti nilai cuma karena pindah gudang.
+            harga = _harga_keluar(t.id, l.material_id, l.product_id, l.batch_number)
             record_inventory_transaction(transaction_type='transfer_in', direction='in', quantity=float(qty), material_id=l.material_id,
                                          product_id=l.product_id, from_location_id=t.from_location_id, to_location_id=to_loc,
                                          batch_number=l.batch_number, reference_type='stock_transfer', reference_id=t.id,
                                          reference_number=receipt.receipt_number, created_by=user_id,
                                          transaction_date=_waktu_dokumen(tgl),
+                                         unit_cost=harga,
+                                         total_cost=(harga * float(qty)) if harga else None,
                                          notes=f'Terima Barang {receipt.receipt_number}')
         db.session.flush()
         t.status = 'received' if all(_d(x.received_quantity) >= _d(x.quantity) - Q for x in t.lines) else 'partial'
