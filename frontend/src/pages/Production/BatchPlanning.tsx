@@ -487,6 +487,8 @@ const BatchPlanning: React.FC = () => {
   const [previewDocId, setPreviewDocId] = useState<number | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Kabar baik perlu tempatnya sendiri - `error` dipakai untuk yang gagal.
+  const [info, setInfo] = useState<string | null>(null);
   const [recipesByProduct, setRecipesByProduct] = useState<Record<number, Recipe[]>>({});
 
   const load = useCallback(async () => {
@@ -563,6 +565,15 @@ const BatchPlanning: React.FC = () => {
       const res = await axiosInstance.post('/api/batch-scheduling/batches/approve', { batch_ids: Array.from(selected) });
       if (res.data.errors?.length) {
         setError(res.data.errors.map((e: any) => `Batch #${e.batch_id}: ${e.error}`).join('; '));
+      }
+      // Dulu layar ini diam saja setelah approve - tidak ada kabar berhasil,
+      // apalagi kabar bahwa bahannya TIDAK disiapkan otomatis. Yang menyetujui
+      // batch perlu tahu itu, kalau tidak bahannya ditunggu-tunggu di lini.
+      const ok = res.data.approved || [];
+      if (ok.length) {
+        const alasan = ok.find((b: any) => b.staging_skipped_reason)?.staging_skipped_reason;
+        setInfo(`${ok.length} batch disetujui, SPK terbit.`
+          + (alasan ? ` Bahannya tidak disiapkan otomatis — buat Permintaan Barang sendiri.` : ''));
       }
       load();
     } catch (e: any) {
@@ -648,6 +659,14 @@ const BatchPlanning: React.FC = () => {
 
       {error && (
         <div className="mb-4 p-3 bg-red-50 dark:bg-red-900/20 text-red-700 dark:text-red-300 text-sm rounded-lg">{error}</div>
+      )}
+
+      {info && (
+        <div className="mb-4 flex items-start justify-between gap-3 rounded-lg bg-emerald-50 p-3 text-sm text-emerald-800 dark:bg-emerald-900/20 dark:text-emerald-200">
+          <span>{info}</span>
+          <button type="button" onClick={() => setInfo(null)}
+                  className="shrink-0 text-emerald-700 hover:underline dark:text-emerald-300">tutup</button>
+        </div>
       )}
 
       {/* Daftar SPK yang masih menunggu dibuatkan batch. Batch TIDAK lagi lahir

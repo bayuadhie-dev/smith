@@ -842,18 +842,19 @@ def reschedule_batch(id):
 def approve_batches():
     """Approve 1 atau banyak batch sekaligus — single-step (R10). 1 SPK diterbitkan per batch.
 
-    2026-08-24: SPK terbit juga otomatis memicu staging bahan baku ke Gudang (MaterialIssue,
-    trigger_source='spk') berdasarkan BOM produk batch ini, qty = batch.planned_qty - reuse
-    _get_bom_requirements()/_create_auto_reserve_issue() dari utils/auto_reserve.py (infrastruktur
-    Follow-the-Goods yang sudah ada, bukan modul staging baru). Sengaja HANYA di titik approve
-    pertama kali (bukan di dalam generate_spk_from_batch() itu sendiri), supaya reprint_spk()
-    (dipanggil lagi untuk batch yang SUDAH approved, setelah edit nomor batch) tidak memicu
-    staging kedua untuk batch yang sama. Kalau BOM produk ini tidak ada, staging dilewati
-    (bukan error - SPK tetap terbit) dan dicatat di response sebagai 'staging_skipped'.
+    2026-12-12: staging bahan baku otomatis DIMATIKAN atas permintaan pemilik.
+    Dulu menyetujui batch langsung melahirkan Permintaan Barang berstatus
+    'approved' tanpa penyetuju, dan memesan stoknya - satu batch percobaan
+    pun mengunci stok nyata. SPK tetap terbit seperti biasa; bahannya diminta
+    sendiri lewat menu Permintaan Barang lalu disetujui orang.
+
+    Catatan lama (2026-08-24): staging dulu memakai _get_bom_requirements()/
+    _create_auto_reserve_issue() dari utils/auto_reserve.py, sengaja HANYA di
+    titik approve pertama supaya reprint_spk() tidak memicu staging kedua.
     See SPK_STAGING_BAHAN_BAKU_RENCANA_TEKNIS.md."""
     from utils.document_generator import generate_spk_from_batch
     from utils.timezone import get_local_now
-    from utils.auto_reserve import _get_bom_requirements, _create_auto_reserve_issue
+    from utils.auto_reserve import AUTO_RESERVE_DIMATIKAN
 
     user_id = int(get_jwt_identity())
     data = request.get_json() or {}
@@ -878,26 +879,11 @@ def approve_batches():
             batch.approved_at = get_local_now()
             document = generate_spk_from_batch(batch.id, user_id)
 
+            # Staging bahan baku tidak lagi otomatis - lihat docstring.
+            # Alasannya tetap dikirim ke layar supaya yang menyetujui batch tahu
+            # bahannya harus diminta sendiri, bukan mengira sudah disiapkan.
             staging_material_issue_id = None
-            staging_skipped_reason = None
-            product_id = batch.recipe.product_id if batch.recipe else None
-            if product_id:
-                requirements = _get_bom_requirements(product_id, batch.planned_qty)
-                if requirements:
-                    mi = _create_auto_reserve_issue(
-                        requirements,
-                        work_order_id=batch.work_order_id,
-                        production_batch_id=batch.id,
-                        requested_by=user_id,
-                        trigger_source='spk',
-                        notes=f'Staging otomatis dari SPK {document.document_number} (Batch {batch.batch_number})',
-                    )
-                    db.session.flush()
-                    staging_material_issue_id = mi.id
-                else:
-                    staging_skipped_reason = 'Produk ini tidak punya BOM aktif - staging bahan baku dilewati'
-            else:
-                staging_skipped_reason = 'Batch ini tidak punya recipe/produk - staging bahan baku dilewati'
+            staging_skipped_reason = AUTO_RESERVE_DIMATIKAN
 
             db.session.commit()
             approved.append({

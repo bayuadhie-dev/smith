@@ -94,7 +94,18 @@ def _get_bom_requirements(product_id, quantity):
     ]
 
 
-def _create_auto_reserve_issue(requirements, *, work_order_id=None, sales_order_id=None,
+def _create_auto_reserve_issue(*args, **kwargs):
+    """DIMATIKAN - lihat AUTO_RESERVE_DIMATIKAN.
+
+    Dipakai dua pemanggil: antrian auto-reserve di atas, dan hook penerbitan
+    SPK di routes/batch_scheduling.py. Dua-duanya melahirkan Permintaan
+    berstatus 'approved' tanpa `approved_by`. Memulangkan None, dan
+    pemanggilnya sudah tahu cara menangani staging yang dilewati.
+    """
+    return None
+
+
+def _create_auto_reserve_issue_lama(requirements, *, work_order_id=None, sales_order_id=None,
                                 production_plan_id=None, production_batch_id=None,
                                 requested_by=None, notes=None, trigger_source='auto_reserve'):
     """Create one MaterialIssue + items, attempting FIFO reservation per material
@@ -267,7 +278,29 @@ def requeue_insufficient_items():
     return {'resolved': resolved_summary}
 
 
-def process_auto_reserve_queue():
+AUTO_RESERVE_DIMATIKAN = (
+    'Auto-reserve dimatikan 2026-12-12 atas permintaan pemilik. Permintaan '
+    'Barang dibuat sendiri lewat menunya, lalu disetujui orang - itu yang '
+    'memesan stok.'
+)
+
+
+def process_auto_reserve_queue(*args, **kwargs):
+    """DIMATIKAN - lihat AUTO_RESERVE_DIMATIKAN dan catatan di kepala berkas.
+
+    Dulu: tiap SO dikonfirmasi / Rencana disetujui / WO dirilis, fungsi ini
+    membuatkan Permintaan Barang berstatus 'approved' dan memesan stoknya.
+    Satu batch percobaan karena itu mengunci stok nyata, dan dokumennya
+    mengaku disetujui tanpa penyetuju.
+
+    Bentuk kembaliannya dipertahankan supaya tujuh pemanggilnya tidak perlu
+    diubah dan tidak ada yang pecah.
+    """
+    return {'processed': 0, 'created': [], 'skipped': [], 'disabled': True,
+            'message': AUTO_RESERVE_DIMATIKAN}
+
+
+def _process_auto_reserve_queue_lama():
     """Process the FULL backlog of confirmed/approved/released SO/Plan/WO that do
     not yet have an auto_reserve MaterialIssue, in document-date ASC order.
 
@@ -330,7 +363,7 @@ def process_auto_reserve_queue():
                     requirements.extend(_get_bom_requirements(so_item.product_id, so_item.quantity))
                 if not requirements:
                     continue
-                mi = _create_auto_reserve_issue(
+                mi = _create_auto_reserve_issue_lama(
                     requirements,
                     sales_order_id=obj.id,
                     requested_by=obj.created_by,
@@ -340,7 +373,7 @@ def process_auto_reserve_queue():
                 requirements = _get_bom_requirements(obj.product_id, obj.planned_quantity)
                 if not requirements:
                     continue
-                mi = _create_auto_reserve_issue(
+                mi = _create_auto_reserve_issue_lama(
                     requirements,
                     production_plan_id=obj.id,
                     requested_by=obj.created_by,
@@ -350,7 +383,7 @@ def process_auto_reserve_queue():
                 requirements = _get_bom_requirements(obj.product_id, obj.quantity)
                 if not requirements:
                     continue
-                mi = _create_auto_reserve_issue(
+                mi = _create_auto_reserve_issue_lama(
                     requirements,
                     work_order_id=obj.id,
                     requested_by=obj.created_by,
