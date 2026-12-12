@@ -290,6 +290,11 @@ const MaterialIssueDetail: React.FC = () => {
         </div>
         <div className="flex items-center gap-3">
           {getStatusBadge(issue.status)}
+          {/* Di kepala, bukan di kartu Aksi: kartu itu hilang begitu
+              statusnya 'issued'/'cancelled', padahal justru bon yang sudah
+              selesai itu yang dicetak untuk diarsipkan. */}
+          <DocumentGenerateButton transactionType="material_issue" transactionId={issue.id}
+                                  transactionNumber={issue.issue_number} label="Cetak" />
         </div>
       </div>
 
@@ -330,8 +335,6 @@ const MaterialIssueDetail: React.FC = () => {
               </p>
             </div>
             <div className="flex gap-2 flex-wrap">
-              <DocumentGenerateButton transactionType="material_issue" transactionId={issue.id}
-                                      transactionNumber={issue.issue_number} label="Cetak" />
               {issue.status === 'pending' && (
                 <>
                   <Link
