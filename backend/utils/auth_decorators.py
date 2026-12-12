@@ -84,8 +84,14 @@ def require_permission(*permission_names):
 
             user_perms = _get_user_permissions(user)
             if not any(p in user_perms for p in permission_names):
+                # Izin yang kurang DISEBUT di pesannya. "Permission denied"
+                # saja membuat yang kena buntu: tidak tahu harus minta apa ke
+                # admin, dan admin tidak tahu harus memberi apa (gudang
+                # 2026-12-12, layar cuma menampilkan "Permission denied").
+                perlu = ' atau '.join(permission_names)
                 return jsonify({
-                    'error': 'Permission denied',
+                    'error': f'Akun Anda belum punya izin {perlu}. '
+                             f'Minta admin menambahkannya ke peran Anda.',
                     'required_permission': permission_names[0] if len(permission_names) == 1 else list(permission_names)
                 }), 403
 

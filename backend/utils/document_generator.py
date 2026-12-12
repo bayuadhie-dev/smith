@@ -1056,6 +1056,143 @@ def generate_purchase_requisition_document(pr_id, user_id):
     return document
 
 
+def _angka_satuan(nilai, uom=''):
+    """"8.000 PCS", atau "-" kalau memang belum ada angkanya.
+
+    Nol DITULIS sebagai 0, bukan "-": di kartu gudang nol itu angka yang
+    berarti (habis), sedangkan "-" berarti belum diisi.
+    """
+    if nilai is None:
+        return '-'
+    teks = f'{float(nilai):,.3f}'.rstrip('0').rstrip('.')
+    teks = teks.replace(',', '_').replace('.', ',').replace('_', '.')
+    return f'{teks} {uom}'.strip()
+
+
+def generate_material_issue_document(issue_id, user_id):
+    """Cetak Permintaan Barang - meniru bon kertas FRM-PIC-06."""
+    from models.material_issue import MaterialIssue
+    from models.warehouse import WarehouseZone
+    from routes.material_issue import _stok_data
+
+    mi = db.session.get(MaterialIssue, issue_id)
+    if not mi:
+        raise ValueError('Permintaan barang tidak ditemukan')
+
+    d = lambda x: x.strftime('%d-%m-%Y') if x else '-'
+    zona = lambda zid: (db.session.get(WarehouseZone, zid).name
+                        if zid and db.session.get(WarehouseZone, zid) else '-')
+
+    rows = []
+    for i, it in enumerate(mi.items, 1):
+        stok = _stok_data(it)
+        rows.append({
+            'no': i,
+            'item_name': it.description or (it.material.name if it.material else ''),
+            'specification': it.specification or '',
+            'qty_text': _angka_satuan(it.required_quantity, it.uom),
+            'opening_text': _angka_satuan(stok['opening_balance']),
+            'issued_text': _angka_satuan(stok['issued_quantity']),
+            'closing_text': _angka_satuan(stok['closing_balance']),
+        })
+
+    nama = lambda u: (u.full_name or u.username) if u else ''
+    status = {'pending': 'Menunggu persetujuan', 'approved': 'Disetujui',
+              'partial': 'Sebagian dikeluarkan', 'issued': 'Sudah dikeluarkan',
+              'cancelled': 'Dibatalkan'}
+    document_data = {
+        'document_number': mi.issue_number,
+        'tanggal_text': d(mi.issue_date),
+        'requester_name': nama(db.session.get(User, mi.requested_by)),
+        'approver_name': nama(db.session.get(User, mi.approved_by)),
+        'issuer_name': nama(db.session.get(User, mi.issued_by)),
+        'from_zone': zona(mi.from_zone_id), 'to_zone': zona(mi.to_zone_id),
+        'wo_number': mi.work_order.wo_number if mi.work_order else '-',
+        'status_label': status.get(mi.status, mi.status or ''),
+        'lines': rows, 'notes': mi.notes or '', 'company': get_company_context(),
+    }
+    template = ensure_default_template(user_id, 'material_issue')
+    document = Document(
+        document_number=generate_number('DOC-MI', Document, 'document_number'),
+        document_title=f'Permintaan Barang {mi.issue_number}',
+        document_type='material_issue', template_version_id=template.current_version_id,
+        document_data=document_data, reference_type='material_issue', reference_id=mi.id,
+        reference_number=mi.issue_number, status='generated', created_by=user_id)
+    document.html_content = render_template_version_to_html(template.current_version, document_data)
+    db.session.add(document)
+    db.session.flush()
+    db.session.add(DocumentLog(document_id=document.id, activity_type='auto_generated',
+                               activity_description=f'Permintaan Barang {mi.issue_number} dicetak',
+                               user_id=user_id))
+    db.session.commit()
+    return document
+
+
+def generate_stock_transfer_document(transfer_id, user_id):
+    """Cetak Pemindahan Barang - surat serah terima antar gudang."""
+    from models.stock_transfer import StockTransfer
+    from models.warehouse import WarehouseLocation
+
+    t = db.session.get(StockTransfer, transfer_id)
+    if not t:
+        raise ValueError('Pemindahan barang tidak ditemukan')
+
+    d = lambda x: x.strftime('%d-%m-%Y') if x else '-'
+
+    def lokasi(loc_id):
+        loc = db.session.get(WarehouseLocation, loc_id) if loc_id else None
+        if not loc:
+            return '-'
+        return f'{loc.zone.name} / {loc.location_code}' if loc.zone else loc.location_code
+
+    rows = []
+    for i, l in enumerate(t.lines, 1):
+        # Barisnya menyimpan kode & nama barangnya sendiri (disalin saat
+        # pemindahan dibuat), jadi tidak perlu menengok master - nama yang
+        # tercetak pun tetap nama saat barang itu dipindahkan.
+        rows.append({
+            'no': i, 'item_code': l.item_code or '', 'item_name': l.item_name or '',
+            'batch_number': l.batch_number or '-',
+            'qty_text': _angka_satuan(l.quantity, l.uom),
+            # Belum diterima ditulis "-", bukan 0: nol berarti ditolak semua,
+            # sedangkan belum diterima berarti barangnya masih di jalan.
+            'received_text': (_angka_satuan(l.received_quantity, l.uom)
+                              if float(l.received_quantity or 0) else '-'),
+        })
+
+    nama = lambda u: (u.full_name or u.username) if u else ''
+    status = {'draft': 'Draf - belum dikirim', 'shipped': 'Dikirim',
+              'partial': 'Diterima sebagian', 'received': 'Diterima seluruhnya',
+              'cancelled': 'Dibatalkan', 'returned': 'Dikembalikan'}
+    document_data = {
+        'document_number': t.transfer_number, 'tanggal_text': d(t.transfer_date),
+        'source_number': t.source_number or '-',
+        'from_location': lokasi(t.from_location_id), 'to_location': lokasi(t.to_location_id),
+        'shipped_by': nama(db.session.get(User, t.shipped_by)),
+        # Penerimanya ada di baris PENERIMAAN, bukan di pemindahannya - satu
+        # pemindahan bisa diterima bertahap. Yang dicetak penerima terakhir.
+        'received_by': nama(db.session.get(User, t.receipts[-1].received_by))
+                       if t.receipts else '',
+        'status_label': status.get(t.status, t.status or ''),
+        'lines': rows, 'notes': t.notes or '', 'company': get_company_context(),
+    }
+    template = ensure_default_template(user_id, 'stock_transfer')
+    document = Document(
+        document_number=generate_number('DOC-ST', Document, 'document_number'),
+        document_title=f'Pemindahan Barang {t.transfer_number}',
+        document_type='stock_transfer', template_version_id=template.current_version_id,
+        document_data=document_data, reference_type='stock_transfer', reference_id=t.id,
+        reference_number=t.transfer_number, status='generated', created_by=user_id)
+    document.html_content = render_template_version_to_html(template.current_version, document_data)
+    db.session.add(document)
+    db.session.flush()
+    db.session.add(DocumentLog(document_id=document.id, activity_type='auto_generated',
+                               activity_description=f'Pemindahan Barang {t.transfer_number} dicetak',
+                               user_id=user_id))
+    db.session.commit()
+    return document
+
+
 def generate_reimbursement_document(reimb_id, user_id):
     """Cetak Bukti Reimbursement. Wajib ada untuk arsip dan pembayaran."""
     from models.expense import Reimbursement

@@ -1143,6 +1143,40 @@ def generate_from_purchase_requisition(pr_id):
         return jsonify({'error': str(e)}), 500
 
 
+@document_bp.route('/generate-from-material-issue/<int:issue_id>', methods=['POST'])
+@jwt_required()
+@require_permission('documents.create')
+def generate_from_material_issue(issue_id):
+    """Cetak Permintaan Barang (FRM-PIC-06)."""
+    try:
+        from utils.document_generator import generate_material_issue_document
+        document = generate_material_issue_document(issue_id, get_jwt_identity())
+        return jsonify({'message': 'Permintaan Barang dicetak', 'document_id': document.id,
+                        'document_number': document.document_number}), 201
+    except ValueError as e:
+        return jsonify({'error': str(e)}), 404
+    except Exception as e:
+        db.session.rollback()
+        return jsonify({'error': str(e)}), 500
+
+
+@document_bp.route('/generate-from-stock-transfer/<int:transfer_id>', methods=['POST'])
+@jwt_required()
+@require_permission('documents.create')
+def generate_from_stock_transfer(transfer_id):
+    """Cetak Pemindahan Barang - surat serah terima antar gudang."""
+    try:
+        from utils.document_generator import generate_stock_transfer_document
+        document = generate_stock_transfer_document(transfer_id, get_jwt_identity())
+        return jsonify({'message': 'Pemindahan Barang dicetak', 'document_id': document.id,
+                        'document_number': document.document_number}), 201
+    except ValueError as e:
+        return jsonify({'error': str(e)}), 404
+    except Exception as e:
+        db.session.rollback()
+        return jsonify({'error': str(e)}), 500
+
+
 @document_bp.route('/purchase-invoice/<int:invoice_id>/preview', methods=['POST'])
 @jwt_required()
 @require_permission('documents.create')

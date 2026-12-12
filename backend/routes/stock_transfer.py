@@ -551,7 +551,7 @@ def get_transfer(tid):
 
 @stock_transfer_bp.route('', methods=['POST'])
 @jwt_required()
-@require_permission('warehouse.create')
+@require_permission('warehouse.create', 'warehouse.transfer')
 def create_transfer():
     try:
         d = request.get_json() or {}
@@ -680,7 +680,7 @@ def create_transfer():
 
 @stock_transfer_bp.route('/<int:tid>', methods=['PUT'])
 @jwt_required()
-@require_permission('warehouse.edit')
+@require_permission('warehouse.edit', 'warehouse.transfer')
 def update_transfer(tid):
     """Ubah pemindahan yang masih draft.
 
@@ -794,7 +794,7 @@ def update_transfer(tid):
 
 @stock_transfer_bp.route('/<int:tid>/ship', methods=['POST'])
 @jwt_required()
-@require_permission('warehouse.create')
+@require_permission('warehouse.create', 'warehouse.transfer')
 def ship_transfer(tid):
     """Barang keluar dari lokasi asal (FIFO per batch). Setelah ini menunggu Terima Barang di tujuan."""
     try:
@@ -865,7 +865,7 @@ def ship_transfer(tid):
 
 @stock_transfer_bp.route('/<int:tid>/receive', methods=['POST'])
 @jwt_required()
-@require_permission('warehouse.create')
+@require_permission('warehouse.create', 'warehouse.transfer')
 def receive_transfer(tid):
     """Terima Barang: nomor IT/MM/NNNN-n. Boleh sebagian; sisanya diterima di penerimaan berikutnya."""
     try:
@@ -965,7 +965,7 @@ def receive_transfer(tid):
 
 @stock_transfer_bp.route('/<int:tid>/return', methods=['POST'])
 @jwt_required()
-@require_permission('warehouse.create')
+@require_permission('warehouse.create', 'warehouse.transfer')
 def return_transfer(tid):
     """Kembalikan sisa pengiriman ke gudang asal.
 
@@ -1072,7 +1072,7 @@ def in_transit():
 
 @stock_transfer_bp.route('/<int:tid>/cancel', methods=['POST'])
 @jwt_required()
-@require_permission('warehouse.create')
+@require_permission('warehouse.create', 'warehouse.transfer')
 def cancel_transfer(tid):
     t = db.session.get(StockTransfer, tid)
     if not t:

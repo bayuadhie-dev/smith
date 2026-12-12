@@ -11,6 +11,7 @@ import {
   CubeIcon
 } from '@heroicons/react/24/outline'
 import axiosInstance from '../../utils/axiosConfig'
+import DocumentGenerateButton from '../../components/DocumentGenerateButton'
 import { confirmDialog, showError } from '../../components/ui'
 import NumberInput from '../../components/ui/NumberInput'
 
@@ -329,6 +330,8 @@ const MaterialIssueDetail: React.FC = () => {
               </p>
             </div>
             <div className="flex gap-2 flex-wrap">
+              <DocumentGenerateButton transactionType="material_issue" transactionId={issue.id}
+                                      transactionNumber={issue.issue_number} label="Cetak" />
               {issue.status === 'pending' && (
                 <>
                   <Link

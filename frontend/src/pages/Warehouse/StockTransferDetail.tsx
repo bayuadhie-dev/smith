@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import axiosInstance from '../../utils/axiosConfig'
+import DocumentGenerateButton from '../../components/DocumentGenerateButton'
 import { PageHeader, Panel } from '../../components/ui/PageKit'
 import { confirmDialog, showError, showSuccess } from '../../components/ui'
 import { TRANSFER_STATUS } from './transferStatus'
@@ -50,6 +51,8 @@ export default function StockTransferDetail() {
                 Kembalikan ke asal
               </button>
             )}
+            <DocumentGenerateButton transactionType="stock_transfer" transactionId={t.id}
+                                    transactionNumber={t.transfer_number} label="Cetak" />
             {t.status === 'draft' && <>
               <Link to={`/app/warehouse/transfers/${t.id}/edit`}
                     className="rounded-md border border-gray-300 px-3 py-1.5 text-sm dark:border-gray-600 dark:text-gray-200">Ubah</Link>

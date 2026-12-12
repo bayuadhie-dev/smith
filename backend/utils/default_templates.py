@@ -563,6 +563,80 @@ def build_kwitansi():
     return o, 'A5', 'landscape', 210, 148
 
 
+def build_material_issue():
+    """Meniru bon kertas FRM-PIC-06 (A4 landscape): blok INVENTORY STOCK DATA
+    ikut tercetak, karena di kertasnya kolom itu yang dipakai gudang
+    mencocokkan sisa - bukan hiasan."""
+    INK = '#111111'
+    o = [BOX(10, 8, 90, 16, stroke=INK), BOX(100, 8, 110, 16, stroke=INK),
+         IMG('company.logo_url', 12, 9.5, 14, 13),
+         F('company.name', 28, 11, 70, 11, fs=11, bold=True),
+         L('PERMINTAAN BARANG', 101, 11, 108, 6, fs=12, bold=True, align='center'),
+         L('FRM-PIC-06', 101, 18, 108, 4, fs=8, bold=True, align='center'),
+         BOX(10, 24, 200, 19, stroke=INK),
+         L('NOMOR', 12, 25, 24, 4, fs=8), L(':', 36, 25, 3, 4, fs=8),
+         F('document_number', 39, 25, 70, 4, fs=8.5, bold=True),
+         L('TANGGAL', 12, 29.5, 24, 4, fs=8), L(':', 36, 29.5, 3, 4, fs=8),
+         F('tanggal_text', 39, 29.5, 70, 4, fs=8.5, bold=True),
+         L('DIMINTA OLEH', 12, 34, 24, 4, fs=8), L(':', 36, 34, 3, 4, fs=8),
+         F('requester_name', 39, 34, 70, 4, fs=8.5, bold=True),
+         L('DARI GUDANG', 120, 25, 26, 4, fs=8), L(':', 146, 25, 3, 4, fs=8),
+         F('from_zone', 149, 25, 59, 4, fs=8.5, bold=True),
+         L('KE', 120, 29.5, 26, 4, fs=8), L(':', 146, 29.5, 3, 4, fs=8),
+         F('to_zone', 149, 29.5, 59, 4, fs=8.5, bold=True),
+         L('SPK', 120, 34, 26, 4, fs=8), L(':', 146, 34, 3, 4, fs=8),
+         F('wo_number', 149, 34, 59, 4, fs=8.5, bold=True),
+         L('INVENTORY STOCK DATA', 150, 44.5, 58, 4, fs=7.5, bold=True, align='center')]
+    t = TABLE('lines', 10, 48, 200, [
+        C('no', 'NO.', 10, 'center'), C('item_name', 'NAMA BARANG', 62),
+        C('specification', 'SPESIFIKASI', 30), C('qty_text', 'DIMINTA', 26, 'center'),
+        C('opening_text', 'SALDO AWAL', 24, 'right'),
+        C('issued_text', 'DIKELUARKAN', 24, 'right'),
+        C('closing_text', 'SISA', 24, 'right'),
+    ], min_rows=10, row_h=6, height=30, fs=8)
+    t.update({'headerBg': '#e5e7eb', 'headerColor': '#000000', 'gridColor': INK, 'zebra': '#ffffff'})
+    o.append(t)
+    o += flow(notes_line(10, 122, 200))
+    o += flow(signatures(10, 200, 140, ['Diminta oleh,', 'Disetujui,', 'Diserahkan oleh,'],
+                         caption_paths={0: 'requester_name', 1: 'approver_name', 2: 'issuer_name'}, gap=16))
+    return o, 'A4', 'landscape', 297, 210
+
+
+def build_stock_transfer():
+    """Surat serah terima Pemindahan Barang (A5 landscape): dari gudang mana ke
+    gudang mana, apa yang dikirim, dan apa yang benar-benar diterima."""
+    INK = '#111111'
+    o = [BOX(10, 8, 85, 16, stroke=INK), BOX(95, 8, 105, 16, stroke=INK),
+         IMG('company.logo_url', 12, 9.5, 14, 13),
+         F('company.name', 28, 11, 66, 11, fs=11, bold=True),
+         L('PEMINDAHAN BARANG', 96, 11, 103, 6, fs=11, bold=True, align='center'),
+         F('status_label', 96, 18, 103, 4, fs=8, align='center'),
+         BOX(10, 24, 190, 19, stroke=INK),
+         L('NOMOR', 12, 25, 22, 4, fs=8), L(':', 34, 25, 3, 4, fs=8),
+         F('document_number', 37, 25, 60, 4, fs=8.5, bold=True),
+         L('TANGGAL', 12, 29.5, 22, 4, fs=8), L(':', 34, 29.5, 3, 4, fs=8),
+         F('tanggal_text', 37, 29.5, 60, 4, fs=8.5, bold=True),
+         L('DOKUMEN', 12, 34, 22, 4, fs=8), L(':', 34, 34, 3, 4, fs=8),
+         F('source_number', 37, 34, 60, 4, fs=8.5),
+         L('DARI', 110, 25, 20, 4, fs=8), L(':', 130, 25, 3, 4, fs=8),
+         F('from_location', 133, 25, 65, 4, fs=8.5, bold=True),
+         L('KE', 110, 29.5, 20, 4, fs=8), L(':', 130, 29.5, 3, 4, fs=8),
+         F('to_location', 133, 29.5, 65, 4, fs=8.5, bold=True),
+         L('DIKIRIM OLEH', 110, 34, 20, 4, fs=8), L(':', 130, 34, 3, 4, fs=8),
+         F('shipped_by', 133, 34, 65, 4, fs=8.5)]
+    t = TABLE('lines', 10, 45, 190, [
+        C('no', 'NO.', 10, 'center'), C('item_code', 'KODE', 28),
+        C('item_name', 'NAMA BARANG', 74), C('batch_number', 'BATCH', 26),
+        C('qty_text', 'DIKIRIM', 26, 'center'), C('received_text', 'DITERIMA', 26, 'center'),
+    ], min_rows=8, row_h=5.6, height=30, fs=8.5)
+    t.update({'headerBg': '#e5e7eb', 'headerColor': '#000000', 'gridColor': INK, 'zebra': '#ffffff'})
+    o.append(t)
+    o += flow(notes_line(10, 95, 190))
+    o += flow(signatures(10, 190, 112, ['Dikirim oleh,', 'Diterima oleh,'],
+                         caption_paths={0: 'shipped_by', 1: 'received_by'}, gap=14))
+    return o, 'A5', 'landscape', 210, 148
+
+
 DEFAULTS = {
     'invoice': ('Invoice Default', 'INVOICE_DEFAULT', build_invoice),
     'purchase_order': ('Purchase Order Default', 'PO_DEFAULT', build_po),
@@ -578,6 +652,8 @@ DEFAULTS = {
     'spk': ('SPK Default', 'SPK_DEFAULT', build_spk),
     'spk_batch': ('SPK Batch Default', 'SPK_BATCH_DEFAULT', build_spk_batch),
     'kwitansi': ('Kwitansi Default', 'KWITANSI_DEFAULT', build_kwitansi),
+    'material_issue': ('Permintaan Barang Default', 'MI_DEFAULT', build_material_issue),
+    'stock_transfer': ('Pemindahan Barang Default', 'ST_DEFAULT', build_stock_transfer),
 }
 
 

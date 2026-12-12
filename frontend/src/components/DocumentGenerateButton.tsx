@@ -5,7 +5,7 @@ import { toast } from 'react-hot-toast';
 import PurchaseInvoicePrintDialog from './PurchaseInvoicePrintDialog';
 
 interface DocumentGenerateButtonProps {
-  transactionType: 'sales_order' | 'sales_order_print' | 'sales_order_produksi' | 'work_order' | 'purchase_order' | 'invoice' | 'purchase_invoice' | 'three_way_match' | 'payment' | 'shipping_order' | 'grn' | 'purchase_requisition' | 'reimbursement';
+  transactionType: 'sales_order' | 'sales_order_print' | 'sales_order_produksi' | 'work_order' | 'purchase_order' | 'invoice' | 'purchase_invoice' | 'three_way_match' | 'payment' | 'shipping_order' | 'grn' | 'purchase_requisition' | 'reimbursement' | 'material_issue' | 'stock_transfer';
   transactionId: number;
   transactionNumber: string;
   label?: string;
@@ -54,6 +54,10 @@ export default function DocumentGenerateButton({
         return { type: 'Bon Permintaan Pembelian', endpoint: 'generate-from-purchase-requisition' };
       case 'grn':
         return { type: 'Penerimaan Barang', endpoint: 'generate-from-grn' };
+      case 'material_issue':
+        return { type: 'Permintaan Barang', endpoint: 'generate-from-material-issue' };
+      case 'stock_transfer':
+        return { type: 'Pemindahan Barang', endpoint: 'generate-from-stock-transfer' };
       case 'shipping_order':
         return { type: 'Surat Jalan', endpoint: 'generate-from-shipping-order' };
       default:
