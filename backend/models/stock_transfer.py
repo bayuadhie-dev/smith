@@ -55,6 +55,11 @@ class StockTransferLine(db.Model):
     item_name = db.Column(db.String(255), nullable=False)
     uom = db.Column(db.String(20), nullable=True)
     quantity = db.Column(db.Numeric(15, 4), nullable=False)
+    # Satuan yang DIPILIH orang saat mengisi (mis. 2 ROL). Jumlah di kolom
+    # utama tetap dalam satuan dasar barang (16.000 PCS) - stok bergerak dari
+    # sana; ini hanya supaya dokumen terbaca seperti yang diminta.
+    entered_qty = db.Column(db.Numeric(15, 4), nullable=True)
+    entered_uom = db.Column(db.String(20), nullable=True)
     received_quantity = db.Column(db.Numeric(15, 4), nullable=False, default=0)
     batch_number = db.Column(db.String(100), nullable=True)
     # Status stok yang ikut berjalan bersama barangnya. Diisi saat dikirim dari

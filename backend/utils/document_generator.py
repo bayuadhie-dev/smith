@@ -1056,6 +1056,13 @@ def generate_purchase_requisition_document(pr_id, user_id):
     return document
 
 
+def _qty_isian(dasar, uom, entered_qty, entered_uom):
+    """'2 ROL (16.000 PCS)' bila diisi dalam satuan lain; selain itu '16.000 PCS'."""
+    if entered_uom and entered_qty is not None:
+        return f'{_angka_satuan(entered_qty, entered_uom)} ({_angka_satuan(dasar, uom)})'
+    return _angka_satuan(dasar, uom)
+
+
 def _angka_satuan(nilai, uom=''):
     """"8.000 PCS", atau "-" kalau memang belum ada angkanya.
 
@@ -1090,7 +1097,7 @@ def generate_material_issue_document(issue_id, user_id):
             'no': i,
             'item_name': it.description or (it.material.name if it.material else ''),
             'specification': it.specification or '',
-            'qty_text': _angka_satuan(it.required_quantity, it.uom),
+            'qty_text': _qty_isian(it.required_quantity, it.uom, it.entered_qty, it.entered_uom),
             'opening_text': _angka_satuan(stok['opening_balance']),
             'issued_text': _angka_satuan(stok['issued_quantity']),
             'closing_text': _angka_satuan(stok['closing_balance']),
@@ -1153,7 +1160,7 @@ def generate_stock_transfer_document(transfer_id, user_id):
         rows.append({
             'no': i, 'item_code': l.item_code or '', 'item_name': l.item_name or '',
             'batch_number': l.batch_number or '-',
-            'qty_text': _angka_satuan(l.quantity, l.uom),
+            'qty_text': _qty_isian(l.quantity, l.uom, l.entered_qty, l.entered_uom),
             # Belum diterima ditulis "-", bukan 0: nol berarti ditolak semua,
             # sedangkan belum diterima berarti barangnya masih di jalan.
             'received_text': (_angka_satuan(l.received_quantity, l.uom)

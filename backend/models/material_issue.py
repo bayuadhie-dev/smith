@@ -115,6 +115,11 @@ class MaterialIssueItem(db.Model):
     # not just a guess from required_quantity - matters most for 'partial'.
     reserved_quantity = db.Column(db.Numeric(15, 2), nullable=True, default=0)
     uom = db.Column(db.String(20), nullable=False)
+    # Satuan yang DIPILIH orang saat mengisi (mis. 2 ROL). Jumlah di kolom
+    # utama tetap dalam satuan dasar barang (16.000 PCS) - stok bergerak dari
+    # sana; ini hanya supaya dokumen terbaca seperti yang diminta.
+    entered_qty = db.Column(db.Numeric(15, 4), nullable=True)
+    entered_uom = db.Column(db.String(20), nullable=True)
     # Kolom "Spesifikasi" pada bon kertas FRM-PIC-06 - ukuran, warna, atau
     # keterangan teknis yang membedakan barang bernama sama.
     specification = db.Column(db.String(255), nullable=True)

@@ -76,7 +76,12 @@ export default function StockTransferDetail() {
                               title="Status ini ikut pindah ke gudang tujuan">{l.stock_status}</span>
                       : <span className="text-gray-400">tersedia</span>}
                   </td>
-                  <td className="px-3 py-2 text-right tabular-nums">{n(l.quantity)} {l.uom}</td>
+                  <td className="px-3 py-2 text-right tabular-nums">
+                    {l.entered_uom && l.entered_qty != null ? (<>
+                      {n(l.entered_qty)} {l.entered_uom}
+                      <span className="block text-[11px] text-gray-500 dark:text-gray-400">= {n(l.quantity)} {l.uom}</span>
+                    </>) : <>{n(l.quantity)} {l.uom}</>}
+                  </td>
                   <td className="px-3 py-2 text-right tabular-nums">{n(l.received_quantity)}</td>
                   <td className="px-3 py-2 text-right tabular-nums">{n(l.outstanding)}</td>
                   

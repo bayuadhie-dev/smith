@@ -26,6 +26,7 @@
  * mengisikan barisnya dari BOM SPK itu - penghematan yang tidak ada di
  * Accurate karena Accurate memang tidak mengenal SPK.
  */
+import { faktorSatuan, kunciSatuan, useSatuanBarang } from '../../hooks/useSatuanBarang'
 import { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { MagnifyingGlassIcon, TrashIcon } from '@heroicons/react/24/outline'
@@ -44,7 +45,11 @@ interface Baris {
   item_code: string
   item_name: string
   spesifikasi: string
+  /** Satuan dasar (satuan stok) barangnya. */
   uom: string
+  /** Satuan yang dipilih saat mengisi - hanya dari master barangnya. */
+  satuan: string
+  /** Kuantitas dalam `satuan`. */
   quantity: string
   tgl_diminta: string
   /** Kebutuhan menurut BOM, dicetak kecil kalau angkanya diubah tangan. */
@@ -123,7 +128,8 @@ export default function MaterialIssueForm() {
           material_id: i.material_id, item_code: i.item_code || '',
           item_name: i.description || i.material_name || '',
           spesifikasi: i.specification || '', uom: i.uom || '',
-          quantity: String(i.required_quantity ?? ''),
+          satuan: i.entered_uom || i.uom || '',
+          quantity: String(i.entered_uom ? i.entered_qty : (i.required_quantity ?? '')),
           tgl_diminta: (i.required_date || d.issue_date || '').slice(0, 10),
         })))
       })
@@ -148,7 +154,7 @@ export default function MaterialIssueForm() {
     }
     setBaris((lama) => [...lama, {
       material_id: b.id, item_code: b.code, item_name: b.name, spesifikasi: '',
-      uom: b.uom || '', quantity: '', tgl_diminta: tanggal,
+      uom: b.uom || '', satuan: b.uom || '', quantity: '', tgl_diminta: tanggal,
     }])
   }
 
@@ -169,7 +175,7 @@ export default function MaterialIssueForm() {
       }
       setBaris(garis.map((l: any) => ({
         material_id: l.material_id, item_code: l.item_code || '', item_name: l.description,
-        spesifikasi: '', uom: l.uom || '', quantity: String(l.required_quantity),
+        spesifikasi: '', uom: l.uom || '', satuan: l.uom || '', quantity: String(l.required_quantity),
         tgl_diminta: tanggal, bom_quantity: l.bom_quantity,
       })))
       showSuccess(`${garis.length} barang diambil dari BOM ${r.data.bom_name || ''}`.trim())
@@ -177,6 +183,10 @@ export default function MaterialIssueForm() {
       showError(e?.response?.data?.error || 'Gagal mengambil baris dari BOM')
     } finally { setAmbilBusy(false) }
   }
+
+  // Pilihan satuan per baris, dari master barangnya.
+  const opsiSatuan = useSatuanBarang(baris)
+  const faktor = (b: Baris) => faktorSatuan(opsiSatuan[kunciSatuan(b)], b.satuan)
 
   const terisi = useMemo(() => baris.filter((b) => Number(b.quantity) > 0), [baris])
   const totalQty = terisi.reduce((t, b) => t + Number(b.quantity || 0), 0)
@@ -194,8 +204,12 @@ export default function MaterialIssueForm() {
         issue_date: tanggal, work_order_id: spk || undefined,
         priority: prioritas, notes: catatan || undefined,
         items: baris.map((b) => ({
-          material_id: b.material_id, description: b.item_name,
-          required_quantity: Number(b.quantity), uom: b.uom,
+          material_id: b.material_id, description: b.item_name.trim() || petaBahan.get(b.material_id)?.name,
+          // Jumlah dasar dikirim juga untuk server lama; server menghitung ulang
+          // dari entered_* dan tidak mempercayai angka ini.
+          required_quantity: Number(b.quantity) * faktor(b), uom: b.uom,
+          ...(b.satuan && b.satuan.toLowerCase() !== (b.uom || '').toLowerCase()
+            ? { entered_qty: Number(b.quantity), entered_uom: b.satuan } : {}),
           specification: b.spesifikasi || undefined,
           required_date: b.tgl_diminta || undefined,
         })),
@@ -381,11 +395,19 @@ export default function MaterialIssueForm() {
               )}
               {baris.map((b, i) => {
                 const m = petaBahan.get(b.material_id)
-                const q = Number(b.quantity) || 0
+                const opsi = opsiSatuan[kunciSatuan(b)] || []
+                const f = faktor(b)
+                const q = (Number(b.quantity) || 0) * f
                 const kurang = m ? q > m.stock_available + 0.0001 : false
                 return (
                   <tr key={b.material_id} className="hover:bg-gray-50 dark:hover:bg-gray-700/40">
-                    <td className="px-3 py-2 text-gray-800 dark:text-gray-200">{b.item_name}</td>
+                    <td className="min-w-[14rem] px-3 py-2">
+                      {/* Nama boleh diubah seperti di PO; barangnya tetap kode master yang sama. */}
+                      <input className="w-full rounded-md border border-gray-300 px-2 py-1 text-sm text-gray-800 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200"
+                             value={b.item_name}
+                             title={m && m.name !== b.item_name ? `Nama di master: ${m.name}` : undefined}
+                             onChange={(e) => ubah(i, { item_name: e.target.value })} />
+                    </td>
                     <td className="px-3 py-2 tabular-nums text-gray-600 dark:text-gray-300">{b.item_code || '-'}</td>
                     <td className="w-40 px-3 py-2">
                       <input className="w-full rounded-md border border-gray-300 px-2 py-1 text-sm dark:border-gray-600 dark:bg-gray-800 dark:text-white"
@@ -403,11 +425,22 @@ export default function MaterialIssueForm() {
                           kurang {angka(q - m.stock_available)}
                         </p>
                       )}
+                      {f !== 1 && Number(b.quantity) > 0 && (
+                        <p className="mt-0.5 text-[11px] text-gray-500 dark:text-gray-400">= {angka(q)} {b.uom}</p>
+                      )}
                       {b.bom_quantity !== undefined && b.bom_quantity !== q && (
                         <p className="mt-0.5 text-[11px] text-gray-400">BOM: {angka(b.bom_quantity)}</p>
                       )}
                     </td>
-                    <td className="px-3 py-2 text-gray-600 dark:text-gray-300">{b.uom || '-'}</td>
+                    <td className="px-3 py-2 text-gray-600 dark:text-gray-300">
+                      {opsi.length > 1 ? (
+                        <select className="rounded-md border border-gray-300 px-1 py-1 text-sm dark:border-gray-600 dark:bg-gray-800 dark:text-white"
+                                value={b.satuan || b.uom} onChange={(e) => ubah(i, { satuan: e.target.value })}
+                                aria-label={`Satuan ${b.item_name}`}>
+                          {opsi.map((o) => <option key={o.code} value={o.code}>{o.code}</option>)}
+                        </select>
+                      ) : (b.uom || '-')}
+                    </td>
                     <td className="px-3 py-2 text-right tabular-nums text-gray-600 dark:text-gray-300">
                       {m ? angka(m.stock_available) : '-'}
                     </td>

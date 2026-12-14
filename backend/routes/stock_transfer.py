@@ -133,9 +133,27 @@ def _kategori_barang(material_id, product_id):
     return None
 
 
+def _satuan_baris(l, barang, mid, pid, qty):
+    """(qty dasar, satuan dasar, entered_qty, entered_uom) untuk satu baris.
+
+    Baris yang diisi dalam satuan lain (entered_uom, mis. ROL) dihitung ke
+    satuan dasar di server. Tanpa entered_uom, qty dianggap sudah satuan dasar."""
+    from utils.satuan_barang import ke_satuan_dasar
+    eu = (l.get('entered_uom') or '').strip()
+    if not eu:
+        return qty, l.get('uom') or barang.primary_uom, None, None
+    dasar, base, eq, eu = ke_satuan_dasar(barang.name, int(mid) if mid else None, int(pid) if pid else None,
+                                          l.get('entered_qty', qty), eu)
+    if dasar <= 0:
+        raise ValueError(f'{barang.name}: jumlahnya harus lebih dari 0')
+    return _d(dasar), base, eq, eu
+
+
 def _line_dict(l):
     return {'id': l.id, 'material_id': l.material_id, 'product_id': l.product_id, 'item_code': l.item_code, 'item_name': l.item_name,
-            'uom': l.uom, 'quantity': float(l.quantity), 'received_quantity': float(l.received_quantity or 0),
+            'uom': l.uom, 'quantity': float(l.quantity),
+            'entered_qty': float(l.entered_qty) if l.entered_qty is not None else None, 'entered_uom': l.entered_uom,
+            'received_quantity': float(l.received_quantity or 0),
             'outstanding': float(_d(l.quantity) - _d(l.received_quantity)), 'batch_number': l.batch_number,
             'category': _kategori_barang(l.material_id, l.product_id),
             'stock_status': l.stock_status}
@@ -400,7 +418,9 @@ def sources():
             if rem > 0 and (it.material_id or it.product_id):
                 item = db.session.get(Material, it.material_id) if it.material_id else db.session.get(Product, it.product_id)
                 lines.append({'material_id': it.material_id, 'product_id': it.product_id, 'item_code': getattr(item, 'code', None),
-                              'item_name': it.description, 'uom': it.uom, 'quantity': float(rem), 'batch_number': it.batch_number})
+                              'item_name': it.description, 'uom': it.uom, 'quantity': float(rem), 'batch_number': it.batch_number,
+                              # Satuan yang dipakai peminta - layar pemindahan memakainya sebagai satuan awal.
+                              'entered_uom': it.entered_uom})
         if lines:
             out.append({'source_type': 'material_issue', 'source_id': mi.id, 'key': f'material_issue:{mi.id}',
                         'source_number': mi.issue_number, 'from_location_id': None, 'lines': lines})
@@ -656,6 +676,10 @@ def create_transfer():
             barang = db.session.get(Material, int(mid)) if mid else db.session.get(Product, int(pid))
             if not barang:
                 return jsonify({'error': f'Barang pada baris "{l.get("item_name") or "-"}" tidak ditemukan'}), 400
+            try:
+                qty, satuan, eq, eu = _satuan_baris(l, barang, mid, pid, qty)
+            except ValueError as e:
+                return jsonify({'error': str(e)}), 400
             if sisa is not None:
                 k = (int(mid) if mid else None, int(pid) if pid else None)
                 diminta[k] = diminta.get(k, Decimal('0')) + qty
@@ -665,8 +689,8 @@ def create_transfer():
                                              .strip()}), 400
             t.lines.append(StockTransferLine(material_id=mid, product_id=pid,
                                              item_code=l.get('item_code') or barang.code,
-                                             item_name=l.get('item_name') or barang.name,
-                                             uom=l.get('uom') or barang.primary_uom, quantity=qty,
+                                             item_name=(l.get('item_name') or '').strip() or barang.name,
+                                             uom=satuan, quantity=qty, entered_qty=eq, entered_uom=eu,
                                              batch_number=l.get('batch_number') or None))
         db.session.add(t)
         db.session.commit()
@@ -755,6 +779,10 @@ def update_transfer(tid):
                 if not barang:
                     return jsonify({'error': f'Barang pada baris "{l.get("item_name") or "-"}" '
                                              'tidak ditemukan'}), 400
+                try:
+                    qty, satuan, eq, eu = _satuan_baris(l, barang, mid, pid, qty)
+                except ValueError as e:
+                    return jsonify({'error': str(e)}), 400
                 if sisa is not None:
                     k = (int(mid) if mid else None, int(pid) if pid else None)
                     diminta[k] = diminta.get(k, Decimal('0')) + qty
@@ -766,8 +794,8 @@ def update_transfer(tid):
                 baris_baru.append(StockTransferLine(
                     material_id=mid, product_id=pid,
                     item_code=l.get('item_code') or barang.code,
-                    item_name=l.get('item_name') or barang.name,
-                    uom=l.get('uom') or barang.primary_uom, quantity=qty,
+                    item_name=(l.get('item_name') or '').strip() or barang.name,
+                    uom=satuan, quantity=qty, entered_qty=eq, entered_uom=eu,
                     batch_number=l.get('batch_number') or None))
 
         t.transfer_date = tanggal
@@ -811,6 +839,10 @@ def ship_transfer(tid):
         new_lines = []
         for l in list(t.lines):
             need = _d(l.quantity)
+            # Satuan isian ikut terbelah bersama barisnya (mis. 2 ROL dari dua batch
+            # jadi 1,5 + 0,5 ROL), supaya tiap potongan tetap terbaca dalam ROL.
+            fx = (need / _d(l.entered_qty)) if l.entered_uom and l.entered_qty else None
+            isian = (lambda jml: {'entered_qty': (jml / fx) if fx else None, 'entered_uom': l.entered_uom if fx else None})
             # is_active ikut disaring: baris stok yang sudah dinonaktifkan tidak
             # boleh dikuras diam-diam - isinya tidak terbaca laporan mana pun,
             # jadi mengambil dari situ membuat selisih yang tidak bisa dijelaskan.
@@ -848,10 +880,11 @@ def ship_transfer(tid):
                 # harus tetap karantina di gudang tujuan.
                 if first:
                     l.quantity, l.batch_number, l.stock_status, first = take, r.batch_number, r.stock_status, False
+                    l.entered_qty, l.entered_uom = isian(take)['entered_qty'], isian(take)['entered_uom']
                 else:
                     new_lines.append(StockTransferLine(transfer_id=t.id, material_id=l.material_id, product_id=l.product_id, item_code=l.item_code,
                                                        item_name=l.item_name, uom=l.uom, quantity=take, batch_number=r.batch_number,
-                                                       stock_status=r.stock_status))
+                                                       stock_status=r.stock_status, **isian(take)))
                 need -= take
         for nl in new_lines:
             t.lines.append(nl)

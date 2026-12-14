@@ -16,6 +16,37 @@ material_issue_bp = Blueprint('material_issue', __name__)
 
 # ============= MATERIAL ISSUE =============
 
+def _satuan_isian(it):
+    """Baris yang diisi dalam satuan lain (entered_uom) diubah ke satuan dasar
+    di sini - jumlah dasarnya dihitung server, bukan dipercaya dari layar.
+    Mengembalikan pesan salah, atau None."""
+    from utils.satuan_barang import ke_satuan_dasar
+    satuan = (it.get('entered_uom') or '').strip()
+    if not satuan:
+        return None
+    m = db.session.get(Material, it.get('material_id'))
+    qty = it.get('entered_qty', it.get('required_quantity'))
+    try:
+        dasar, base, eq, eu = ke_satuan_dasar(m.name, m.id, None, qty, satuan)
+    except ValueError as e:
+        return str(e)
+    except Exception:
+        return 'jumlah yang diminta tidak terbaca'
+    it['required_quantity'], it['uom'] = float(dasar), base
+    it['_entered_qty'], it['_entered_uom'] = eq, eu
+    return None
+
+
+@material_issue_bp.route('/material-issues/satuan', methods=['GET'])
+@jwt_required()
+@require_permission('materials.view', 'production.view', 'warehouse.view')
+def satuan_barang():
+    """Satuan yang boleh dipilih untuk satu barang - hanya yang ada di master-nya."""
+    from utils.satuan_barang import pilihan_satuan
+    base, opsi = pilihan_satuan(request.args.get('material_id', type=int), request.args.get('product_id', type=int))
+    return jsonify({'base': base, 'options': [{'code': k, 'factor': v} for k, v in opsi.items()]}), 200
+
+
 @material_issue_bp.route('/material-issues', methods=['GET'])
 @jwt_required()
 @require_permission('materials.view')
@@ -128,6 +159,8 @@ def get_material_issue(id):
                     'receive_note': item.receive_note,
                     'reservation_status': item.reservation_status,
                     'uom': item.uom,
+                    'entered_qty': float(item.entered_qty) if item.entered_qty is not None else None,
+                    'entered_uom': item.entered_uom,
                     'warehouse_location_id': item.warehouse_location_id,
                     'location_code': item.warehouse_location.location_code if item.warehouse_location else None,
                     'batch_number': item.batch_number,
@@ -264,6 +297,9 @@ def create_material_issue():
                     raise ValueError
             except (TypeError, ValueError):
                 return error_response(f'Baris {n}: jumlah yang diminta harus lebih dari 0'), 400
+            salah = _satuan_isian(it)
+            if salah:
+                return error_response(f'Baris {n}: {salah}'), 400
 
         # Nomornya boleh ditulis sendiri - di Accurate saklar "Nomor #" mematikan
         # penomoran otomatis dan kolomnya jadi bisa diketik. Yang kembar ditolak
@@ -308,6 +344,7 @@ def create_material_issue():
                 description=item_data.get('description', material.name),
                 required_quantity=item_data['required_quantity'],
                 uom=item_data.get('uom', material.primary_uom),
+                entered_qty=item_data.get('_entered_qty'), entered_uom=item_data.get('_entered_uom'),
                 specification=(item_data.get('specification') or '').strip() or None,
                 # Opening Balance = stok di gudang pengirim SAAT INI, dibekukan
                 # sebagai angka permintaan ini (lihat migrasi f1c4b8e26a37).
@@ -404,6 +441,9 @@ def update_material_issue(id):
                         raise ValueError
                 except (TypeError, ValueError):
                     return error_response(f'Baris {n}: jumlah yang diminta harus lebih dari 0'), 400
+                salah = _satuan_isian(it)
+                if salah:
+                    return error_response(f'Baris {n}: {salah}'), 400
 
         # Nomor yang diketik sendiri boleh diganti, yang kembar tetap ditolak.
         if 'issue_number' in data:
@@ -448,6 +488,7 @@ def update_material_issue(id):
                     description=item_data.get('description', material.name),
                     required_quantity=item_data['required_quantity'],
                     uom=item_data.get('uom', material.primary_uom),
+                    entered_qty=item_data.get('_entered_qty'), entered_uom=item_data.get('_entered_uom'),
                     specification=(item_data.get('specification') or '').strip() or None,
                     # Dihitung ulang dari gudang asal yang BERLAKU SEKARANG -
                     # kalau gudangnya diganti, saldo awal gudang lama tidak ada

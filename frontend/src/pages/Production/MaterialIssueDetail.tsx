@@ -24,6 +24,9 @@ interface MaterialIssueItem {
   material_name: string
   description: string
   required_quantity: number
+  /** Satuan yang dipilih saat mengisi (mis. ROL); required_quantity tetap satuan dasar. */
+  entered_qty?: number | null
+  entered_uom?: string | null
   required_date?: string | null
   specification?: string | null
   opening_balance?: number | null
@@ -534,7 +537,12 @@ const MaterialIssueDetail: React.FC = () => {
                       : <span className="text-gray-400">-</span>}
                   </td>
                   <td className="px-4 py-3 whitespace-nowrap text-right font-medium tabular-nums">
-                    {item.required_quantity.toLocaleString('id-ID')} {item.uom}
+                    {item.entered_uom && item.entered_qty != null ? (<>
+                      {item.entered_qty.toLocaleString('id-ID')} {item.entered_uom}
+                      <span className="block text-[11px] font-normal text-gray-500 dark:text-gray-400">
+                        = {item.required_quantity.toLocaleString('id-ID')} {item.uom}
+                      </span>
+                    </>) : <>{item.required_quantity.toLocaleString('id-ID')} {item.uom}</>}
                   </td>
                   <td className="px-4 py-3 whitespace-nowrap text-right tabular-nums text-gray-600 dark:text-gray-300">
                     {item.opening_balance === null || item.opening_balance === undefined
