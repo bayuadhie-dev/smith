@@ -15,7 +15,7 @@ from datetime import datetime
 from models import db
 from models.document_management import DocumentTemplate, TemplateVersion
 
-LAYOUT = 'v2-2026-12b'  # 12b: pemindahan - ruang tanda tangan lebih besar
+LAYOUT = 'v2-2026-12c'  # 12c: pemindahan di kertas A4 tegak, ruang tanda tangan lebih besar
 AUTO_NOTE_PREFIX = 'Auto-generated'
 AUTO_NOTE_PREFIXES = ('Auto-generated', 'Migrasi otomatis')  # the font-unit migration only rescales values of auto-generated layouts
 
@@ -603,7 +603,7 @@ def build_material_issue():
 
 
 def build_stock_transfer():
-    """Surat serah terima Pemindahan Barang (A5 landscape): dari gudang mana ke
+    """Surat serah terima Pemindahan Barang (A4 tegak - kertas yang dipakai gudang): dari gudang mana ke
     gudang mana, apa yang dikirim, dan apa yang benar-benar diterima."""
     INK = '#111111'
     o = [BOX(10, 8, 85, 16, stroke=INK), BOX(95, 8, 105, 16, stroke=INK),
@@ -628,7 +628,7 @@ def build_stock_transfer():
         C('no', 'NO.', 10, 'center'), C('item_code', 'KODE', 28),
         C('item_name', 'NAMA BARANG', 74), C('batch_number', 'BATCH', 26),
         C('qty_text', 'DIKIRIM', 26, 'center'), C('received_text', 'DITERIMA', 26, 'center'),
-    ], min_rows=6, row_h=5.6, height=30, fs=8.5)
+    ], min_rows=12, row_h=6, height=30, fs=8.5)
     t.update({'headerBg': '#e5e7eb', 'headerColor': '#000000', 'gridColor': INK, 'zebra': '#ffffff'})
     o.append(t)
     o += flow(notes_line(10, 95, 190, h=8))
@@ -636,7 +636,7 @@ def build_stock_transfer():
     # jelas (keluhan pemilik 2026-12-14).
     o += flow(signatures(10, 190, 106, ['Dikirim oleh,', 'Diterima oleh,'],
                          caption_paths={0: 'shipped_by', 1: 'received_by'}, gap=24))
-    return o, 'A5', 'landscape', 210, 148
+    return o, 'A4', 'portrait', 210, 297
 
 
 DEFAULTS = {
