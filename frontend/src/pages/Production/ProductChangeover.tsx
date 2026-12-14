@@ -11,6 +11,7 @@ import {
   WrenchScrewdriverIcon,
 } from '@heroicons/react/24/outline';
 import { showSuccess } from '../../components/ui';
+import { kembali } from '../../utils/kembali'
 
 interface WorkOrder {
   id: number;
@@ -318,7 +319,7 @@ const ProductChangeover: React.FC = () => {
         <div className="flex gap-3 justify-end flex-wrap">
           <button
             type="button"
-            onClick={() => navigate(-1)}
+            onClick={() => kembali(navigate)}
             className="px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 dark:bg-gray-900"
           >
             Batal

@@ -8,6 +8,7 @@ import DocumentGenerateButton from '../../components/DocumentGenerateButton';
 import { confirmDialog } from '../../components/ui/ConfirmDialog';
 import { showSuccess, showError } from '../../components/ui/Toast';
 import { formatRupiah } from '../../utils/currencyUtils'
+import { kembali } from '../../utils/kembali'
 
 interface GLEntry {
   id: number;
@@ -115,7 +116,7 @@ export default function PaymentDetail() {
     return (
       <div className="bg-white dark:bg-gray-800 rounded-lg shadow p-6">
         <p className="text-red-600 dark:text-red-400">{error || 'Payment tidak ditemukan'}</p>
-        <button onClick={() => navigate(-1)} className="mt-4 px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700">
+        <button onClick={() => kembali(navigate)} className="mt-4 px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700">
           Kembali
         </button>
       </div>
@@ -150,7 +151,7 @@ export default function PaymentDetail() {
           {payment.status === 'pending' && (
             <span className="max-w-xs text-xs text-gray-500 dark:text-gray-400">Sudah dijurnal, tidak perlu approval. Berubah jadi Sudah Direkonsiliasi setelah dicocokkan dengan mutasi bank.</span>
           )}
-          <button onClick={() => navigate(-1)} className="px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700 dark:bg-gray-900">
+          <button onClick={() => kembali(navigate)} className="px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700 dark:bg-gray-900">
             Kembali
           </button>
         </div>

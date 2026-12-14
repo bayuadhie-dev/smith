@@ -25,6 +25,7 @@ import { useLanguage } from '../../contexts/LanguageContext';
 import NotificationPreferences from '../../components/NotificationPreferences';
 import InterfacePreferences from './InterfacePreferences'
 import { PageHeader } from '../../components/ui/PageKit';
+import { kembali } from '../../utils/kembali'
 
 interface UserProfileData {
   id: number;
@@ -206,7 +207,7 @@ const UserProfile: React.FC = () => {
           <h2 className="text-xl font-bold text-gray-900 dark:text-white mb-2">Akses Ditolak</h2>
           <p className="text-gray-600 dark:text-gray-400 mb-6">{error}</p>
           <button
-            onClick={() => navigate(-1)}
+            onClick={() => kembali(navigate)}
             className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700"
           >
             Kembali
@@ -233,7 +234,7 @@ const UserProfile: React.FC = () => {
           subtitle={profile.position || profile.department || undefined}
           actions={
             <button
-              onClick={() => navigate(-1)}
+              onClick={() => kembali(navigate)}
               className="fn-press inline-flex items-center gap-2 rounded-lg border border-gray-200 px-3 py-2 text-sm text-gray-600 hover:bg-gray-50 dark:border-gray-700 dark:text-gray-300 dark:hover:bg-gray-800"
             >
               <ArrowLeftIcon className="h-4 w-4" /> Kembali

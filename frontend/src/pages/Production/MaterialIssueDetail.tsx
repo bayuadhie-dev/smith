@@ -14,6 +14,7 @@ import axiosInstance from '../../utils/axiosConfig'
 import DocumentGenerateButton from '../../components/DocumentGenerateButton'
 import { confirmDialog, showError } from '../../components/ui'
 import NumberInput from '../../components/ui/NumberInput'
+import { kembali } from '../../utils/kembali'
 
 interface MaterialIssueItem {
   id: number
@@ -251,7 +252,7 @@ const MaterialIssueDetail: React.FC = () => {
         <div className="text-center py-12">
           <DocumentTextIcon className="h-12 w-12 mx-auto text-gray-300" />
           <p className="mt-2 text-gray-500 dark:text-gray-400">Data tidak ditemukan</p>
-          <button onClick={() => navigate(-1)} className="mt-4 btn btn-primary">
+          <button onClick={() => kembali(navigate)} className="mt-4 btn btn-primary">
             Kembali
           </button>
         </div>
@@ -264,7 +265,7 @@ const MaterialIssueDetail: React.FC = () => {
       {/* Header */}
       <div className="flex items-center flex-wrap justify-between mb-6 gap-3">
         <div className="flex items-center gap-4 flex-wrap">
-          <button onClick={() => navigate(-1)} className="p-2 hover:bg-gray-100 dark:hover:bg-gray-700 dark:bg-gray-800 rounded-lg">
+          <button onClick={() => kembali(navigate)} className="p-2 hover:bg-gray-100 dark:hover:bg-gray-700 dark:bg-gray-800 rounded-lg">
             <ArrowLeftIcon className="h-5 w-5" />
           </button>
           <div>

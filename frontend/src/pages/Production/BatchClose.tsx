@@ -5,6 +5,7 @@ import axiosInstance from '../../utils/axiosConfig';
 import { toast } from 'react-hot-toast';
 import WorkOrderBomActualTree, { BomTreeItem } from '../../components/Production/WorkOrderBomActualTree';
 import { DetailSkeleton, Skeleton } from '../../components/ui/Skeleton'
+import { kembali } from '../../utils/kembali'
 
 interface InventoryRow {
   id: number;
@@ -146,7 +147,7 @@ export default function BatchClose() {
     try {
       await axiosInstance.put(`/api/production/batches/${batchId}/close`, {});
       toast.success('Batch berhasil ditutup');
-      navigate(-1);
+      kembali(navigate);
     } catch (error: any) {
       const missing = error?.response?.data?.missing;
       if (missing) {

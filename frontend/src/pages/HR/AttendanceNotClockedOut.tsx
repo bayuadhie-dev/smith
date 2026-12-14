@@ -8,6 +8,7 @@ import ArrowLeft from 'lucide-react/dist/esm/icons/arrow-left'
 import axiosInstance from '../../lib/axios';
 import { useListTools, type ListColumn } from '../../hooks/useListTools';
 import { ListToolbar, SortTh } from '../../components/ui/ListTools';
+import { kembali } from '../../utils/kembali'
 
 interface NotClockedOutRecord {
   id: number;
@@ -81,7 +82,7 @@ const AttendanceNotClockedOut: React.FC = () => {
       <div className="flex items-center flex-wrap justify-between mb-6 gap-3">
         <div className="flex items-center gap-4">
           <button
-            onClick={() => navigate(-1)}
+            onClick={() => kembali(navigate)}
             className="p-2 hover:bg-gray-100 dark:hover:bg-gray-700 dark:bg-gray-800 rounded-lg"
           >
             <ArrowLeft className="w-5 h-5" />

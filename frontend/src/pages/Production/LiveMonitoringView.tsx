@@ -7,6 +7,7 @@ import {
 } from '@heroicons/react/24/outline';
 import axiosInstance from '../../utils/axiosConfig';
 import LoadingSpinner from '../../components/Common/LoadingSpinner';
+import { kembali } from '../../utils/kembali'
 
 interface CheckDetail {
   id: number;
@@ -120,7 +121,7 @@ const LiveMonitoringView: React.FC = () => {
           <div className="flex items-center justify-between p-4 border-b print:p-2">
             <div className="flex items-center space-x-3">
               <button 
-                onClick={() => navigate(-1)}
+                onClick={() => kembali(navigate)}
                 className="p-2 hover:bg-gray-100 dark:hover:bg-gray-700 dark:bg-gray-800 rounded-lg print:hidden"
               >
                 <ArrowLeftIcon className="w-5 h-5 text-gray-600 dark:text-gray-300" />

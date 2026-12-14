@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import axiosInstance from '../../utils/axiosConfig';
+import { kembali } from '../../utils/kembali'
 
 interface InspectionDetailData {
   id: number;
@@ -101,7 +102,7 @@ export default function QualityInspectionDetail() {
     return (
       <div className="fn-card p-6">
         <p className="text-red-600 dark:text-red-400">{error || 'Inspeksi tidak ditemukan'}</p>
-        <button onClick={() => navigate(-1)} className="mt-4 px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700">
+        <button onClick={() => kembali(navigate)} className="mt-4 px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700">
           Kembali
         </button>
       </div>
@@ -125,7 +126,7 @@ export default function QualityInspectionDetail() {
               {inspection.result}
             </span>
           )}
-          <button onClick={() => navigate(-1)} className="px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700 dark:bg-gray-900">
+          <button onClick={() => kembali(navigate)} className="px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700 dark:bg-gray-900">
             Kembali
           </button>
         </div>

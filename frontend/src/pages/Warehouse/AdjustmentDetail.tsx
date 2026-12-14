@@ -10,6 +10,7 @@ import {
   CheckCircleIcon,
   ClockIcon,
 } from '@heroicons/react/24/outline';
+import { kembali } from '../../utils/kembali'
 
 interface Adjustment {
   id: number;
@@ -122,7 +123,7 @@ export default function AdjustmentDetail() {
     return (
       <div className="p-6 text-center py-12 text-gray-400">
         <p>Data tidak ditemukan</p>
-        <button onClick={() => navigate(-1)} className="mt-4 text-blue-600 hover:underline dark:text-blue-400">Kembali</button>
+        <button onClick={() => kembali(navigate)} className="mt-4 text-blue-600 hover:underline dark:text-blue-400">Kembali</button>
       </div>
     );
   }

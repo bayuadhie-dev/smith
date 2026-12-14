@@ -21,6 +21,7 @@ import {
 } from '@heroicons/react/24/outline';
 import NumberInput from '../../components/ui/NumberInput'
 import { formatRupiah as formatCurrency } from '../../utils/currencyUtils'
+import { kembali } from '../../utils/kembali'
 interface InvoiceFormData {
   invoice_type: 'sales' | 'purchase'
   customer_id?: number
@@ -268,7 +269,7 @@ const navigate = useNavigate()
               />
             )}
             <button
-              onClick={() => navigate(-1)}
+              onClick={() => kembali(navigate)}
               className="px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700 dark:bg-gray-900"
             >
               Kembali

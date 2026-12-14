@@ -4,6 +4,7 @@ import axiosInstance from '../../utils/axiosConfig';
 import AccessibleModal from '../../components/ui/AccessibleModal';
 import { ArrowLeftIcon, ArrowPathIcon, PrinterIcon, CubeIcon } from '@heroicons/react/24/outline';
 import { DetailSkeleton } from '../../components/ui/Skeleton'
+import { kembali } from '../../utils/kembali'
 
 export default function BatchRecord() {
   const { id } = useParams<{ id: string }>();
@@ -48,7 +49,7 @@ export default function BatchRecord() {
       {/* Header - hidden on print */}
       <div className="flex items-center flex-wrap justify-between print:hidden gap-3">
         <div className="flex items-center gap-3">
-          <button onClick={() => navigate(-1)} className="p-2 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg" title="Kembali">
+          <button onClick={() => kembali(navigate)} className="p-2 hover:bg-gray-100 dark:hover:bg-gray-700 rounded-lg" title="Kembali">
             <ArrowLeftIcon className="h-5 w-5" />
           </button>
           <div className="fn-label mb-1.5">PRODUKSI · CATATAN BETS</div>

@@ -19,6 +19,7 @@ import {
 import axiosInstance from '../../utils/axiosConfig';
 import toast from 'react-hot-toast';
 import NumberInput from '../../components/ui/NumberInput'
+import { kembali } from '../../utils/kembali'
 
 interface MaterialUsage {
   material_name: string;
@@ -288,7 +289,7 @@ const ProductionApprovalDetail: React.FC = () => {
       {/* Header */}
       <div className="flex items-center flex-wrap justify-between gap-3">
         <div className="flex items-center gap-4">
-          <button onClick={() => navigate(-1)} className="p-2 hover:bg-gray-100 dark:hover:bg-gray-700 dark:bg-gray-800 rounded-lg">
+          <button onClick={() => kembali(navigate)} className="p-2 hover:bg-gray-100 dark:hover:bg-gray-700 dark:bg-gray-800 rounded-lg">
             <ArrowLeftIcon className="h-5 w-5" />
           </button>
           <div>
