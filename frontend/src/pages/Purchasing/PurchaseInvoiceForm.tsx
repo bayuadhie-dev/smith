@@ -82,6 +82,13 @@ export default function PurchaseInvoiceForm() {
   const [supplierId, setSupplierId] = useDraftState<number | null>('supplierId', null, !editId)
   const [orders, setOrders] = useState<any[]>([])
   const [poId, setPoId] = useDraftState<number | null>('poId', params.get('po_id') ? Number(params.get('po_id')) : null, !editId)
+  // Faktur jasa/biaya TANPA PO dan tanpa GRN (angkutan, sewa, jasa lain).
+  // 2026-12-14: "mau buat PI angkutan, tapi itemnya ga muncul" - pemasoknya
+  // tidak punya PO, dan tabel baris dulu hanya tampil kalau ada PO atau GRN.
+  const [tanpaPoPilih, setTanpaPo] = useState(false)
+  // Faktur lama yang memang tanpa PO dan tanpa GRN juga dibuka dalam mode ini -
+  // dulu tabel barisnya tidak tampil sama sekali saat diubah.
+  const tanpaPo = !poId && (tanpaPoPilih || Boolean(editInv && !editInv.po_id && !editInv.grn_id))
   const [po, setPo] = useState<any>(null)
   const [lines, setLines] = useDraftState<Line[]>('lines', [], !editId)
   const restoredLines = useRef(lines.length > 0)
@@ -289,11 +296,13 @@ export default function PurchaseInvoiceForm() {
 
   const dpTotal = Object.values(dpUse).reduce((a, v) => a + (Number(v) || 0), 0)
 
+  const barisBiayaKosong = (): Line => ({ po_item_id: null, extra: true, name: '', uom: '', ordered: 0, received: 0, invoiced: 0, qty: 1, price: '', ppn_code: po?.is_taxable ? (po.ppn_code || 'Y') : '', description: '', account_id: '' } as Line)
+
   const update = (i: number, patch: Partial<Line>) => setLines((ls) => ls.map((l, idx) => (idx === i ? { ...l, ...patch } : l)))
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!poId && !grnId && !editInv?.grn_id) return showError('Pilih PO terlebih dahulu')
+    if (!poId && !grnId && !editInv?.grn_id && !tanpaPo) return showError('Pilih PO terlebih dahulu, atau buat faktur jasa/biaya tanpa PO')
     const items = lines.filter((l) => Number(l.qty) > 0)
     if (items.length === 0) return showError('Isi jumlah tagihan minimal satu baris')
     const badExtra = items.find((l) => l.extra && (!l.account_id || !(l.description || '').trim()))
@@ -385,12 +394,25 @@ export default function PurchaseInvoiceForm() {
             <SearchableSelect
               options={orders.map((o) => ({ id: o.id, name: `${o.po_number} - ${new Date(o.order_date).toLocaleDateString('id-ID')} (${o.status})` }))}
               value={poId}
-              onChange={(v) => setPoId(v ? Number(v) : null)}
+              onChange={(v) => { setPoId(v ? Number(v) : null); if (v) setTanpaPo(false) }}
               placeholder={supplierId ? 'Pilih PO' : 'Pilih pemasok dulu'}
               disabled={!supplierId}
               className="w-full"
             />
             <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">Hanya PO yang sudah disetujui, diterima sebagian, atau diterima penuh.</p>
+            {supplierId && !poId && !editId && (
+              tanpaPo ? (
+                <p className="mt-2 text-xs text-emerald-700 dark:text-emerald-400">
+                  Faktur jasa/biaya tanpa PO: isi baris biayanya di bawah, masing-masing dengan akun bebannya.{' '}
+                  <button type="button" className="underline" onClick={() => { setTanpaPo(false); setLines([]) }}>Batal</button>
+                </p>
+              ) : (
+                <button type="button" className="mt-2 text-sm font-medium text-emerald-700 hover:underline dark:text-emerald-400"
+                  onClick={() => { setTanpaPo(true); setLines([barisBiayaKosong()]) }}>
+                  Tidak ada PO? Buat faktur jasa/biaya tanpa PO (angkutan, sewa, jasa lain)
+                </button>
+              )
+            )}
           </div>
           )}
           <div>
@@ -432,10 +454,10 @@ export default function PurchaseInvoiceForm() {
           </div>
         </div>
 
-        {(po || grn) && (
+        {(po || grn || tanpaPo) && (
           <div className="card p-6 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-lg font-medium text-gray-900 dark:text-white">Baris Tagihan ({po ? po.po_number : `GRN ${grn?.grn_number}, tanpa PO`}, {currency})</h2>
+              <h2 className="text-lg font-medium text-gray-900 dark:text-white">Baris Tagihan ({po ? po.po_number : grn ? `GRN ${grn?.grn_number}, tanpa PO` : 'jasa/biaya tanpa PO'}, {currency})</h2>
               {inclusiveNote && (
                 <p className="text-xs text-blue-600 dark:text-blue-400">PO ini harga sudah termasuk PPN: harga satuan di bawah sudah dipisahkan dari PPN, total tetap sama dengan PO.</p>
               )}
@@ -504,8 +526,8 @@ export default function PurchaseInvoiceForm() {
               </table>
             </div>
             <button type="button" className="text-sm font-medium text-emerald-700 hover:underline dark:text-emerald-400"
-              onClick={() => setLines((ls) => [...ls, { po_item_id: null, extra: true, name: '', uom: '', ordered: 0, received: 0, invoiced: 0, qty: 1, price: '', ppn_code: po?.is_taxable ? (po.ppn_code || 'Y') : '', description: '', account_id: '' }])}>
-              + Tambah baris di luar PO (ongkos kirim, biaya lain)
+              onClick={() => setLines((ls) => [...ls, barisBiayaKosong()])}>
+              {tanpaPo ? '+ Tambah baris biaya' : '+ Tambah baris di luar PO (ongkos kirim, biaya lain)'}
             </button>
             <p className="text-xs text-gray-500 dark:text-gray-400">Qty tagih terisi dari barang yang sudah diterima dan belum ditagih. Menagih lebih dari yang diterima akan ditandai selisih saat pencocokan 3 arah.</p>
             <div className="rounded-lg border border-gray-200 p-4 dark:border-gray-700">

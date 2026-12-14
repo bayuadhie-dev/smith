@@ -484,16 +484,34 @@ def create_purchase_invoice_core(data, user_id, commit=True):
     # Get PO to validate
     po = db.session.get(PurchaseOrder, data.get('po_id')) if data.get('po_id') else None
     grn_src = None
-    if not po:
+    if not po and data.get('po_id'):
+        raise InvoiceInputError('Purchase Order not found', 404)
+    if not po and data.get('grn_id'):
         # Faktur dari GRN tanpa PO: barang diambil dari GRN, harga diisi di faktur.
         from models.purchasing import GoodsReceivedNote
-        grn_src = db.session.get(GoodsReceivedNote, data.get('grn_id')) if data.get('grn_id') else None
+        grn_src = db.session.get(GoodsReceivedNote, data.get('grn_id'))
         if not grn_src or grn_src.po_id:
-            raise InvoiceInputError('Purchase Order not found', 404)
+            raise InvoiceInputError('Penerimaan barang tidak ditemukan', 404)
         dup = Invoice.query.filter(Invoice.grn_id == grn_src.id, Invoice.status != 'cancelled',
                                    Invoice.id != (data.get('replace_invoice_id') or 0)).first()
         if dup:
             raise InvoiceInputError(f'GRN {grn_src.grn_number} sudah dibuatkan faktur {dup.invoice_number}')
+    if not po and not grn_src:
+        # Faktur JASA / BIAYA tanpa PO (angkutan, sewa, jasa lain yang tidak
+        # pernah dibuatkan PO) - permintaan 2026-12-14: "mau buat PI angkutan,
+        # tapi itemnya ga muncul". Setiap barisnya baris biaya: akun beban +
+        # keterangan wajib (diperiksa di bawah), jurnalnya Dr Beban / Cr Hutang.
+        # Barang persediaan tetap harus lewat PO atau GRN - tanpa penerimaan,
+        # stoknya tidak pernah masuk.
+        from models.purchasing import Supplier
+        if not data.get('supplier_id') or not db.session.get(Supplier, data.get('supplier_id')):
+            raise InvoiceInputError('Faktur tanpa PO wajib memilih pemasok')
+        if not data.get('items'):
+            raise InvoiceInputError('Isi minimal satu baris biaya')
+        for n, it in enumerate(data['items'], 1):
+            if it.get('po_item_id') or it.get('material_id') or it.get('product_id'):
+                raise InvoiceInputError(f'Item {n}: faktur tanpa PO hanya untuk jasa/biaya. '
+                                        'Barang persediaan dibuatkan PO atau Penerimaan Barang dulu.')
 
     # Ubah faktur = batalkan faktur lama lalu buat penggantinya dengan nomor yang sama, dalam satu transaksi.
     old_invoice, old_snapshot, invoice_number = None, None, None
