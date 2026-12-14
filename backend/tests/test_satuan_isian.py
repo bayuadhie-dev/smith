@@ -131,3 +131,40 @@ def test_cetakan_menyebut_satuan_yang_diisi(client, auth_headers, isolasi):
 
     assert _qty_isian(16000, 'PCS', 2, 'ROL') == '2 ROL (16.000 PCS)'
     assert _qty_isian(500, 'PCS', None, None) == '500 PCS'
+
+
+def test_cetakan_tidak_memakai_nama_akun_yang_menekan_tombol(client, auth_headers, isolasi, test_user):
+    """Keluhan pemilik 2026-12-14: semua cetakan pemindahan & permintaan bernama
+    dia, karena akun admin yang menekan Kirim/Terima. Kolom tanda tangan diisi
+    tangan oleh orang yang sungguh mengirim dan menerima."""
+    from models.document_management import Document
+    from models.user import User
+
+    u = User.query.get(test_user.id)
+    u.full_name = 'Nama Akun Penekan Tombol'
+    from models import db
+    db.session.commit()
+
+    r = _pindah(client, auth_headers, isolasi, quantity=10)
+    tid = r.get_json()['id']
+    assert client.post(f'/api/stock-transfers/{tid}/ship', headers=auth_headers, json={}).status_code == 200
+    assert client.post(f'/api/documents/generate-from-stock-transfer/{tid}', headers=auth_headers).status_code in (200, 201)
+    html = Document.query.filter_by(document_type='stock_transfer').order_by(Document.id.desc()).first().html_content
+    assert 'Nama Akun Penekan Tombol' not in html
+    assert 'Gudang' in html          # antar-gudang: pengirim & penerima sama-sama Gudang
+
+    from utils.document_generator import generate_stock_transfer_document  # noqa: F401
+    from models.warehouse import WarehouseZone
+    zb = WarehouseZone.query.get(isolasi['zb'].id)
+    zb.zone_type = 'production'
+    db.session.commit()
+    r = _pindah(client, auth_headers, isolasi, quantity=5)
+    client.post(f'/api/documents/generate-from-stock-transfer/{r.get_json()["id"]}', headers=auth_headers)
+    html = Document.query.filter_by(document_type='stock_transfer').order_by(Document.id.desc()).first().html_content
+    assert 'Produksi' in html         # ke Area Produksi: yang menerima Produksi
+
+    m = _minta(client, auth_headers, isolasi, {'material_id': isolasi['m'].id, 'required_quantity': 5, 'uom': 'PCS'})
+    mid = m.get_json()['data']['id']
+    assert client.post(f'/api/documents/generate-from-material-issue/{mid}', headers=auth_headers).status_code in (200, 201)
+    html = Document.query.filter_by(document_type='material_issue').order_by(Document.id.desc()).first().html_content
+    assert 'Nama Akun Penekan Tombol' not in html

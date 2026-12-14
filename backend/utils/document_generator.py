@@ -1103,16 +1103,18 @@ def generate_material_issue_document(issue_id, user_id):
             'closing_text': _angka_satuan(stok['closing_balance']),
         })
 
-    nama = lambda u: (u.full_name or u.username) if u else ''
     status = {'pending': 'Menunggu persetujuan', 'approved': 'Disetujui',
               'partial': 'Sebagian dikeluarkan', 'issued': 'Sudah dikeluarkan',
               'cancelled': 'Dibatalkan'}
     document_data = {
         'document_number': mi.issue_number,
         'tanggal_text': d(mi.issue_date),
-        'requester_name': nama(db.session.get(User, mi.requested_by)),
-        'approver_name': nama(db.session.get(User, mi.approved_by)),
-        'issuer_name': nama(db.session.get(User, mi.issued_by)),
+        # Kolom tanda tangan bon kertas dibiarkan KOSONG - yang menekan tombol di
+        # sistem (biasanya akun admin/gudang) bukan orang yang menandatangani.
+        # Dulu nama admin tercetak di semua kolom (keluhan pemilik 2026-12-14).
+        'requester_name': '',
+        'approver_name': '',
+        'issuer_name': '',
         'from_zone': zona(mi.from_zone_id), 'to_zone': zona(mi.to_zone_id),
         'wo_number': mi.work_order.wo_number if mi.work_order else '-',
         'status_label': status.get(mi.status, mi.status or ''),
@@ -1152,6 +1154,11 @@ def generate_stock_transfer_document(transfer_id, user_id):
             return '-'
         return f'{loc.zone.name} / {loc.location_code}' if loc.zone else loc.location_code
 
+    def pihak(loc_id):
+        """'Produksi' bila lokasinya Area Produksi, selain itu 'Gudang'."""
+        loc = db.session.get(WarehouseLocation, loc_id) if loc_id else None
+        return 'Produksi' if (loc and loc.zone and loc.zone.zone_type == 'production') else 'Gudang'
+
     rows = []
     for i, l in enumerate(t.lines, 1):
         # Barisnya menyimpan kode & nama barangnya sendiri (disalin saat
@@ -1167,7 +1174,6 @@ def generate_stock_transfer_document(transfer_id, user_id):
                               if float(l.received_quantity or 0) else '-'),
         })
 
-    nama = lambda u: (u.full_name or u.username) if u else ''
     status = {'draft': 'Draf - belum dikirim', 'shipped': 'Dikirim',
               'partial': 'Diterima sebagian', 'received': 'Diterima seluruhnya',
               'cancelled': 'Dibatalkan', 'returned': 'Dikembalikan'}
@@ -1175,12 +1181,11 @@ def generate_stock_transfer_document(transfer_id, user_id):
         'document_number': t.transfer_number, 'tanggal_text': d(t.transfer_date),
         'source_number': t.source_number or '-',
         'from_location': lokasi(t.from_location_id), 'to_location': lokasi(t.to_location_id),
-        'shipped_by': nama(db.session.get(User, t.shipped_by)),
-        # Kolom "Diterima oleh" sengaja KOSONG: di kertas itu tempat tanda tangan
-        # orang yang benar-benar menerima barang. Akun yang menekan "Terima" di
-        # sistem biasanya admin/gudang, bukan penerimanya - dulu nama admin
-        # tercetak di kedua kolom tanda tangan (2026-12-14).
-        'received_by': '',
+        # Yang tercetak BAGIANNYA, bukan nama akun yang menekan tombol (dulu
+        # nama admin di semua kolom). Pemilik 2026-12-14: "yang membuat gudang
+        # dan yang menerima produksi". Tanda tangan & nama ditulis tangan.
+        'shipped_by': pihak(t.from_location_id),
+        'received_by': pihak(t.to_location_id),
         'status_label': status.get(t.status, t.status or ''),
         'lines': rows, 'notes': t.notes or '', 'company': get_company_context(),
     }
