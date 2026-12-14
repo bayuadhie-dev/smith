@@ -37,6 +37,25 @@ def _satuan_isian(it):
     return None
 
 
+def _dikeluarkan_lewat(mi):
+    """Dokumen Kirim Barang yang mengeluarkan barang bon ini, dan tanggalnya.
+
+    Kolom "Dikeluarkan oleh" dulu hanya membaca tombol Keluarkan yang lama,
+    jadi bon yang dikirim lewat Kirim Barang tampil "Sudah Dikeluarkan" dengan
+    pengeluar "-". Yang ditampilkan nomor dokumennya, bukan nama akun - akun
+    yang menekan Kirim biasanya admin, bukan petugas gudangnya."""
+    from models.stock_transfer import StockTransfer
+    kirim = (StockTransfer.query
+             .filter(StockTransfer.source_type == 'material_issue', StockTransfer.source_id == mi.id,
+                     StockTransfer.status.notin_(('draft', 'cancelled')))
+             .order_by(StockTransfer.transfer_date, StockTransfer.id).all())
+    if not kirim:
+        return {'issued_via': None, 'issued_via_date': None}
+    tgl = max((t.transfer_date for t in kirim if t.transfer_date), default=None)
+    return {'issued_via': ', '.join(t.transfer_number for t in kirim),
+            'issued_via_date': tgl.isoformat() if tgl else None}
+
+
 def _konfirmasi_terima(mi):
     """Siapa & kapan penerimaan bon ini dikonfirmasi.
 
@@ -269,6 +288,7 @@ def get_material_issue(id):
                 'requested_by': mi.requested_by_user.username if mi.requested_by_user else None,
                 'approved_by': mi.approved_by_user.username if mi.approved_by_user else None,
                 'issued_by': mi.issued_by_user.username if mi.issued_by_user else None,
+                **_dikeluarkan_lewat(mi),
                 'approved_date': mi.approved_date.isoformat() if mi.approved_date else None,
                 'issued_date': mi.issued_date.isoformat() if mi.issued_date else None,
                 **_konfirmasi_terima(mi),

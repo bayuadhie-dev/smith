@@ -174,3 +174,11 @@ def test_terima_barang_sudah_menjadi_konfirmasi_penerimaan(client, auth_headers,
     assert d['status'] == 'issued'
     assert d['received_confirmed_at'] and d['received_confirmed_by']
     assert d['received_confirmed_via'].endswith('-1')        # nomor Terima Barang: nomor kirim + "-1"
+
+
+def test_dikeluarkan_terbaca_dari_kirim_barang(client, auth_headers, pabrik):
+    bon = _minta(client, auth_headers, pabrik, qty=4).get_json()['data']['id']
+    _kirim_terima(client, auth_headers, pabrik, bon, 4)
+    d = client.get(f'/api/production/material-issues/{bon}', headers=auth_headers).get_json()['material_issue']
+    assert d['issued_via'] and d['issued_via'].startswith('KB/')
+    assert d['issued_via_date']

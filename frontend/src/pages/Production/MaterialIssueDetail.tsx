@@ -73,6 +73,9 @@ interface MaterialIssue {
   issued_by: string
   approved_date: string
   issued_date: string
+  /** Nomor Kirim Barang yang mengeluarkan barangnya (sejak tombol Keluarkan diganti). */
+  issued_via?: string | null
+  issued_via_date?: string | null
   received_confirmed_by: string | null
   received_confirmed_at: string | null
   /** Nomor Terima Barang yang menjadi konfirmasinya, bila lewat dokumen itu. */
@@ -477,12 +480,13 @@ const MaterialIssueDetail: React.FC = () => {
             </div>
             <div className="flex justify-between">
               <span className="text-gray-600 dark:text-gray-300">Dikeluarkan oleh</span>
-              <span className="font-medium">{issue.issued_by || '-'}</span>
+              <span className="font-medium text-right">{issue.issued_by || issue.issued_via || '-'}</span>
             </div>
             <div className="flex justify-between">
               <span className="text-gray-600 dark:text-gray-300">Tanggal Dikeluarkan</span>
               <span className="font-medium">
-                {issue.issued_date ? new Date(issue.issued_date).toLocaleDateString('id-ID') : '-'}
+                {(issue.issued_date || issue.issued_via_date)
+                  ? new Date((issue.issued_date || issue.issued_via_date) as string).toLocaleDateString('id-ID') : '-'}
               </span>
             </div>
           </div>
