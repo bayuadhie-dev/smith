@@ -28,7 +28,7 @@
  */
 import { faktorSatuan, kunciSatuan, useSatuanBarang } from '../../hooks/useSatuanBarang'
 import { useEffect, useMemo, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { MagnifyingGlassIcon, TrashIcon } from '@heroicons/react/24/outline'
 import axiosInstance from '../../utils/axiosConfig'
 import SearchableSelect from '../../components/SearchableSelect'
@@ -39,6 +39,14 @@ import { showError, showSuccess } from '../../components/ui'
 interface Bahan { id: number; code: string; name: string; uom: string | null; stock_available: number }
 interface Spk { id: number; wo_number: string; product_code: string | null; product_name: string | null }
 interface Gudang { id: number; code: string; name: string; zone_type: string | null }
+
+/** Bon harian yang sudah ada untuk gudang -> area produksi hari ini. */
+interface BonHariIni {
+  id: number
+  issue_number: string
+  items: { line_number: number; description: string; required_quantity: number; uom: string
+    entered_qty: number | null; entered_uom: string | null; issued_quantity: number }[]
+}
 
 interface Baris {
   material_id: number
@@ -85,6 +93,11 @@ export default function MaterialIssueForm() {
   const [infoLain, setInfoLain] = useState(false)
 
   const [baris, setBaris] = useState<Baris[]>([])
+  // Satu bon per hari untuk tiap gudang -> Area Produksi (keputusan pemilik
+  // 2026-12-14): produksi meminta berulang sepanjang hari, jadi isian berikutnya
+  // DITAMBAHKAN ke bon hari itu. `?tambah=<id>` datang dari tombol di detail bon.
+  const [params] = useSearchParams()
+  const [bonAda, setBonAda] = useState<BonHariIni | null>(null)
   const [ambilBusy, setAmbilBusy] = useState(false)
   const [busy, setBusy] = useState(false)
 
@@ -135,6 +148,30 @@ export default function MaterialIssueForm() {
       })
       .catch(() => showError('Permintaan gagal dimuat'))
   }, [idUbah, ubahMode, navigate])
+
+  useEffect(() => {
+    const id = params.get('tambah')
+    if (!id || ubahMode) return
+    axiosInstance.get(`/api/production/material-issues/${id}`)
+      .then((r) => {
+        const d = r.data?.data || r.data?.material_issue || r.data
+        setDariGudang(d.from_zone_id ?? null)
+        setKeGudang(d.to_zone_id ?? null)
+      })
+      .catch(() => showError('Bon yang mau ditambah gagal dimuat'))
+  }, [params, ubahMode])
+
+  const cariBon = () => {
+    const tujuan = gudang.find((g) => g.id === keGudang)
+    if (ubahMode || !dariGudang || !keGudang || tanggal !== hariIni() || tujuan?.zone_type !== 'production') {
+      setBonAda(null); return
+    }
+    axiosInstance.get('/api/production/material-issues/bon-hari-ini',
+      { params: { from_zone_id: dariGudang, to_zone_id: keGudang } })
+      .then((r) => setBonAda(r.data.bon || null))
+      .catch(() => setBonAda(null))
+  }
+  useEffect(cariBon, [dariGudang, keGudang, tanggal, gudang, ubahMode]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const petaBahan = useMemo(() => new Map(bahan.map((b) => [b.id, b])), [bahan])
   const spkDipilih = useMemo(() => spks.find((s) => s.id === spk) || null, [spks, spk])
@@ -196,7 +233,7 @@ export default function MaterialIssueForm() {
     if (!baris.length) return showError('Belum ada barang. Cari barangnya di kotak pencarian di atas tabel.')
     const kosong = baris.find((b) => !(Number(b.quantity) > 0))
     if (kosong) return showError(`${kosong.item_name}: kuantitasnya belum diisi`)
-    if (!ubahMode && !nomorOtomatis && !nomorManual.trim()) return showError('Nomor permintaannya belum diisi')
+    if (!ubahMode && !bonAda && !nomorOtomatis && !nomorManual.trim()) return showError('Nomor permintaannya belum diisi')
     setBusy(true)
     try {
       const isi = {
@@ -216,14 +253,17 @@ export default function MaterialIssueForm() {
       }
       const r = ubahMode
         ? await axiosInstance.put(`/api/production/material-issues/${idUbah}`, isi)
-        : await axiosInstance.post('/api/production/material-issues', {
-          issue_number: nomorOtomatis ? undefined : nomorManual.trim(), ...isi })
+        : bonAda
+          ? await axiosInstance.post(`/api/production/material-issues/${bonAda.id}/tambah`, { items: isi.items })
+          : await axiosInstance.post('/api/production/material-issues', {
+            issue_number: nomorOtomatis ? undefined : nomorManual.trim(), ...isi })
       const nomorBaru = r.data?.data?.issue_number || r.data?.issue_number || ''
       showSuccess(r.data?.message || `Permintaan ${nomorBaru} disimpan`.replace('  ', ' '))
       if (ubahMode) {
         navigate(`/app/production/material-issues/${idUbah}`)
       } else if (lanjutBaru) {
         setBaris([]); setCatatan(''); setNomorManual('')
+        cariBon()
         axiosInstance.get('/api/production/material-issues/next-number', { params: { tanggal } })
           .then((n) => setNomor(n.data.next_number || '')).catch(() => setNomor(''))
       } else {
@@ -231,6 +271,8 @@ export default function MaterialIssueForm() {
         navigate(id ? `/app/production/material-issues/${id}` : '/app/production/material-issues')
       }
     } catch (e: any) {
+      // Bon hari itu ternyata baru saja dibuat orang lain: pakai bon itu.
+      if (e?.response?.status === 409 && e?.response?.data?.bon_id) cariBon()
       showError(e?.response?.data?.error || e?.response?.data?.message
         || 'Permintaan gagal disimpan')
     } finally { setBusy(false) }
@@ -245,7 +287,7 @@ export default function MaterialIssueForm() {
     <div className="space-y-4 p-6">
       <PageHeader
         eyebrow="PERSEDIAAN · PERMINTAAN BARANG"
-        title={ubahMode ? `Ubah Permintaan ${nomor}` : 'Permintaan Barang'}
+        title={ubahMode ? `Ubah Permintaan ${nomor}` : bonAda ? `Tambah ke Bon ${bonAda.issue_number}` : 'Permintaan Barang'}
         subtitle={ubahMode
           ? 'Masih draft, jadi isinya boleh dibetulkan. Setelah disetujui stoknya sudah dipesan dan tidak bisa diubah lagi.'
           : 'Minta barang dikirim dari gudang lain. Permintaan belum menggerakkan stok — gudang mengirimnya lewat Pemindahan Barang.'}
@@ -275,7 +317,10 @@ export default function MaterialIssueForm() {
           <div className="grid grid-cols-[9rem_1fr] items-center gap-3">
             <label className={lbl}>Nomor # <span className="text-rose-500">*</span></label>
             <div className="flex items-center gap-2">
-              {ubahMode ? (
+              {bonAda && !ubahMode ? (
+                <input className={mati} value={bonAda.issue_number} readOnly
+                       title="Permintaan hari ini untuk area ini masuk ke bon yang sama" />
+              ) : ubahMode ? (
                 <input className={mati} value={nomor} readOnly
                        title="Nomor dokumen tidak diganti dari layar; kalau tanggalnya pindah bulan, nomor otomatis ikut disesuaikan server" />
               ) : (<>
@@ -316,6 +361,23 @@ export default function MaterialIssueForm() {
             {ambilBusy ? 'Mengambil...' : 'Ambil ▾'}
           </button>
         </div>
+
+        {bonAda && (
+          <div className="mt-3 rounded-md border border-blue-200 bg-blue-50 p-3 text-sm dark:border-blue-800 dark:bg-blue-900/20">
+            <p className="font-medium text-blue-900 dark:text-blue-100">
+              Bon hari ini untuk area ini sudah ada: {bonAda.issue_number}. Barang yang Anda isi di bawah
+              DITAMBAHKAN ke bon itu.
+            </p>
+            <ul className="mt-2 space-y-0.5 text-xs text-blue-900/80 dark:text-blue-200/80">
+              {bonAda.items.map((it) => (
+                <li key={it.line_number} className="tabular-nums">
+                  {it.line_number}. {it.description} - {(it.entered_uom ? it.entered_qty : it.required_quantity)?.toLocaleString('id-ID')} {it.entered_uom || it.uom}
+                  {it.issued_quantity >= it.required_quantity - 0.0001 ? ' (sudah diterima)' : it.issued_quantity > 0 ? ' (diterima sebagian)' : ''}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
 
         {infoLain && (
           <div className="mt-3 grid gap-3 border-t border-gray-200 pt-3 dark:border-gray-700 md:grid-cols-3">

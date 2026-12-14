@@ -326,6 +326,22 @@ const MaterialIssueDetail: React.FC = () => {
         </div>
       )}
 
+      {/* Bon harian: selama masih bertanggal hari ini, permintaan berikutnya
+          dari mesin mana pun di area ini ditambahkan ke bon yang sama. */}
+      {issue.status !== 'cancelled' && issue.issue_date
+        && issue.issue_date.slice(0, 10) === new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10) && (
+        <div className="card mb-4 flex flex-wrap items-center justify-between gap-3 p-4">
+          <p className="text-sm text-gray-600 dark:text-gray-300">
+            Bon hari ini masih terbuka. Permintaan berikutnya ditambahkan ke bon ini; besok otomatis bon baru.
+          </p>
+          <Link to={`/app/production/material-issues/new?tambah=${issue.id}`}
+                className="btn btn-primary flex items-center gap-2">
+            <PencilSquareIcon className="h-5 w-5" />
+            Tambah permintaan
+          </Link>
+        </div>
+      )}
+
       {/* Action Buttons */}
       {issue.status !== 'issued' && issue.status !== 'cancelled' && (
         <div className="card p-4 mb-6 bg-blue-50 border-blue-200 dark:bg-blue-900/20 dark:border-blue-800">

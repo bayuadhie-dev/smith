@@ -37,6 +37,109 @@ def _satuan_isian(it):
     return None
 
 
+def _bon_harian(from_zone_id, to_zone_id, tanggal):
+    """Bon (belum batal) bertanggal `tanggal` untuk pasangan gudang -> area itu."""
+    from datetime import time, timedelta
+    awal = datetime.combine(tanggal, time.min)
+    return (MaterialIssue.query
+            .filter(MaterialIssue.from_zone_id == from_zone_id, MaterialIssue.to_zone_id == to_zone_id,
+                    MaterialIssue.issue_date >= awal, MaterialIssue.issue_date < awal + timedelta(days=1),
+                    MaterialIssue.status != 'cancelled')
+            .order_by(MaterialIssue.id).first())
+
+
+def _sudah_dikirim(issue_id):
+    from models.stock_transfer import StockTransfer
+    return db.session.query(StockTransfer.id).filter(
+        StockTransfer.source_type == 'material_issue', StockTransfer.source_id == issue_id,
+        StockTransfer.status != 'cancelled').first() is not None
+
+
+def _bon_terbuka(mi):
+    """Bon menerima baris baru hanya pada HARI tanggalnya (tutup otomatis ganti hari)."""
+    if mi.status == 'cancelled':
+        return f'Bon {mi.issue_number} sudah dibatalkan'
+    if mi.issue_date.date() != get_local_today():
+        return (f'Bon {mi.issue_number} bertanggal {mi.issue_date:%d-%m-%Y} sudah tutup - '
+                'permintaan hari ini dicatat di bon hari ini')
+    return None
+
+
+@material_issue_bp.route('/material-issues/bon-hari-ini', methods=['GET'])
+@jwt_required()
+@require_permission('materials.view', 'production.view')
+def bon_hari_ini():
+    """Bon terbuka hari ini untuk gudang -> area produksi, kalau sudah ada."""
+    asal, tujuan = request.args.get('from_zone_id', type=int), request.args.get('to_zone_id', type=int)
+    bon = _bon_harian(asal, tujuan, get_local_today()) if asal and tujuan else None
+    if not bon:
+        return jsonify({'bon': None}), 200
+    return jsonify({'bon': {
+        'id': bon.id, 'issue_number': bon.issue_number, 'status': bon.status,
+        'items': [{'line_number': it.line_number, 'description': it.description,
+                   'required_quantity': float(it.required_quantity), 'uom': it.uom,
+                   'entered_qty': float(it.entered_qty) if it.entered_qty is not None else None,
+                   'entered_uom': it.entered_uom,
+                   'issued_quantity': float(it.issued_quantity or 0)}
+                  for it in sorted(bon.items, key=lambda x: x.line_number)],
+    }}), 200
+
+
+@material_issue_bp.route('/material-issues/<int:id>/tambah', methods=['POST'])
+@jwt_required()
+@require_permission('materials.create')
+def tambah_baris(id):
+    """Tambah permintaan ke bon hari ini. Baris lama TIDAK disentuh - Opening
+    Balance-nya tetap beku dan yang sudah dikirim tidak ikut berubah."""
+    try:
+        mi = db.session.get(MaterialIssue, id)
+        if not mi:
+            return error_response('Permintaan tidak ditemukan'), 404
+        tutup = _bon_terbuka(mi)
+        if tutup:
+            return error_response(tutup), 409
+        items_data = (request.get_json() or {}).get('items') or []
+        if not items_data:
+            return error_response('Isi minimal satu barang yang diminta'), 400
+        for n, it in enumerate(items_data, 1):
+            if not db.session.get(Material, it.get('material_id')):
+                return error_response(f'Baris {n}: barangnya belum dipilih atau tidak ditemukan'), 400
+            try:
+                if float(it.get('required_quantity') or it.get('entered_qty') or 0) <= 0:
+                    raise ValueError
+            except (TypeError, ValueError):
+                return error_response(f'Baris {n}: jumlah yang diminta harus lebih dari 0'), 400
+            salah = _satuan_isian(it)
+            if salah:
+                return error_response(f'Baris {n}: {salah}'), 400
+
+        mulai = max((x.line_number for x in mi.items), default=0)
+        sekarang = get_local_now()
+        for idx, d in enumerate(items_data, mulai + 1):
+            m = db.session.get(Material, d['material_id'])
+            item = MaterialIssueItem(
+                material_issue_id=mi.id, line_number=idx, material_id=m.id,
+                description=(d.get('description') or '').strip() or m.name,
+                required_quantity=d['required_quantity'], uom=d.get('uom') or m.primary_uom,
+                entered_qty=d.get('_entered_qty'), entered_uom=d.get('_entered_uom'),
+                specification=(d.get('specification') or '').strip() or None,
+                opening_balance=_stok_di_gudang(mi.from_zone_id, m.id) if mi.from_zone_id else None,
+                required_date=(tanggal_dokumen(d.get('required_date')) or sekarang).date(),
+                unit_cost=getattr(m, 'unit_cost', None), status='pending')
+            if item.unit_cost:
+                item.total_cost = float(item.unit_cost) * float(item.required_quantity)
+            db.session.add(item)
+        # Bon yang tadinya sudah terserahkan semua jadi "sebagian" lagi.
+        if mi.status == 'issued':
+            mi.status = 'partial'
+        db.session.commit()
+        return success_response(f'{len(items_data)} barang ditambahkan ke {mi.issue_number}',
+                                {'id': mi.id, 'issue_number': mi.issue_number}), 201
+    except Exception as e:
+        db.session.rollback()
+        return error_response(str(e)), 500
+
+
 @material_issue_bp.route('/material-issues/satuan', methods=['GET'])
 @jwt_required()
 @require_permission('materials.view', 'production.view', 'warehouse.view')
@@ -301,6 +404,17 @@ def create_material_issue():
             if salah:
                 return error_response(f'Baris {n}: {salah}'), 400
 
+        # Satu bon per hari untuk tiap gudang -> Area Produksi (keputusan pemilik
+        # 2026-12-14). Produksi meminta berulang sepanjang hari dari banyak
+        # mesin; permintaan berikutnya DITAMBAHKAN ke bon hari itu, bukan bon baru.
+        if zona_tujuan is not None and zona_tujuan.zone_type == 'production':
+            ada = _bon_harian(zona_asal.id, zona_tujuan.id, tgl.date())
+            if ada:
+                return jsonify({
+                    'error': f'Bon {ada.issue_number} untuk {zona_tujuan.name} hari itu sudah ada - '
+                             'tambahkan barisnya ke bon itu.',
+                    'bon_id': ada.id, 'issue_number': ada.issue_number}), 409
+
         # Nomornya boleh ditulis sendiri - di Accurate saklar "Nomor #" mematikan
         # penomoran otomatis dan kolomnya jadi bisa diketik. Yang kembar ditolak
         # supaya dua dokumen tidak pernah bernomor sama.
@@ -396,6 +510,13 @@ def update_material_issue(id):
         if mi.status != 'pending':
             return error_response(f'Permintaan {mi.issue_number} sudah {mi.status} - '
                                   'yang bisa diubah hanya yang masih draft'), 409
+        # Sudah ada barang yang dikirim atas bon ini: barisnya tidak boleh diubah
+        # atau dikurangi lagi (dulu bisa - jumlah diminta turun di bawah yang
+        # sudah keluar). Permintaan berikutnya ditambahkan lewat "Tambah".
+        if _sudah_dikirim(mi.id):
+            return error_response(f'Sebagian barang bon {mi.issue_number} sudah dikirim - '
+                                  'barisnya tidak bisa diubah lagi. Permintaan baru '
+                                  'ditambahkan lewat tombol Tambah permintaan.'), 409
         # Penjaga kedua: status boleh saja 'pending' sementara barisnya sudah
         # terlanjur dipesan atau dikeluarkan lewat jalur lain.
         for it in mi.items:

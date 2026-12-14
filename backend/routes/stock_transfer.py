@@ -81,24 +81,30 @@ def _isi_permintaan(t):
     if not mi:
         return
 
-    for it in mi.items:
-        kunci = (it.material_id, it.product_id)
-        # Dihitung ulang dari SELURUH pemindahan permintaan ini, bukan ditambah
-        # sedikit-sedikit: penerimaan sebagian yang diulang tidak boleh
-        # menggandakan angkanya.
-        total = Decimal('0')
-        for tr in StockTransfer.query.filter_by(source_type='material_issue',
-                                                source_id=mi.id).all():
-            if tr.status in ('cancelled', 'returned'):
-                continue
-            for l in tr.lines:
-                if (l.material_id, l.product_id) == kunci:
-                    total += _d(l.received_quantity)
-        if total <= 0:
+    # Dihitung ulang dari SELURUH pemindahan permintaan ini, bukan ditambah
+    # sedikit-sedikit: penerimaan sebagian yang diulang tidak boleh
+    # menggandakan angkanya.
+    diterima = {}
+    for tr in StockTransfer.query.filter_by(source_type='material_issue', source_id=mi.id).all():
+        if tr.status in ('cancelled', 'returned'):
             continue
-        it.issued_quantity = float(min(total, _d(it.required_quantity)))
-        it.status = ('issued' if _d(it.issued_quantity) >= _d(it.required_quantity) - Q
-                     else 'partial')
+        for l in tr.lines:
+            k = (l.material_id, l.product_id)
+            diterima[k] = diterima.get(k, Decimal('0')) + _d(l.received_quantity)
+
+    # Bon harian bisa memuat barang yang sama berkali-kali (pagi 4 ROL, siang
+    # 2 ROL). Yang diterima dibagi ke baris-barisnya URUT dari yang paling awal,
+    # bukan ditempelkan utuh ke setiap baris - dulu baris siang ikut terbaca
+    # "sudah diserahkan" padahal belum ada barangnya.
+    for it in sorted(mi.items, key=lambda x: x.line_number):
+        k = (it.material_id, it.product_id)
+        sisa = diterima.get(k, Decimal('0'))
+        if sisa <= 0:
+            continue
+        jatah = min(sisa, _d(it.required_quantity))
+        diterima[k] = sisa - jatah
+        it.issued_quantity = float(jatah)
+        it.status = ('issued' if jatah >= _d(it.required_quantity) - Q else 'partial')
         if t.to_location_id:
             it.warehouse_location_id = t.to_location_id
 
@@ -405,17 +411,22 @@ def sources():
     from models.purchasing import GoodsReceivedNote
     abaikan = request.args.get('abaikan', type=int)
     out = []
-    for mi in MaterialIssue.query.filter(MaterialIssue.status.in_(['pending', 'approved', 'issued'])).order_by(MaterialIssue.id.desc()).limit(200).all():
+    # 'partial' ikut: permintaan yang baru diterima sebagian justru yang paling
+    # perlu dikirim sisanya. Dulu ia hilang dari daftar ini.
+    for mi in MaterialIssue.query.filter(MaterialIssue.status.in_(['pending', 'approved', 'partial', 'issued'])).order_by(MaterialIssue.id.desc()).limit(200).all():
         lines = []
-        for it in mi.items:
-            # Yang sudah DIKELUARKAN ikut dikurangi. Pengeluaran permintaan
-            # barang memotong stok lewat FIFO (pemakaian produksi), jadi
-            # menawarkan qty-nya lagi di sini berarti memindahkan barang untuk
-            # permintaan yang sudah dilayani - dua kali untuk satu permintaan.
-            rem = (_d(it.required_quantity) - _d(it.issued_quantity)
-                   - _already_transferred('material_issue', mi.id, it.material_id,
-                                          it.product_id, abaikan_transfer_id=abaikan))
-            if rem > 0 and (it.material_id or it.product_id):
+        # Sisanya dari rumus yang SAMA dengan pemeriksaan saat menyimpan
+        # (_sisa_dokumen): diminta - sudah diterima - masih di jalan, per barang.
+        # Dulu di sini yang sudah diterima DAN seluruh kiriman sama-sama
+        # dikurangkan, jadi barang yang sudah sampai terhitung dua kali.
+        sisa = _sisa_dokumen('material_issue', mi.id, abaikan_transfer_id=abaikan)
+        terakhir = {}
+        for it in sorted(mi.items, key=lambda x: x.line_number):
+            if it.material_id or it.product_id:
+                terakhir[(it.material_id, it.product_id)] = it
+        for k, it in terakhir.items():
+            rem = sisa.get(k, Decimal('0'))
+            if rem > Q:
                 item = db.session.get(Material, it.material_id) if it.material_id else db.session.get(Product, it.product_id)
                 lines.append({'material_id': it.material_id, 'product_id': it.product_id, 'item_code': getattr(item, 'code', None),
                               'item_name': it.description, 'uom': it.uom, 'quantity': float(rem), 'batch_number': it.batch_number,
