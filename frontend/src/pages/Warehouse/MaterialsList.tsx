@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useBolehLihatHarga } from '../../hooks/useBolehLihatHarga';
 import { Link, useNavigate } from 'react-router-dom';
 import { useLanguage } from '../../contexts/LanguageContext';
 import axiosInstance from '../../utils/axiosConfig';
@@ -48,6 +49,8 @@ interface MaterialsResponse {
 }
 
 const MaterialsList: React.FC = () => {
+  // Harga & nilai hanya untuk pemegang izin harga.lihat (Presdir 2026-12-14).
+  const bolehHarga = useBolehLihatHarga();
   const { t } = useLanguage();
 
   const navigate = useNavigate();
@@ -242,7 +245,7 @@ const MaterialsList: React.FC = () => {
                 <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Kategori</th>
                 <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">UOM</th>
                 <th className="px-6 py-3 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Stok</th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Harga satuan</th>
+                {bolehHarga && <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Harga satuan</th>}
                 <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">{t('common.status')}</th>
                 <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">{t('common.actions')}</th>
               </tr>
@@ -296,9 +299,9 @@ const MaterialsList: React.FC = () => {
                       </div>
                     )}
                   </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900 dark:text-white">
+                  {bolehHarga && <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900 dark:text-white">
                     Rp {material.cost_per_unit?.toLocaleString('id-ID') || '0'}
-                  </td>
+                  </td>}
                   <td className="px-6 py-4 whitespace-nowrap">
                     <span className={`inline-flex px-2 py-1 text-xs font-semibold rounded-full ${
                       material.is_active 

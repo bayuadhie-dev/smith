@@ -22,8 +22,11 @@ export const formatRupiah = (
     compact = false
   } = options;
 
+  // Tidak ada nilainya = tidak tahu, BUKAN nol. Dulu tampil "Rp 0" - dan sejak
+  // harga disembunyikan untuk akun tanpa izin harga.lihat (2026-12-14), kolom
+  // yang dibuang server akan terbaca "harganya nol" di seluruh layar.
   if (amount === null || amount === undefined || isNaN(amount)) {
-    return showSymbol ? 'Rp 0' : '0';
+    return '—';
   }
 
   // For compact format (e.g., 1.2M, 500K)
@@ -150,7 +153,9 @@ export const formatCurrencyAmount = (
   if (c === 'IDR') {
     return formatRupiah(amount);
   }
-  const num = Number(amount || 0);
+  // Sama seperti formatRupiah: tidak ada nilai = "—", bukan "US$ 0.00".
+  if (amount === null || amount === undefined || isNaN(Number(amount))) return '—';
+  const num = Number(amount);
   const sym = currencySymbol(c);
   return `${sym} ${num.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 };

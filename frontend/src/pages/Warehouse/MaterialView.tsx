@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useBolehLihatHarga } from '../../hooks/useBolehLihatHarga';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useLanguage } from '../../contexts/LanguageContext';
 import axiosInstance from '../../utils/axiosConfig';
@@ -36,6 +37,8 @@ interface Material {
 }
 
 const MaterialView: React.FC = () => {
+  // Harga & nilai hanya untuk pemegang izin harga.lihat (Presdir 2026-12-14).
+  const bolehHarga = useBolehLihatHarga();
   const { t } = useLanguage();
 
   const { id } = useParams<{ id: string }>();
@@ -215,10 +218,12 @@ const MaterialView: React.FC = () => {
                 <label className="block text-sm font-medium text-gray-500 dark:text-gray-400">Secondary UOM</label>
                 <p className="mt-1 text-sm text-gray-900 dark:text-white">{material.secondary_uom || 'Not set'}</p>
               </div>
+              {bolehHarga && (
               <div>
                 <label className="block text-sm font-medium text-gray-500 dark:text-gray-400">Cost per Unit</label>
-                <p className="mt-1 text-sm text-gray-900 dark:text-white">Rp {material.cost_per_unit.toLocaleString('id-ID')}</p>
+                <p className="mt-1 text-sm text-gray-900 dark:text-white">Rp {Number(material.cost_per_unit || 0).toLocaleString('id-ID')}</p>
               </div>
+              )}
               <div>
                 <label className="block text-sm font-medium text-gray-500 dark:text-gray-400">Lead Time</label>
                 <p className="mt-1 text-sm text-gray-900 dark:text-white">{material.lead_time_days} days</p>

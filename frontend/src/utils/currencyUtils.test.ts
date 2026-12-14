@@ -47,10 +47,15 @@ describe('formatRupiah', () => {
     expect(rapi(formatNumber(337125.5))).toBe('337.125,50')
   })
 
-  it('kosong dan bukan angka tetap Rp 0', () => {
-    expect(rapi(formatRupiah(null))).toBe('Rp 0')
-    expect(rapi(formatRupiah(undefined))).toBe('Rp 0')
-    expect(rapi(formatRupiah(NaN))).toBe('Rp 0')
+  // Dulu 'Rp 0'. Diubah 2026-12-14: tidak ada nilai berarti TIDAK DIKETAHUI,
+  // bukan nol - dan sejak harga disembunyikan untuk akun tanpa izin
+  // harga.lihat, kolom yang dibuang server akan terbaca "harganya nol" di
+  // seluruh layar. Nol yang sungguhan tetap Rp 0.
+  it('kosong dan bukan angka jadi tanda strip, nol sungguhan tetap Rp 0', () => {
+    expect(formatRupiah(null)).toBe('—')
+    expect(formatRupiah(undefined)).toBe('—')
+    expect(formatRupiah(NaN)).toBe('—')
+    expect(rapi(formatRupiah(0))).toBe('Rp 0')
   })
 })
 

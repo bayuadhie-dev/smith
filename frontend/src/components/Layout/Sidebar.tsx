@@ -1,4 +1,5 @@
 import { Fragment, useState, useEffect, useRef } from 'react'
+import { useBolehLihatHarga } from '../../hooks/useBolehLihatHarga'
 import { clearWorkspaceStorage } from '../../workspace/WorkspaceContext'
 import { Dialog, Transition } from '@headlessui/react'
 import { NavLink, useNavigate, useLocation } from 'react-router-dom'
@@ -177,6 +178,7 @@ function SidebarContent({ collapsed = false, onToggleCollapse }: { collapsed?: b
 
   // Permission-based menu visibility
   // If still loading or is admin/super admin, show all menus
+  const bolehHarga = useBolehLihatHarga()
   const canView = (module: string) => isLoading || isAdmin || isSuperAdmin || hasPermission(`${module}.view`)
   const canViewAny = (modules: string[]) => isLoading || isAdmin || isSuperAdmin || hasAnyPermission(modules.map(m => `${m}.view`))
 
@@ -303,12 +305,12 @@ function SidebarContent({ collapsed = false, onToggleCollapse }: { collapsed?: b
               name: 'Laporan', icon: DocumentChartBarIcon, isSubMenu: true, subChildren: [
                 { name: 'Ringkasan Stok per Gudang', href: '/app/warehouse/stock-summary' },
                 { name: 'Mutasi Stok', href: '/app/warehouse/movements' },
-                { name: 'Nilai Persediaan', href: '/app/finance/reports/inventory-mutation' },
+                { name: 'Nilai Persediaan', href: '/app/finance/reports/inventory-mutation', butuhHarga: true },
                 { name: 'Kuantitas Barang per Gudang', href: '/app/finance/reports/inventory-by-warehouse' },
                 { name: 'Selisih Stok Fisik vs Buku Stok', href: '/app/finance/reports/stock-vs-ledger' },
                 { name: 'Batch Segera Kedaluwarsa', href: '/app/finance/reports/near-expiry' },
                 { name: 'Stok Minimum', href: '/app/warehouse/alerts' },
-                { name: 'Analisa Gudang', href: '/app/warehouse/analytics' },
+                { name: 'Analisa Gudang', href: '/app/warehouse/analytics', butuhHarga: true },
               ]
             },
           ]
@@ -675,6 +677,8 @@ function SidebarContent({ collapsed = false, onToggleCollapse }: { collapsed?: b
     if (item.superAdminOnly && !isSuperAdmin) return false
     if (item.adminOnly && !isAdmin && !isSuperAdmin) return false
     if (item.permission && !canView(item.permission)) return false
+    // Laporan yang isinya rupiah melulu - tanpa izin harga.lihat isinya kosong.
+    if (item.butuhHarga && !bolehHarga) return false
     return true
   }
   const menuQuery = menuSearch.trim()
@@ -906,7 +910,7 @@ function SidebarContent({ collapsed = false, onToggleCollapse }: { collapsed?: b
                                             isExpanded(`${item.name}-${child.name}`.toLowerCase()) || hasActiveChild(child) ? 'max-h-64 opacity-100 mt-0.5' : 'max-h-0 opacity-0'
                                           )}>
                                             <ul className="ml-3 space-y-0.5 border-l border-gray-200 pl-3 dark:border-white/10">
-                                              {child.subChildren?.map((subChild: any) => (
+                                              {child.subChildren?.filter(itemAllowed).map((subChild: any) => (
                                                 <li key={subChild.name}>
                                                   <NavLink
                                                     to={subChild.href}

@@ -16,6 +16,7 @@ import {
   ChevronDownIcon,
 } from '@heroicons/react/24/outline';
 import { useUrlFilter, useUrlPage } from '../../hooks/useUrlState'
+import { useBolehLihatHarga } from '../../hooks/useBolehLihatHarga'
 
 const REFERENCE_TYPE_LABELS: Record<string, string> = {
   purchase_order: 'Purchase Order',
@@ -225,9 +226,15 @@ const PRESET: { nama: string; keterangan: string; kolom: string[] }[] = [
 
 const DEFAULT_COLUMNS = PRESET[0].kolom;
 
+// Kolom rupiah - disembunyikan untuk akun tanpa izin harga.lihat (Presdir
+// 2026-12-14). Server sudah membuang isinya; ini supaya kolomnya tidak tampil
+// kosong satu kolom penuh.
+const KOLOM_HARGA = new Set(['total_cost', 'unit_cost', 'resolved_account', 'accounting_entry_number']);
+
 const VIEW_KEY = 'wms_transactions';
 
 const TransactionsPage: React.FC = () => {
+  const bolehHarga = useBolehLihatHarga();
   const [data, setData] = useState<Transaction[]>([]);
   const [loading, setLoading] = useState(false);
   // MB51-style selection screen: no data is queried until the user runs a
@@ -451,6 +458,8 @@ const TransactionsPage: React.FC = () => {
   };
 
   const resetColumnCatalog = () => setVisibleColumns(DEFAULT_COLUMNS);
+  const kolomTampil = bolehHarga ? visibleColumns : visibleColumns.filter((k) => !KOLOM_HARGA.has(k));
+  const katalogTampil = bolehHarga ? COLUMN_CATALOG : COLUMN_CATALOG.filter((c) => !KOLOM_HARGA.has(c.key));
 
   // Client-side "cari di hasil" - filters the currently loaded page without a new request
   const visibleRows = useMemo(() => {
@@ -475,7 +484,7 @@ const TransactionsPage: React.FC = () => {
     'Nama Barang': txn.item_name,
     'Qty': txn.quantity,
     'UOM': txn.uom || '',
-    'Nilai (Rp)': txn.total_cost || 0,
+    ...(bolehHarga ? { 'Nilai (Rp)': txn.total_cost || 0 } : {}),
     'Dari Lokasi': txn.from_location || '',
     'Ke Lokasi': txn.to_location || '',
     'Akun COA': txn.resolved_account?.code ? `${txn.resolved_account.code} - ${txn.resolved_account.name}` : '',
@@ -740,7 +749,7 @@ const TransactionsPage: React.FC = () => {
               <span className="text-sm font-medium">Total Masuk</span>
             </div>
             <div className="mt-1 text-2xl font-bold text-gray-900 dark:text-white">{perSatuan('masuk')}</div>
-            <div className="text-sm text-green-700 mt-0.5 dark:text-green-300">{formatRupiah(summary.total_amount_in)}</div>
+            {bolehHarga && (<div className="text-sm text-green-700 mt-0.5 dark:text-green-300">{formatRupiah(summary.total_amount_in)}</div>)}
           </div>
           <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-4 dark:bg-gray-800 dark:border-gray-700">
             <div className="flex items-center gap-2 text-red-600 dark:text-red-400">
@@ -748,7 +757,7 @@ const TransactionsPage: React.FC = () => {
               <span className="text-sm font-medium">Total Keluar</span>
             </div>
             <div className="mt-1 text-2xl font-bold text-gray-900 dark:text-white">{perSatuan('keluar')}</div>
-            <div className="text-sm text-red-700 mt-0.5 dark:text-red-300">{formatRupiah(summary.total_amount_out)}</div>
+            {bolehHarga && (<div className="text-sm text-red-700 mt-0.5 dark:text-red-300">{formatRupiah(summary.total_amount_out)}</div>)}
           </div>
           <div className="bg-white rounded-xl shadow-sm border border-gray-200 p-4 dark:bg-gray-800 dark:border-gray-700">
             <div className="flex items-center gap-2 text-blue-600 dark:text-blue-400">
@@ -756,15 +765,15 @@ const TransactionsPage: React.FC = () => {
               <span className="text-sm font-medium">Mutasi Bersih (Net)</span>
             </div>
             <div className="mt-1 text-2xl font-bold text-gray-900 dark:text-white">{perSatuan('net')}</div>
-            <div className={`text-sm mt-0.5 ${summary.net_amount >= 0 ? 'text-blue-700 dark:text-blue-300' : 'text-red-700 dark:text-red-300'} dark:text-blue-300 dark:text-red-300`}>
+            {bolehHarga && (<div className={`text-sm mt-0.5 ${summary.net_amount >= 0 ? 'text-blue-700 dark:text-blue-300' : 'text-red-700 dark:text-red-300'} dark:text-blue-300 dark:text-red-300`}>
               {summary.net_amount >= 0 ? '+' : ''}{formatRupiah(summary.net_amount)}
-            </div>
+            </div>)}
           </div>
         </div>
         {/* Nilai sengaja kosong pada mutasi yang tidak membawa harga dari
             dokumennya - keputusan Finance 2026-12-02. Tanpa kalimat ini, kolom
             Nilai yang banyak kosong terbaca seperti data hilang. */}
-        {summary.baris_bernilai !== undefined && summary.baris_bernilai < summary.baris_total && (
+        {bolehHarga && summary.baris_bernilai !== undefined && summary.baris_bernilai < summary.baris_total && (
           <p className="text-xs text-gray-500 dark:text-gray-400">
             Angka rupiah di atas berasal dari {summary.baris_bernilai.toLocaleString('id-ID')} dari{' '}
             {summary.baris_total.toLocaleString('id-ID')} baris. Pemindahan antar gudang dan pemakaian
@@ -911,13 +920,13 @@ const TransactionsPage: React.FC = () => {
             onClick={() => setCatalogOpen((v) => !v)}
             className="flex items-center gap-1.5 px-3 py-1.5 bg-white border border-gray-300 rounded-lg text-xs font-medium text-gray-700 hover:bg-gray-50 dark:bg-gray-800 dark:hover:bg-gray-700 dark:text-gray-200 dark:border-gray-600"
           >
-            <TableCellsIcon className="h-3.5 w-3.5" /> Tampilan Kolom ({visibleColumns.length}/{COLUMN_CATALOG.length})
+            <TableCellsIcon className="h-3.5 w-3.5" /> Tampilan Kolom ({kolomTampil.length}/{katalogTampil.length})
           </button>
           {catalogOpen && (
             <div className="absolute z-20 mt-1 right-0 w-72 bg-white border border-gray-200 rounded-lg shadow-lg p-3 dark:bg-gray-800 dark:border-gray-700">
               <div className="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2">Field Catalog</div>
               <div className="max-h-72 overflow-y-auto space-y-0.5">
-                {visibleColumns.map((key) => {
+                {kolomTampil.map((key) => {
                   const col = COLUMN_CATALOG.find((c) => c.key === key);
                   if (!col) return null;
                   return (
@@ -929,7 +938,7 @@ const TransactionsPage: React.FC = () => {
                     </div>
                   );
                 })}
-                {COLUMN_CATALOG.filter((c) => !visibleColumns.includes(c.key)).map((col) => (
+                {katalogTampil.filter((c) => !visibleColumns.includes(c.key)).map((col) => (
                   <div key={col.key} className="flex items-center gap-2 px-1.5 py-1 rounded hover:bg-gray-50 opacity-60 dark:hover:bg-gray-700">
                     <input type="checkbox" checked={false} onChange={() => toggleColumn(col.key)} className="cursor-pointer" />
                     <span className="flex-1 text-sm text-gray-500 dark:text-gray-400">{col.label}</span>
@@ -938,7 +947,7 @@ const TransactionsPage: React.FC = () => {
               </div>
               <div className="flex items-center gap-2 mt-3 pt-2 border-t border-gray-100 dark:border-gray-800 flex-wrap">
                 <span className="text-xs text-gray-400">Susunan siap pakai:</span>
-                {PRESET.map((p) => (
+                {PRESET.filter((p) => bolehHarga || !p.kolom.some((k) => KOLOM_HARGA.has(k))).map((p) => (
                   <button
                     key={p.nama}
                     onClick={() => setVisibleColumns(p.kolom)}
@@ -983,7 +992,7 @@ const TransactionsPage: React.FC = () => {
             <table className="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-700">
               <thead className="bg-gray-50 dark:bg-gray-900">
                 <tr>
-                  {visibleColumns.map((key) => {
+                  {kolomTampil.map((key) => {
                     const col = COLUMN_CATALOG.find((c) => c.key === key);
                     if (!col) return null;
                     const alignClass = col.align === 'right' ? 'text-right' : col.align === 'center' ? 'text-center' : 'text-left';
@@ -1008,7 +1017,7 @@ const TransactionsPage: React.FC = () => {
               <tbody className="divide-y divide-gray-100 font-mono text-[13px] dark:divide-gray-800">
                 {visibleRows.map((txn) => (
                   <tr key={txn.id} className="hover:bg-gray-50 cursor-pointer dark:hover:bg-gray-700" onClick={() => openDrawer(txn.id)}>
-                    {visibleColumns.map((key) => {
+                    {kolomTampil.map((key) => {
                       const col = COLUMN_CATALOG.find((c) => c.key === key);
                       const alignClass = col?.align === 'right' ? 'text-right' : col?.align === 'center' ? 'text-center' : 'text-left';
                       return (
@@ -1023,7 +1032,7 @@ const TransactionsPage: React.FC = () => {
               {visibleRows.length > 0 && (
                 <tfoot className="bg-gray-50 border-t-2 border-gray-200 font-sans text-xs font-semibold text-gray-600 dark:bg-gray-900 dark:text-gray-300 dark:border-gray-700">
                   <tr>
-                    {visibleColumns.map((key, idx) => {
+                    {kolomTampil.map((key, idx) => {
                       const col = COLUMN_CATALOG.find((c) => c.key === key);
                       const alignClass = col?.align === 'right' ? 'text-right' : 'text-left';
                       let content: React.ReactNode = null;

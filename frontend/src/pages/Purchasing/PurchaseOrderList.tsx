@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useBolehLihatHarga } from '../../hooks/useBolehLihatHarga'
 import { Link } from 'react-router-dom';
 import { format } from 'date-fns/format'
 import toast from 'react-hot-toast'
@@ -41,6 +42,8 @@ const COLUMNS: ListColumn<any>[] = [
 ]
 
 export default function PurchaseOrderList() {
+  // Total PO hanya untuk pemegang izin harga.lihat (Presdir 2026-12-14).
+  const bolehHarga = useBolehLihatHarga();
 
 const [status, setStatus] = useUrlFilter<string>('status', '')
   const [priority, setPriority] = useUrlFilter<string>('prioritas', '')
@@ -71,7 +74,7 @@ const [status, setStatus] = useUrlFilter<string>('status', '')
   })
   
   const [submitForApproval] = useSubmitForApprovalMutation()
-  const tools = useListTools<any>(data?.purchase_orders, COLUMNS, { filename: 'Pesanan_Pembelian', initialSort: { key: 'order_date', dir: 'desc' } })
+  const tools = useListTools<any>(data?.purchase_orders, bolehHarga ? COLUMNS : COLUMNS.filter((c) => !['total_amount', 'total_amount_idr'].includes(String(c.key))), { filename: 'Pesanan_Pembelian', initialSort: { key: 'order_date', dir: 'desc' } })
 
   const getStatusBadge = (status: string) => {
     const badges: Record<string, { class: string; label: string }> = {
@@ -219,7 +222,7 @@ const [status, setStatus] = useUrlFilter<string>('status', '')
                   <SortTh tools={tools} col="supplier_name" className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Pemasok</SortTh>
                   <SortTh tools={tools} col="order_date" className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Tanggal</SortTh>
                   <SortTh tools={tools} col="status" className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Status</SortTh>
-                  <SortTh tools={tools} col="total_amount" className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Total</SortTh>
+                  {bolehHarga && <SortTh tools={tools} col="total_amount" className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Total</SortTh>}
                   <th className="px-6 py-3 text-right text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Aksi</th>
                 </tr>
               </thead>
@@ -267,7 +270,7 @@ const [status, setStatus] = useUrlFilter<string>('status', '')
                           </div>
                         </div>
                       </td>
-                      <td className="px-6 py-4 whitespace-nowrap">
+                      {bolehHarga && (<td className="px-6 py-4 whitespace-nowrap">
                         <div className="text-sm font-medium text-gray-900 dark:text-white">
                           {formatCurrencyAmount(po.total_amount, po.currency)}
                         </div>
@@ -278,7 +281,7 @@ const [status, setStatus] = useUrlFilter<string>('status', '')
                               : `≈ ${formatRupiah(po.total_amount_idr)} (${po.exchange_rate_source === 'manual' ? 'kurs manual' : 'kurs auto'})`}
                           </div>
                         )}
-                      </td>
+                      </td>)}
                       <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
                         <div className="flex items-center justify-end space-x-2 flex-wrap">
                           <Link

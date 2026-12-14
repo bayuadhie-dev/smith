@@ -1,4 +1,5 @@
 import DocActions from '../../components/DocActions'
+import { useBolehLihatHarga } from '../../hooks/useBolehLihatHarga';
 import RiwayatPanel from '../../components/RiwayatPanel'
 import AttachmentsPanel from '../../components/AttachmentsPanel'
 import { useState, useEffect } from 'react';
@@ -35,6 +36,8 @@ const STATUS_CONFIG: Record<string, { label: string; color: string }> = {
 };
 
 export default function PODetail() {
+  // Harga hanya untuk pemegang izin harga.lihat (Presdir 2026-12-14).
+  const bolehHarga = useBolehLihatHarga();
   const { id } = useParams<{ id: string }>();
   const [po, setPo] = useState<any>(null);
   const [loading, setLoading] = useState(true);
@@ -145,7 +148,7 @@ export default function PODetail() {
           {!isForeign && (
             <Link to={`/app/purchasing/down-payments/new?po_id=${po.id}`} className="px-3 py-1.5 text-sm rounded-md bg-emerald-700 text-white hover:bg-emerald-800">Bayar Uang Muka</Link>
           )}
-          {dp && dp.paid > 0 && (
+          {bolehHarga && dp && dp.paid > 0 && (
             <Link to={`/app/purchasing/down-payments?po_id=${po.id}`} className="ml-auto text-sm text-emerald-700 dark:text-emerald-400 hover:underline">
               Uang muka: dibayar {formatRupiah(dp.paid)} · terpakai {formatRupiah(dp.allocated)} · sisa {formatRupiah(dp.remaining)}
             </Link>
@@ -204,9 +207,9 @@ export default function PODetail() {
                 <th className="pb-2 pr-3">Satuan</th>
                 <th className="pb-2 pr-3 text-right">Diterima</th>
                 <th className="pb-2 pr-3 text-right">Sisa</th>
-                <th className="pb-2 pr-3 text-right">Harga Satuan ({ccy})</th>
+                {bolehHarga && <th className="pb-2 pr-3 text-right">Harga Satuan ({ccy})</th>}
                 {po.is_taxable && <th className="pb-2 pr-3 text-right">PPN</th>}
-                <th className="pb-2 text-right">Total ({ccy})</th>
+                {bolehHarga && <th className="pb-2 text-right">Total ({ccy})</th>}
               </tr>
             </thead>
             <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
@@ -233,16 +236,16 @@ export default function PODetail() {
                     <td className="py-2 pr-3 text-gray-500 dark:text-gray-400">{item.uom}</td>
                     <td className="py-2 pr-3 text-right tabular-nums">{(item.quantity_received || 0).toLocaleString('id-ID')}</td>
                     <td className="py-2 pr-3 text-right tabular-nums">{Math.max(0, item.quantity - (item.quantity_received || 0)).toLocaleString('id-ID')}</td>
-                    <td className="py-2 pr-3 text-right tabular-nums">{formatCurrencyAmount(item.unit_price, ccy)}</td>
+                    {bolehHarga && <td className="py-2 pr-3 text-right tabular-nums">{formatCurrencyAmount(item.unit_price, ccy)}</td>}
                     {po.is_taxable && <td className="py-2 pr-3 text-right tabular-nums">{item.ppn_code === 'N' || !Number(item.tax_percent) ? 'Tanpa PPN' : `${String(item.tax_percent).replace('.', ',')}%`}</td>}
-                    <td className="py-2 text-right tabular-nums font-medium">{formatCurrencyAmount(item.total_price, ccy)}</td>
+                    {bolehHarga && <td className="py-2 text-right tabular-nums font-medium">{formatCurrencyAmount(item.total_price, ccy)}</td>}
                   </tr>
                 );
               })}
             </tbody>
           </table>
         </div>
-        <div className="flex justify-end pt-3 mt-3 border-t border-gray-100 dark:border-gray-700 text-sm">
+        {bolehHarga && <div className="flex justify-end pt-3 mt-3 border-t border-gray-100 dark:border-gray-700 text-sm">
           <div className="space-y-1 text-right">
             <p className="text-gray-500 dark:text-gray-400">Subtotal: {formatCurrencyAmount(po.subtotal, ccy)}</p>
             {po.tax_amount > 0 && <p className="text-gray-500 dark:text-gray-400">Pajak: {formatCurrencyAmount(po.tax_amount, ccy)}</p>}
@@ -255,7 +258,7 @@ export default function PODetail() {
               </p>
             )}
           </div>
-        </div>
+        </div>}
       </div>
 
       {po.items.some((i: any) => (i.schedules || []).length > 0) && (

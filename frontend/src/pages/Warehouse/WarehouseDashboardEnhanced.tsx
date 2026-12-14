@@ -1,4 +1,5 @@
 import { Link } from 'react-router-dom'
+import { useBolehLihatHarga } from '../../hooks/useBolehLihatHarga';
 import AlertTriangle from 'lucide-react/dist/esm/icons/alert-triangle'
 import ArrowRight from 'lucide-react/dist/esm/icons/arrow-right'
 import Check from 'lucide-react/dist/esm/icons/check'
@@ -37,6 +38,8 @@ const NADA_PERINGATAN: Record<string, Tone> = {
 }
 
 export default function WarehouseDashboardEnhanced() {
+  // Harga & nilai hanya untuk pemegang izin harga.lihat (Presdir 2026-12-14).
+  const bolehHarga = useBolehLihatHarga();
   const [alertFilter, setAlertFilter] = useUrlFilter<string>('peringatan', 'active')
 
   const { data: dashboardData, isLoading: dashboardLoading } = useGetWarehouseDashboardQuery(undefined)
@@ -66,9 +69,9 @@ export default function WarehouseDashboardEnhanced() {
   ]
 
   const abc = [
-    { label: 'Kelas A', value: abcAnalysis.A?.count || 0, hint: formatRupiah(abcAnalysis.A?.value || 0) },
-    { label: 'Kelas B', value: abcAnalysis.B?.count || 0, hint: formatRupiah(abcAnalysis.B?.value || 0) },
-    { label: 'Kelas C', value: abcAnalysis.C?.count || 0, hint: formatRupiah(abcAnalysis.C?.value || 0) },
+    { label: 'Kelas A', value: abcAnalysis.A?.count || 0, hint: bolehHarga ? formatRupiah(abcAnalysis.A?.value || 0) : undefined },
+    { label: 'Kelas B', value: abcAnalysis.B?.count || 0, hint: bolehHarga ? formatRupiah(abcAnalysis.B?.value || 0) : undefined },
+    { label: 'Kelas C', value: abcAnalysis.C?.count || 0, hint: bolehHarga ? formatRupiah(abcAnalysis.C?.value || 0) : undefined },
   ]
 
   return (
@@ -91,11 +94,11 @@ export default function WarehouseDashboardEnhanced() {
       <Reveal delay={0.05}>
         <div className="fn-card overflow-hidden">
           <HeroStat
-            label="Nilai stok fisik"
-            value={summary.total_value || 0}
-            format={formatRupiah}
+            label={bolehHarga ? 'Nilai stok fisik' : 'Jumlah stok fisik'}
+            value={bolehHarga ? (summary.total_value || 0) : Math.round(summary.total_quantity || 0)}
+            format={bolehHarga ? formatRupiah : (v: number) => v.toLocaleString('id-ID')}
             loading={dashboardLoading}
-            note={
+            note={!bolehHarga ? 'Jumlah seluruh baris stok di semua gudang.' :
               (summary.total_value || 0) === 0 && (summary.total_quantity || 0) > 0
                 ? 'Harga di master barang masih kosong, jadi nilainya belum bisa dihitung - padahal stoknya ada.'
                 : 'Jumlah stok dikalikan harga di master barang.'

@@ -83,6 +83,11 @@ def create_app(config_class=Config):
 
     app.register_error_handler(Exception, log_exception(app_logger))
 
+    # Harga & nilai barang hanya untuk pemegang izin harga.lihat - dibuang dari
+    # SETIAP jawaban JSON, bukan ditambal per route (Presdir 2026-12-14).
+    from utils.sembunyi_harga import pasang as pasang_penyaring_harga
+    pasang_penyaring_harga(app)
+
     
 
     # Disable automatic trailing slash redirects to prevent CORS preflight issues

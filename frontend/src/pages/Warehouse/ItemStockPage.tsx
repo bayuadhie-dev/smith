@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useBolehLihatHarga } from '../../hooks/useBolehLihatHarga';
 import { Link, useParams } from 'react-router-dom'
 import axiosInstance from '../../utils/axiosConfig'
 import { PageHeader, Panel } from '../../components/ui/PageKit'
@@ -27,6 +28,8 @@ const GROUP: Record<string, string> = {
 }
 
 export default function ItemStockPage() {
+  // Harga & nilai hanya untuk pemegang izin harga.lihat (Presdir 2026-12-14).
+  const bolehHarga = useBolehLihatHarga();
   const { kind, id } = useParams()
   const [data, setData] = useState<any>(null)
   const [from, setFrom] = useState('')
@@ -59,7 +62,7 @@ export default function ItemStockPage() {
     { label: 'Stok seluruh gudang', value: `${n(s.total_on_hand)} ${item.uom || ''}`, hint: s.below_min ? `di bawah minimum ${n(item.min_stock)}` : undefined, bad: s.below_min },
     { label: 'Tersedia / direservasi', value: `${n(s.total_available)} / ${n(s.total_reserved)}` },
     { label: 'Tersebar di', value: `${s.locations || 0} lokasi · ${s.batches || 0} batch` },
-    { label: 'Nilai persediaan', value: rp(s.value), hint: item.unit_cost ? `${rp(item.unit_cost)} / ${item.uom || 'unit'}` : undefined },
+    ...(bolehHarga ? [{ label: 'Nilai persediaan', value: rp(s.value), hint: item.unit_cost ? `${rp(item.unit_cost)} / ${item.uom || 'unit'}` : undefined }] : []),
   ]
 
   return (

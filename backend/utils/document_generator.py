@@ -1169,10 +1169,11 @@ def generate_stock_transfer_document(transfer_id, user_id):
         'source_number': t.source_number or '-',
         'from_location': lokasi(t.from_location_id), 'to_location': lokasi(t.to_location_id),
         'shipped_by': nama(db.session.get(User, t.shipped_by)),
-        # Penerimanya ada di baris PENERIMAAN, bukan di pemindahannya - satu
-        # pemindahan bisa diterima bertahap. Yang dicetak penerima terakhir.
-        'received_by': nama(db.session.get(User, t.receipts[-1].received_by))
-                       if t.receipts else '',
+        # Kolom "Diterima oleh" sengaja KOSONG: di kertas itu tempat tanda tangan
+        # orang yang benar-benar menerima barang. Akun yang menekan "Terima" di
+        # sistem biasanya admin/gudang, bukan penerimanya - dulu nama admin
+        # tercetak di kedua kolom tanda tangan (2026-12-14).
+        'received_by': '',
         'status_label': status.get(t.status, t.status or ''),
         'lines': rows, 'notes': t.notes or '', 'company': get_company_context(),
     }

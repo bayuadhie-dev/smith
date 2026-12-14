@@ -20,6 +20,7 @@ import {
   PlusIcon as Plus,
   TagIcon
 } from '@heroicons/react/24/outline';
+import { useBolehLihatHarga } from '../../hooks/useBolehLihatHarga';
 interface InventoryMovement {
   id: number;
   movement_number: string;
@@ -47,6 +48,8 @@ interface InventoryMovement {
 }
 
 const MovementList: React.FC = () => {
+  // Nilai hanya untuk pemegang izin harga.lihat (Presdir 2026-12-14).
+  const bolehHarga = useBolehLihatHarga();
   const { t } = useLanguage();
 
   const [movements, setMovements] = useState<InventoryMovement[]>([]);
@@ -347,7 +350,7 @@ const MovementList: React.FC = () => {
                       title="Saldo gudang sesudah baris ini. Baris lama yang tidak punya gudang tidak bisa disaldokan.">
                     Saldo
                   </th>
-                  <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider dark:text-gray-400">Nilai</th>
+                  {bolehHarga && <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider dark:text-gray-400">Nilai</th>}
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider dark:text-gray-400">Lokasi</th>
                   {sortTh('movement_date', t('common.date'))}
                   {sortTh('status', t('common.status'))}
@@ -421,14 +424,14 @@ const MovementList: React.FC = () => {
                           </div>
                         )}
                       </td>
-                      <td className="px-6 py-4 whitespace-nowrap">
+                      {bolehHarga && (<td className="px-6 py-4 whitespace-nowrap">
                         <div className="text-sm font-medium text-gray-900 dark:text-white">
                           {formatCurrency(movement.total_value)}
                         </div>
                         <div className="text-sm text-gray-500 dark:text-gray-400">
                           @ {formatCurrency(movement.unit_cost)}
                         </div>
-                      </td>
+                      </td>)}
                       <td className="px-6 py-4 whitespace-nowrap">
                         <div className="flex items-center">
                           <MapPinIcon className="h-4 w-4 text-gray-400 mr-2" />
