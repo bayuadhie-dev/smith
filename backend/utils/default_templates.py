@@ -15,7 +15,7 @@ from datetime import datetime
 from models import db
 from models.document_management import DocumentTemplate, TemplateVersion
 
-LAYOUT = 'v2-2026-12a'
+LAYOUT = 'v2-2026-12b'  # 12b: pemindahan - ruang tanda tangan lebih besar
 AUTO_NOTE_PREFIX = 'Auto-generated'
 AUTO_NOTE_PREFIXES = ('Auto-generated', 'Migrasi otomatis')  # the font-unit migration only rescales values of auto-generated layouts
 
@@ -628,12 +628,14 @@ def build_stock_transfer():
         C('no', 'NO.', 10, 'center'), C('item_code', 'KODE', 28),
         C('item_name', 'NAMA BARANG', 74), C('batch_number', 'BATCH', 26),
         C('qty_text', 'DIKIRIM', 26, 'center'), C('received_text', 'DITERIMA', 26, 'center'),
-    ], min_rows=8, row_h=5.6, height=30, fs=8.5)
+    ], min_rows=6, row_h=5.6, height=30, fs=8.5)
     t.update({'headerBg': '#e5e7eb', 'headerColor': '#000000', 'gridColor': INK, 'zebra': '#ffffff'})
     o.append(t)
-    o += flow(notes_line(10, 95, 190))
-    o += flow(signatures(10, 190, 112, ['Dikirim oleh,', 'Diterima oleh,'],
-                         caption_paths={0: 'shipped_by', 1: 'received_by'}, gap=14))
+    o += flow(notes_line(10, 95, 190, h=8))
+    # Ruang tanda tangan 24 mm - 14 mm terlalu sempit untuk paraf & nama
+    # jelas (keluhan pemilik 2026-12-14).
+    o += flow(signatures(10, 190, 106, ['Dikirim oleh,', 'Diterima oleh,'],
+                         caption_paths={0: 'shipped_by', 1: 'received_by'}, gap=24))
     return o, 'A5', 'landscape', 210, 148
 
 

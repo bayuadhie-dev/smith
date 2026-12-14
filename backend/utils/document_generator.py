@@ -1152,7 +1152,9 @@ def generate_stock_transfer_document(transfer_id, user_id):
         loc = db.session.get(WarehouseLocation, loc_id) if loc_id else None
         if not loc:
             return '-'
-        return f'{loc.zone.name} / {loc.location_code}' if loc.zone else loc.location_code
+        # Nama gudangnya saja: tiap gudang punya satu lokasi, dan "nama / kode"
+        # kepanjangan sampai terpotong di kotak DARI/KE (2026-12-14).
+        return loc.zone.name if loc.zone else loc.location_code
 
     def pihak(loc_id):
         """'Produksi' bila lokasinya Area Produksi, selain itu 'Gudang'."""
