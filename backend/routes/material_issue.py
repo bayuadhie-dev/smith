@@ -10,7 +10,7 @@ from utils.i18n import success_response, error_response
 from utils import generate_number, tanggal_dokumen
 from datetime import datetime
 from sqlalchemy import func
-from utils.timezone import get_local_now, get_local_today
+from utils.timezone import get_local_now, get_local_today, utc_to_local
 
 material_issue_bp = Blueprint('material_issue', __name__)
 
@@ -35,6 +35,35 @@ def _satuan_isian(it):
     it['required_quantity'], it['uom'] = float(dasar), base
     it['_entered_qty'], it['_entered_uom'] = eq, eu
     return None
+
+
+def _konfirmasi_terima(mi):
+    """Siapa & kapan penerimaan bon ini dikonfirmasi.
+
+    Sejak ada dokumen Terima Barang, penerimaannya ADALAH konfirmasinya. Bon
+    yang sudah diterima seluruhnya lewat Terima Barang dulu tetap tampil
+    "Menunggu Konfirmasi Diterima" karena layar hanya membaca tombol lama
+    (keluhan pemilik 2026-12-14, bon 012/FNI/12/2026). Bon lama dibaca dari
+    dokumen penerimaannya - datanya tidak diubah."""
+    if mi.received_confirmed_at:
+        u = getattr(mi, 'received_confirmed_by_user', None)
+        return {'received_confirmed_by': u.username if u else None,
+                'received_confirmed_at': mi.received_confirmed_at.isoformat(),
+                'received_confirmed_via': None}
+    if mi.status == 'issued':
+        from models.stock_transfer import StockTransfer, StockTransferReceipt
+        from models.user import User
+        r = (StockTransferReceipt.query.join(StockTransfer, StockTransfer.id == StockTransferReceipt.transfer_id)
+             .filter(StockTransfer.source_type == 'material_issue', StockTransfer.source_id == mi.id,
+                     StockTransfer.status.notin_(('cancelled', 'returned')))
+             .order_by(StockTransferReceipt.received_at.desc()).first())
+        if r:
+            u = db.session.get(User, r.received_by)
+            return {'received_confirmed_by': (u.full_name or u.username) if u else None,
+                    # received_at disimpan UTC; layar membacanya sebagai jam lokal.
+                    'received_confirmed_at': utc_to_local(r.received_at).isoformat() if r.received_at else None,
+                    'received_confirmed_via': r.receipt_number}
+    return {'received_confirmed_by': None, 'received_confirmed_at': None, 'received_confirmed_via': None}
 
 
 def _bon_harian(from_zone_id, to_zone_id, tanggal):
@@ -242,8 +271,7 @@ def get_material_issue(id):
                 'issued_by': mi.issued_by_user.username if mi.issued_by_user else None,
                 'approved_date': mi.approved_date.isoformat() if mi.approved_date else None,
                 'issued_date': mi.issued_date.isoformat() if mi.issued_date else None,
-                'received_confirmed_by': mi.received_confirmed_by_user.username if getattr(mi, 'received_confirmed_by_user', None) else None,
-                'received_confirmed_at': mi.received_confirmed_at.isoformat() if mi.received_confirmed_at else None,
+                **_konfirmasi_terima(mi),
                 'items': [{
                     'id': item.id,
                     'line_number': item.line_number,

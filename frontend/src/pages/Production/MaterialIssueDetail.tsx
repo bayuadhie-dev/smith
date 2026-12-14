@@ -75,6 +75,8 @@ interface MaterialIssue {
   issued_date: string
   received_confirmed_by: string | null
   received_confirmed_at: string | null
+  /** Nomor Terima Barang yang menjadi konfirmasinya, bila lewat dokumen itu. */
+  received_confirmed_via?: string | null
   items: MaterialIssueItem[]
 }
 
@@ -312,7 +314,7 @@ const MaterialIssueDetail: React.FC = () => {
               </h3>
               <p className={`text-sm ${issue.received_confirmed_at ? 'text-green-700 dark:text-green-300' : 'text-amber-700 dark:text-amber-300'}`}>
                 {issue.received_confirmed_at
-                  ? `Dikonfirmasi oleh ${issue.received_confirmed_by} pada ${new Date(issue.received_confirmed_at).toLocaleString('id-ID')}`
+                  ? `${issue.received_confirmed_via ? `Diterima lewat ${issue.received_confirmed_via}` : 'Dikonfirmasi'} oleh ${issue.received_confirmed_by} pada ${new Date(issue.received_confirmed_at).toLocaleString('id-ID')}`
                   : 'Produksi belum melakukan checklist penerimaan fisik material ini.'}
               </p>
             </div>

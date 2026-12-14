@@ -163,3 +163,14 @@ def test_sisa_di_layar_tidak_menghitung_dua_kali(client, auth_headers, pabrik):
     bon = _minta(client, auth_headers, pabrik, qty=10).get_json()['data']['id']
     _kirim_terima(client, auth_headers, pabrik, bon, 4)
     assert _sisa_di_layar(client, auth_headers, bon) == 6
+
+
+def test_terima_barang_sudah_menjadi_konfirmasi_penerimaan(client, auth_headers, pabrik):
+    """Bon 012/FNI/12/2026 sudah diterima lewat Terima Barang tapi layarnya masih
+    "Menunggu Konfirmasi Diterima" - layar hanya membaca tombol lama."""
+    bon = _minta(client, auth_headers, pabrik, qty=4).get_json()['data']['id']
+    _kirim_terima(client, auth_headers, pabrik, bon, 4)
+    d = client.get(f'/api/production/material-issues/{bon}', headers=auth_headers).get_json()['material_issue']
+    assert d['status'] == 'issued'
+    assert d['received_confirmed_at'] and d['received_confirmed_by']
+    assert d['received_confirmed_via'].endswith('-1')        # nomor Terima Barang: nomor kirim + "-1"
