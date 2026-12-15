@@ -332,7 +332,7 @@ const SalesOrderDetails: React.FC = () => {
               <p className="text-gray-900 dark:text-white">Rp {order.subtotal?.toLocaleString('id-ID') || '0'}</p>
             </div>
             <div>
-              <label className="text-sm font-medium text-gray-500 dark:text-gray-400">Tax Amount</label>
+              <label className="text-sm font-medium text-gray-500 dark:text-gray-400">PPN</label>
               <p className="text-gray-900 dark:text-white">Rp {order.tax_amount?.toLocaleString('id-ID') || '0'}</p>
             </div>
             <div>
@@ -366,11 +366,9 @@ const SalesOrderDetails: React.FC = () => {
                 <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
                   Unit Price
                 </th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
-                </th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
-                </th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">{t('common.total')}</th>
+                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Diskon</th>
+                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">PPN</th>
+                <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">Jumlah (DPP)</th>
               </tr>
             </thead>
             <tbody className="bg-white dark:bg-gray-800 divide-y divide-gray-200 dark:divide-gray-700">
@@ -427,13 +425,31 @@ const SalesOrderDetails: React.FC = () => {
                     {item.tax_amount ? ` (Rp ${item.tax_amount.toLocaleString('id-ID')})` : ''}
                   </td>
                   <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900 dark:text-white">
-                    Rp {item.total_price?.toLocaleString('id-ID') || '0'}
+                    {/* DPP: sesudah diskon, sebelum PPN. PPN-nya dijumlahkan di bawah. */}
+                    Rp {(item.dpp ?? item.total_price)?.toLocaleString('id-ID') || '0'}
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
+
+        {order.items?.length > 0 && order.total_amount != null && (
+          <dl className="ml-auto mt-4 grid w-full max-w-sm grid-cols-2 gap-y-1 text-sm text-gray-900 dark:text-white">
+            {([
+              ['Subtotal', order.subtotal],
+              ['Diskon', order.discount_amount],
+              ...(order.shipping_cost ? [['Ongkos kirim', order.shipping_cost]] : []),
+              ['PPN', order.tax_amount],
+              ['Total', order.total_amount],
+            ] as [string, number][]).map(([label, nilai]) => (
+              <div key={label} className={`contents ${label === 'Total' ? 'font-semibold' : ''}`}>
+                <dt>{label}</dt>
+                <dd className="text-right tabular-nums">Rp {(nilai || 0).toLocaleString('id-ID')}</dd>
+              </div>
+            ))}
+          </dl>
+        )}
 
         {(!order.items || order.items.length === 0) && (
           <div className="text-center py-8 text-gray-500 dark:text-gray-400">

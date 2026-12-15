@@ -60,6 +60,19 @@ def _apply_item_amounts(item, item_total, discount_percent, tax_percent):
     return item.total_price
 
 
+def _isi_diskon_dan_ppn_kepala(order):
+    """Isi discount_amount dan tax_amount di kepala SO dari baris-barisnya.
+
+    Keduanya dulu tidak pernah diisi, jadi cetakan dan layar menulis PPN Rp 0
+    padahal totalnya sudah termasuk PPN (2026-12-15). Panggil SESUDAH
+    _apply_shipping_amounts karena PPN ongkos kirim ikut dijumlahkan.
+    """
+    baris = SalesOrderItem.query.filter_by(order_id=order.id).all()
+    order.discount_amount = sum(float(b.discount_amount or 0) for b in baris)
+    order.tax_amount = (sum(float(b.tax_amount or 0) for b in baris)
+                        + float(order.shipping_tax_amount or 0))
+
+
 def _apply_shipping_amounts(order_or_quote):
     """Resolves shipping_tax_amount from shipping_cost + shipping_ppn_code
     (same Y/A/B/L rate map as product-level ppn_code, via
@@ -665,6 +678,7 @@ def create_sales_order_core(data, user_id, order_number=None):
     # discount+tax per _apply_item_amounts), taxed via its own
     # shipping_ppn_code since it isn't tied to any one product/ppn_code.
     order.total_amount = grand_total + _apply_shipping_amounts(order)
+    _isi_diskon_dan_ppn_kepala(order)
     return order
 
 
@@ -854,7 +868,11 @@ def get_order(id):
             'shipping_ppn_code': order.shipping_ppn_code,
             'shipping_tax_amount': float(order.shipping_tax_amount or 0),
             'subtotal': float(order.subtotal),
-            'tax_amount': float(order.tax_amount),
+            # Dihitung dari baris, bukan dari kolom kepala: SO sebelum 15 Des
+            # menyimpan 0 di kolom itu.
+            'discount_amount': sum(float(i.discount_amount or 0) for i in order.items),
+            'tax_amount': (sum(float(i.tax_amount or 0) for i in order.items)
+                           + float(order.shipping_tax_amount or 0)),
             'total_amount': float(order.total_amount),
             'notes': order.notes,
             # fix_report_3.md Fase 16 (2026-10-02): MRP shortage check at
@@ -876,7 +894,11 @@ def get_order(id):
                 'unit_price': float(i.unit_price),
                 'discount_percent': float(i.discount_percent or 0),
                 'discount_tiers': i.discount_tiers,
+                'discount_amount': float(i.discount_amount or 0),
                 'tax_percent': float(i.tax_percent or 0),
+                'tax_amount': float(i.tax_amount or 0),
+                # total_price termasuk PPN; dpp = sesudah diskon, sebelum PPN.
+                'dpp': float(i.total_price or 0) - float(i.tax_amount or 0),
                 'total_price': float(i.total_price)
             } for i in order.items]
         }), 200
@@ -1475,6 +1497,7 @@ def update_order(id):
 
             order.subtotal = subtotal
             order.total_amount = grand_total + _apply_shipping_amounts(order)
+            _isi_diskon_dan_ppn_kepala(order)
             db.session.flush()
         elif 'shipping_cost' in data or 'shipping_ppn_code' in data:
             # SAP-equivalence plan item #3 (2026-10-05): shipping_cost/
@@ -1487,6 +1510,7 @@ def update_order(id):
             # charge that has nothing to do with BOM material.
             item_grand_total = sum(float(it.total_price or 0) for it in order.items)
             order.total_amount = item_grand_total + _apply_shipping_amounts(order)
+            _isi_diskon_dan_ppn_kepala(order)
             db.session.flush()
 
         total_changed = items_changed or ('shipping_cost' in data) or ('shipping_ppn_code' in data)
@@ -2473,6 +2497,7 @@ def convert_quotation_to_order(id):
 
         order.subtotal = subtotal
         order.total_amount = grand_total + _apply_shipping_amounts(order)
+        _isi_diskon_dan_ppn_kepala(order)
 
         quotation.status = 'converted'
         quotation.converted_to_order_id = order.id

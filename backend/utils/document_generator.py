@@ -1327,8 +1327,15 @@ def build_so_document_data(so, printed_by=None, dengan_harga=True):
         po_sebelumnya = po_ini
         if dengan_harga:
             satu['unit_price_text'] = rp(it.unit_price)
-            satu['subtotal_text'] = rp(it.total_price)
+            # Sebelum PPN dan diskon, supaya kolomnya berjumlah sama dengan
+            # Subtotal; diskon dan PPN punya barisnya sendiri di bawah.
+            satu['subtotal_text'] = rp(float(it.total_price or 0) - float(it.tax_amount or 0)
+                                       + float(it.discount_amount or 0))
         baris.append(satu)
+    ongkir = float(so.shipping_cost or 0)
+    if dengan_harga and ongkir:
+        baris.append({'no': len(baris) + 1, 'code': '', 'item_name': 'Ongkos kirim', 'quantity': 1,
+                      'uom': '', 'po_number': '', 'unit_price_text': rp(ongkir), 'subtotal_text': rp(ongkir)})
 
     # Satu SO bisa melayani beberapa PO pelanggan - semuanya dicetak, karena
     # nomor itulah yang disebut pelanggan saat menagih (lihat SalesOrderCustomerPO).
@@ -1365,12 +1372,15 @@ def build_so_document_data(so, printed_by=None, dengan_harga=True):
         'company': get_company_context(),
     }
     if dengan_harga:
+        # Dijumlahkan dari baris: kolom kepala SO sebelum 15 Des berisi 0.
+        tarif = {float(it.tax_percent or 0) for it in so.items}
         data.update({
             'subtotal_label': 'Subtotal',
-            'subtotal_text': rp(so.subtotal),
-            'discount_text': rp(so.discount_amount),
-            'tax_label': 'PPN',
-            'tax_text': rp(so.tax_amount),
+            'subtotal_text': rp(float(so.subtotal or 0) + ongkir),
+            'discount_text': rp(sum(float(it.discount_amount or 0) for it in so.items)),
+            'tax_label': f'PPN {min(tarif):g}%' if len(tarif) == 1 and min(tarif) > 0 and not ongkir else 'PPN',
+            'tax_text': rp(sum(float(it.tax_amount or 0) for it in so.items)
+                           + float(so.shipping_tax_amount or 0)),
             'total_text': rp(total),
             'tax_note': '',
             'terbilang': (_terbilang(total).strip().capitalize() + ' rupiah') if total >= 1 else 'Nol rupiah',
