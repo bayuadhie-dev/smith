@@ -523,12 +523,18 @@ def _party_events(kind, party_id=None):
         if party_id:
             q = q.filter(Invoice.customer_id == party_id)
         for inv in q.all():
-            add(inv.customer_id, inv.invoice_date, 'invoice', inv.invoice_number, 'Faktur penjualan', _f(inv.total_amount), f'/app/finance/invoices/{inv.id}')
+            rate = _f(inv.exchange_rate) if (inv.currency or 'IDR') != 'IDR' else 1.0
+            add(inv.customer_id, inv.invoice_date, 'invoice', inv.invoice_number,
+                ('Invoice uang muka' if inv.is_down_payment else 'Faktur penjualan')
+                + (f' ({inv.currency} {_f(inv.total_amount):,.2f})' if rate != 1.0 else ''), _f(inv.total_amount) * rate, f'/app/finance/invoices/{inv.id}')
         pq = Payment.query.filter(Payment.customer_id.isnot(None), Payment.status != 'cancelled')
         if party_id:
             pq = pq.filter(Payment.customer_id == party_id)
         for p in pq.all():
-            add(p.customer_id, p.payment_date, 'payment', p.payment_number, 'Penerimaan pembayaran', -_f(p.amount), f'/app/finance/payments/{p.id}')
+            amount = _f(p.amount)
+            if p.allocations and (p.currency or 'IDR') != 'IDR':
+                amount = sum(_f(a.amount) * (_f(a.invoice.exchange_rate) if a.invoice else 1.0) for a in p.allocations)
+            add(p.customer_id, p.payment_date, 'payment', p.payment_number, 'Penerimaan pembayaran', -amount, f'/app/finance/payments/{p.id}')
         from models.returns import CustomerReturn
         rq = db.session.query(AccountingEntry, CustomerReturn).join(CustomerReturn, CustomerReturn.id == AccountingEntry.reference_id).filter(
             AccountingEntry.reference_type == 'sales_return', AccountingEntry.status == 'posted', AccountingEntry.credit_amount > 0)
@@ -730,7 +736,7 @@ def vat_summary():
         rate = _f(inv.exchange_rate) if (inv.currency or 'IDR') != 'IDR' else 1.0
         if _f(inv.tax_amount) == 0:
             continue
-        base = (_f(inv.subtotal) - _f(inv.discount_amount)) * rate
+        base = inv.dpp * rate
         m = months[inv.invoice_date.month]
         if inv.invoice_type == 'sales':
             m['output_base'] += base; m['output_vat'] += _f(inv.tax_amount) * rate; m['output_count'] += 1
@@ -774,7 +780,7 @@ def vat_detail():
             continue
         rows.append({'invoice_id': inv.id, 'invoice_number': inv.invoice_number, 'invoice_date': inv.invoice_date.isoformat(),
                      'party_name': party.company_name if party else None, 'tax_id': getattr(party, 'tax_id', None),
-                     'base': round((_f(inv.subtotal) - _f(inv.discount_amount)) * rate, 2), 'vat': round(vat, 2),
+                     'base': round(inv.dpp * rate, 2), 'vat': round(vat, 2),
                      'url': ('/app/finance/invoices/' if inv_type == 'sales' else '/app/purchasing/invoices/') + str(inv.id)})
     totals = {'base': round(sum(r['base'] for r in rows), 2), 'vat': round(sum(r['vat'] for r in rows), 2)}
     if _wants_xlsx():

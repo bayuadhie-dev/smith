@@ -119,12 +119,81 @@ def get_invoices():
                 'total_amount': float(i.total_amount),
                 'paid_amount': float(i.paid_amount),
                 'balance_due': float(i.balance_due),
+                'due_date': i.due_date.isoformat() if i.due_date else None,
+                'currency': i.currency or 'IDR',
+                'is_down_payment': bool(i.is_down_payment),
+                'customer_name': i.customer.company_name if i.customer else None,
+                'supplier_name': i.supplier.company_name if i.supplier else None,
                 'status': i.status
             } for i in invoices.items],
             'total': invoices.total
         }), 200
     except Exception as e:
         return jsonify({'error': str(e)}), 500
+
+def _rincian_uang_muka(invoice):
+    from utils import uang_muka_penjualan as um
+    if invoice.invoice_type != 'sales':
+        return {}
+    if invoice.is_down_payment:
+        return {'down_payment_remaining': um.sisa(invoice)[0] if invoice.status != 'cancelled' else 0,
+                'used_in': [{'invoice_id': u.invoice_id, 'invoice_number': u.invoice.invoice_number,
+                             'amount': float(u.amount)} for u in um.dipakai_di(invoice.id)]}
+    return {'down_payments': [{'dp_invoice_id': u.dp_invoice_id, 'invoice_number': u.dp_invoice.invoice_number,
+                               'amount': float(u.amount), 'tax_amount': float(u.tax_amount or 0)}
+                              for u in um.pemakaian(invoice.id)]}
+
+
+@finance_bp.route('/down-payment-invoices', methods=['POST'])
+@jwt_required()
+@require_permission('finance.create', 'invoices.create')
+def create_down_payment_invoice():
+    """Terbitkan invoice uang muka (DP) pelanggan beserta jurnalnya."""
+    from utils import uang_muka_penjualan as um
+    try:
+        inv = um.buat_invoice_dp(request.get_json() or {}, get_jwt_identity())
+        db.session.commit()
+        return jsonify({'message': f'Invoice DP {inv.invoice_number} terbit', 'invoice_id': inv.id,
+                        'invoice_number': inv.invoice_number, 'total_amount': float(inv.total_amount)}), 201
+    except InvoiceInputError as e:
+        db.session.rollback()
+        return jsonify({'error': str(e)}), e.status
+    except Exception as e:
+        db.session.rollback()
+        return jsonify({'error': str(e)}), 500
+
+
+@finance_bp.route('/down-payment-invoices/available', methods=['GET'])
+@jwt_required()
+@require_permission('finance.view', 'invoices.view')
+def available_down_payments():
+    """Uang muka pelanggan yang masih bersisa, untuk dipilih di faktur penjualan."""
+    from utils import uang_muka_penjualan as um
+    customer_id = request.args.get('customer_id', type=int)
+    if not customer_id:
+        return jsonify({'error': 'customer_id wajib diisi'}), 400
+    return jsonify({'down_payments': um.tersedia(customer_id)}), 200
+
+
+@finance_bp.route('/down-payment-invoices/basis', methods=['GET'])
+@jwt_required()
+@require_permission('finance.view', 'invoices.view')
+def down_payment_basis():
+    """Nilai SO sebagai dasar DP dan kurs berjalan mata uang yang dipilih."""
+    from models.sales import SalesOrder
+    from utils import uang_muka_penjualan as um
+    hasil = {'sales_order': None, 'exchange_rate': 1.0}
+    if request.args.get('sales_order_id', type=int):
+        so = db.session.get(SalesOrder, request.args.get('sales_order_id', type=int))
+        if not so:
+            return jsonify({'error': 'Sales Order tidak ditemukan'}), 404
+        hasil['sales_order'] = um.rincian_so(so)
+    ccy = (request.args.get('currency') or 'IDR').upper()
+    if ccy != 'IDR':
+        from utils.exchange_rates import get_current_rate
+        hasil['exchange_rate'] = get_current_rate(f'{ccy}_IDR') if ccy in um.MATA_UANG else None
+    return jsonify(hasil), 200
+
 
 @finance_bp.route('/invoices/<int:id>', methods=['GET'])
 @jwt_required()
@@ -220,6 +289,14 @@ def get_invoice(id):
                 'balance_due': float(invoice.balance_due) if invoice.balance_due else 0,
                 'status': invoice.status,
                 'notes': invoice.notes,
+                'payment_terms': invoice.payment_terms,
+                'sales_order_id': invoice.sales_order_id,
+                'customer_name': invoice.customer.company_name if invoice.customer else None,
+                'currency': invoice.currency or 'IDR',
+                'exchange_rate': float(invoice.exchange_rate or 1),
+                'is_down_payment': bool(invoice.is_down_payment),
+                'down_payment_amount': float(invoice.down_payment_amount or 0),
+                **_rincian_uang_muka(invoice),
                 'items': [{
                     'id': item.id,
                     'line_number': item.line_number,
@@ -351,9 +428,9 @@ def export_efaktur_keluaran():
             ws.cell(row=row_idx, column=8, value=buyer_npwp)
             ws.cell(row=row_idx, column=9, value=customer.company_name if customer else '')
             ws.cell(row=row_idx, column=10, value=(customer.billing_address if customer else '') or '')
-            # DPP = subtotal setelah diskon (PPN dihitung dari nilai ini).
-            ws.cell(row=row_idx, column=11, value=float((inv.subtotal or 0) - (inv.discount_amount or 0)))
-            ws.cell(row=row_idx, column=12, value=float(inv.tax_amount or 0))
+            # DPP = subtotal setelah diskon dan uang muka (PPN dihitung dari nilai ini).
+            ws.cell(row=row_idx, column=11, value=round(inv.dpp * _kurs_jual(inv), 2))
+            ws.cell(row=row_idx, column=12, value=round(float(inv.tax_amount or 0) * _kurs_jual(inv), 2))
             ws.cell(row=row_idx, column=13, value=0)
             row_idx += 1
 
@@ -416,7 +493,7 @@ def export_efaktur_retur():
             if not ret:
                 continue
             customer = db.session.get(Customer, ret.customer_id) if ret.customer_id else None
-            invoice = Invoice.query.filter_by(sales_order_id=ret.sales_order_id, invoice_type='sales').order_by(Invoice.id.desc()).first() if ret.sales_order_id else None
+            invoice = Invoice.query.filter_by(sales_order_id=ret.sales_order_id, invoice_type='sales', is_down_payment=False).order_by(Invoice.id.desc()).first() if ret.sales_order_id else None
             ws.append([ret.return_number, ret.return_date, invoice.invoice_number if invoice else '',
                        (customer.tax_id if customer else '') or '', customer.company_name if customer else '',
                        round(amounts['dpp'], 2), round(amounts['ppn'], 2)])
@@ -487,8 +564,23 @@ def create_invoice_core(data, user_id, commit=True):
     dokumen yang sudah terposting tidak ditimpa diam-diam, jejaknya tetap ada.
     """
 
+    from utils import uang_muka_penjualan as um
+
     replace_id = data.get('replace_invoice_id')
     if replace_id:
+        lama = db.session.get(Invoice, replace_id)
+        if lama is not None and lama.invoice_type == 'sales':
+            if lama.is_down_payment:
+                raise InvoiceInputError('Invoice DP tidak bisa diubah. Batalkan, lalu buat yang baru.')
+            # Layar Ubah tidak mengirim uang muka dan kursnya; tanpa ini satu kali
+            # mengubah faktur akan menghilangkan potongan uang mukanya diam-diam.
+            if 'down_payments' not in data:
+                data['down_payments'] = [{'dp_invoice_id': u.dp_invoice_id, 'amount': float(u.amount)}
+                                         for u in um.pemakaian(lama.id)]
+            if not data.get('currency'):
+                data['currency'] = lama.currency
+            if data['currency'] == lama.currency and not data.get('exchange_rate'):
+                data['exchange_rate'] = float(lama.exchange_rate or 1)
         invoice_number = _void_for_replacement(replace_id, data, user_id)
     else:
         invoice_number = generate_number_v2('invoice', 'INV', Invoice, 'invoice_number')
@@ -511,7 +603,11 @@ def create_invoice_core(data, user_id, commit=True):
         sales_order_id=data.get('sales_order_id'),
         created_by=user_id
     )
-    
+    kurs = 1.0
+    if data['invoice_type'] == 'sales':
+        invoice.currency, kurs = um.mata_uang_dan_kurs(data)
+        invoice.exchange_rate = kurs
+
     db.session.add(invoice)
     db.session.flush()
     
@@ -545,6 +641,11 @@ def create_invoice_core(data, user_id, commit=True):
 
         explicit_item_tax = item_data.get('tax_amount', 0)
         item_tax = explicit_item_tax
+        if explicit_item_tax:
+            # PPN yang dikirim per baris ikut dihitung. Dulu hanya disimpan di
+            # barisnya sedangkan kepala faktur memakai tax_rate, jadi faktur yang
+            # diubah lewat layar Ubah kehilangan PPN-nya (2026-12-15).
+            any_item_ppn_resolved = True
         if not explicit_item_tax and item_data.get('product_id'):
             # No manual tax_amount given for this line - derive the rate from
             # the product's own ppn_code (Y/A/B/L = 11%/1.1%/1.2%/12%) instead
@@ -584,12 +685,27 @@ def create_invoice_core(data, user_id, commit=True):
         taxable_amount = subtotal - discount_amount
         tax_amount = taxable_amount * (tax_rate / 100) if tax_rate else 0
     
+    # Uang muka yang dipilih memotong DPP, dan PPN-nya yang sudah difakturkan di
+    # invoice DP ikut dikurangkan - sisanya yang ditagih di faktur ini.
+    uang_muka, rincian_um = 0.0, []
+    if data.get('down_payments') and invoice.invoice_type == 'sales':
+        uang_muka, ppn_um, rincian_um = um.pakai(invoice, data['down_payments'], user_id)
+        if uang_muka > float(subtotal) - float(discount_amount or 0) + 0.005:
+            raise InvoiceInputError('Uang muka yang dipakai melebihi nilai faktur')
+        tax_amount = round(float(tax_amount) - ppn_um, 2)
+        if tax_amount < -1:
+            raise InvoiceInputError('PPN uang muka lebih besar daripada PPN faktur ini. Periksa tarif PPN-nya.')
+        tax_amount = max(tax_amount, 0)
+    invoice.down_payment_amount = uang_muka
+
     invoice.subtotal = subtotal
     invoice.discount_amount = discount_amount
     # tax_rate is not a field on Invoice model — used only for calculation
     invoice.tax_amount = tax_amount
-    invoice.total_amount = subtotal - discount_amount + tax_amount
+    invoice.total_amount = subtotal - discount_amount - uang_muka + tax_amount
     invoice.balance_due = invoice.total_amount
+    if uang_muka and float(invoice.total_amount) <= 0.005:
+        invoice.status = 'paid'     # seluruhnya sudah ditagih lewat invoice DP
     invoice.payment_terms = data.get('payment_terms')
     invoice.notes = data.get('notes')
     db.session.flush()
@@ -685,12 +801,22 @@ def create_invoice_core(data, user_id, commit=True):
                     'description': f'Diskon Penjualan - {invoice_number}',
                 })
 
+        akun_um = um.akun_uang_muka(invoice.currency) if rincian_um else None
+        for dpp_um, kurs_um, nomor_um in rincian_um:
+            journal_lines.append({
+                'account_id': akun_um,
+                'debit': round(dpp_um * kurs_um, 2) if kurs != 1 else dpp_um,
+                'credit': 0,
+                'description': f'Pemakaian uang muka {nomor_um} - {invoice_number}',
+                'uang_muka': dpp_um,
+            })
+
         # Balance the journal against tax/discount deltas if subtotal of
         # credit lines doesn't already equal total_amount (tax_amount is
         # added on top of item lines, so route it to PPN Keluaran if set,
         # otherwise fold it into the last sales line to keep balance).
         credit_sum = sum(l['credit'] for l in journal_lines)
-        debit_sum = sum(l['debit'] for l in journal_lines)
+        debit_sum = sum(l.get('uang_muka', l['debit']) for l in journal_lines)
         imbalance = round(debit_sum - credit_sum, 2)
         if abs(imbalance) > 0.01:
             from models.finance import TaxAccountSettings
@@ -709,6 +835,13 @@ def create_invoice_core(data, user_id, commit=True):
                         line['credit'] += imbalance
                         break
 
+        if kurs != 1:
+            from models.finance import TaxAccountSettings
+            um.ke_rupiah(journal_lines, kurs, rincian_um, akun_um,
+                         get_or_create_singleton(TaxAccountSettings, commit=False).akun_ppn_keluaran_id)
+        journal_lines = [{k: v for k, v in l.items() if k != 'uang_muka'}
+                         for l in journal_lines if l['debit'] or l['credit']]
+
         pending = PendingJournalEntry(
             workflow_id=None,
             entry_date=invoice.invoice_date.date() if hasattr(invoice.invoice_date, 'date') else invoice.invoice_date,
@@ -726,7 +859,8 @@ def create_invoice_core(data, user_id, commit=True):
         # Auto-apply any available customer deposit balance, then post
         # the reversal journal (deposit liability -> piutang) for
         # whatever amount was actually applied.
-        deposit_applied = apply_customer_deposit(invoice)
+        # Saldo lama ini dalam Rupiah dan tidak dipakai di faktur valas.
+        deposit_applied = apply_customer_deposit(invoice) if invoice.currency == 'IDR' else 0
         if deposit_applied > 0:
             sales_settings = get_or_create_singleton(SalesAccountSettings, commit=commit)
             if sales_settings.akun_uang_muka_pelanggan_id:
@@ -1243,7 +1377,10 @@ def create_payment_core(data, user_id, commit=True):
                     inv.paid_amount = 0
                     inv.status = 'sent' if inv.invoice_type == 'sales' else 'draft'
                 if inv.invoice_type == 'sales':
-                    lines.append({'account_id': resolve_accounts_receivable(inv.customer_id), 'debit': -amt if amt < 0 else 0, 'credit': amt if amt > 0 else 0,
+                    # Piutang valas dibukukan dalam Rupiah dengan kurs faktur, sama seperti hutang valas.
+                    ar_idr = round(amt * float(inv.exchange_rate or 1), 2) if (inv.currency or 'IDR') != 'IDR' else amt
+                    ap_idr_total += ar_idr
+                    lines.append({'account_id': resolve_accounts_receivable(inv.customer_id), 'debit': -ar_idr if ar_idr < 0 else 0, 'credit': ar_idr if ar_idr > 0 else 0,
                                   'description': f'Pelunasan piutang - {inv.invoice_number}' if amt > 0 else f'Pembalikan pelunasan piutang - {inv.invoice_number}'})
                 else:
                     # Hutang valas dibukukan dalam Rupiah dengan kurs saat faktur; amt ada dalam mata uang faktur.
@@ -1307,7 +1444,10 @@ def create_payment_core(data, user_id, commit=True):
                 total = round(float(data['amount_idr']), 2)
             else:
                 total = ap_idr_total
-            fx_line = fx_difference_line(total, ap_idr_total, f'Selisih kurs pelunasan - {payment.payment_number}')
+            # Penerimaan: uang masuk lebih besar dari piutang = laba, kebalikan dari pembayaran.
+            fx_line = (fx_difference_line(ap_idr_total, total, f'Selisih kurs penerimaan - {payment.payment_number}')
+                       if is_receipt else
+                       fx_difference_line(total, ap_idr_total, f'Selisih kurs pelunasan - {payment.payment_number}'))
             if fx_line:
                 lines.append(fx_line)
         elif data.get('amount_idr') is not None:
@@ -1367,6 +1507,17 @@ def _void_invoice_core(invoice, user_id, reason):
                      'ditutup (period-close). Tidak bisa void invoice di periode ini.', 400)
 
 
+
+    if invoice.invoice_type == 'sales':
+        from utils import uang_muka_penjualan as um
+        dipakai = um.dipakai_di(invoice.id)
+        if dipakai:
+            nomor = ', '.join(sorted({u.invoice.invoice_number for u in dipakai}))
+            return (f'Invoice DP ini sudah dipotongkan di faktur {nomor}. Batalkan faktur itu dulu.', 400)
+        # Uang muka yang dipakai faktur ini kembali tersedia.
+        for u in um.pemakaian(invoice.id):
+            db.session.delete(u)
+        db.session.flush()
 
     reverse_accounting_entries(
         reference_type=invoice_transaction_type,
@@ -1674,6 +1825,7 @@ def get_unpaid_invoices():
                 'total_amount': float(i.total_amount),
                 'paid_amount': float(i.paid_amount),
                 'balance_due': float(i.balance_due),
+                'currency': i.currency or 'IDR',
                 'status': i.status
             } for i in invoices]
         }), 200
@@ -1711,6 +1863,11 @@ def _open_invoices_response(kind):
 
     def agg(*conds):
         return db.session.query(func.count(Invoice.id), func.coalesce(func.sum(Invoice.balance_due), 0)).filter(*open_, *conds).one()
+    if kind == 'sales':
+        # Faktur valas dijumlahkan dalam Rupiah.
+        def agg(*conds):
+            return db.session.query(func.count(Invoice.id), func.coalesce(func.sum(
+                Invoice.balance_due * func.coalesce(Invoice.exchange_rate, 1)), 0)).filter(*open_, *conds).one()
     all_n, all_sum = agg()
     over_n, over_sum = agg(Invoice.due_date < today)
     week_n, week_sum = agg(Invoice.due_date >= today, Invoice.due_date <= week)
@@ -1727,6 +1884,7 @@ def _open_invoices_response(kind):
             'due_date': i.due_date.isoformat() if i.due_date else None,
             'total_amount': float(i.total_amount or 0), 'paid_amount': float(i.paid_amount or 0),
             'balance_due': float(i.balance_due or 0),
+            'currency': i.currency or 'IDR', 'is_down_payment': bool(i.is_down_payment),
             'days_overdue': (today - i.due_date).days if i.due_date and today > i.due_date else 0,
             'status': i.status,
         })
@@ -2325,6 +2483,11 @@ def _tax_type_label(transaction_type, tax_type):
     return tax_type or transaction_type
 
 
+def _kurs_jual(inv):
+    """Pengali ke Rupiah untuk faktur penjualan valas."""
+    return float(inv.exchange_rate or 1) if inv.invoice_type == 'sales' and (inv.currency or 'IDR') != 'IDR' else 1.0
+
+
 def _invoice_vat_rows(period):
     """PPN yang berasal dari faktur pada periode 'YYYY-MM' (keluaran dari faktur
     penjualan, masukan dari faktur pembelian), supaya halaman Pajak sama dengan
@@ -2353,10 +2516,9 @@ def _invoice_vat_rows(period):
             'tax_type': 'PPN',
             'type': 'VAT Output' if inv.invoice_type == 'sales' else 'VAT Input',
             'description': f"{'Faktur penjualan' if inv.invoice_type == 'sales' else 'Faktur pembelian'} {inv.invoice_number}",
-            'base_amount': float((inv.subtotal or 0) - (inv.discount_amount or 0)),
-            'tax_rate': round(float(inv.tax_amount or 0) / float((inv.subtotal or 0) - (inv.discount_amount or 0)) * 100, 2)
-                        if (inv.subtotal or 0) - (inv.discount_amount or 0) else 0,
-            'tax_amount': float(inv.tax_amount or 0),
+            'base_amount': inv.dpp * _kurs_jual(inv),
+            'tax_rate': round(float(inv.tax_amount or 0) / inv.dpp * 100, 2) if inv.dpp else 0,
+            'tax_amount': float(inv.tax_amount or 0) * _kurs_jual(inv),
             'status': 'auto',
             'source': 'invoice',
         })
@@ -3059,6 +3221,7 @@ def get_sales_report():
             Invoice.invoice_type == 'sales',
             Invoice.customer_id.isnot(None),
             Invoice.status != 'cancelled',
+            Invoice.is_down_payment.is_(False),     # uang muka bukan penjualan
             Invoice.invoice_date >= date_from,
             Invoice.invoice_date <= date_to,
         ).order_by(Invoice.invoice_date.asc()).all()
@@ -3079,8 +3242,8 @@ def get_sales_report():
             # actually the NET amount mislabeled as gross - caught because
             # the rekonsiliasi block's GL-balance total didn't match the
             # row total by exactly the missing discount.
-            penjualan = sum(float(item.quantity) * float(item.unit_price) for item in inv.items)
-            diskon = penjualan - float(inv.subtotal or 0)
+            penjualan = sum(float(item.quantity) * float(item.unit_price) for item in inv.items) * _kurs_jual(inv)
+            diskon = penjualan - float(inv.subtotal or 0) * _kurs_jual(inv)
             diskon_percent = round((diskon / penjualan) * 100, 2) if penjualan else 0.0
 
             shipping_order_ids = [so.id for so in ShippingOrder.query.filter_by(invoice_id=inv.id).all()]
@@ -3206,8 +3369,8 @@ def get_sales_report_by_product():
         by_product = {}
         for item, inv in items:
             pid = item.product_id
-            gross = float(item.quantity) * float(item.unit_price)
-            net = float(item.total_amount or 0)
+            gross = float(item.quantity) * float(item.unit_price) * _kurs_jual(inv)
+            net = float(item.total_amount or 0) * _kurs_jual(inv)
             diskon = gross - net
             slot = by_product.setdefault(pid, {
                 'product_id': pid,
@@ -3627,7 +3790,7 @@ def get_dashboard_kpis():
         total_revenue = _classified_balance_in_range('revenue')
         total_expenses = _classified_balance_in_range('expense')
 
-        accounts_receivable = float(db.session.query(func.sum(Invoice.balance_due)).filter(
+        accounts_receivable = float(db.session.query(func.sum(Invoice.balance_due * func.coalesce(Invoice.exchange_rate, 1))).filter(
             Invoice.invoice_type == 'sales',
             Invoice.balance_due > 0,
             Invoice.status != 'cancelled'
@@ -4429,7 +4592,8 @@ def update_product_account_overrides(product_id):
 
 
 # ============ SINGLE-ROW SETTINGS TABS (Penjualan/Pembelian/Pajak/Perusahaan/Persediaan) ============
-_SALES_SETTINGS_FIELDS = ['akun_uang_muka_pelanggan_id']
+_SALES_SETTINGS_FIELDS = ['akun_uang_muka_pelanggan_id', 'akun_uang_muka_pelanggan_usd_id',
+                          'akun_uang_muka_pelanggan_cny_id']
 _PURCHASE_SETTINGS_FIELDS = ['akun_selisih_pembelian_id', 'akun_perintah_pembayaran_id']
 _TAX_SETTINGS_FIELDS = ['akun_ppn_keluaran_id', 'akun_ppn_masukan_id', 'akun_pph22_id', 'akun_pph23_id']
 _COMPANY_SETTINGS_FIELDS = ['akun_ekuitas_id', 'akun_laba_ditahan_id', 'exchange_rate_refresh_enabled']

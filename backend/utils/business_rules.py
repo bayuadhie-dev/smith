@@ -203,7 +203,7 @@ class BusinessRules:
             from models.finance import Invoice
 
             credit_limit = customer.credit_limit or 0
-            current_balance = db.session.query(func.coalesce(func.sum(Invoice.balance_due), 0)).filter(
+            current_balance = db.session.query(func.coalesce(func.sum(Invoice.balance_due * func.coalesce(Invoice.exchange_rate, 1)), 0)).filter(
                 Invoice.customer_id == customer_id,
                 Invoice.invoice_type == 'sales',
                 Invoice.status.in_(['sent', 'partial', 'overdue'])

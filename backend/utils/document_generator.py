@@ -415,11 +415,31 @@ def generate_invoice_document(invoice_id, user_id):
     }.get(invoice.status, invoice.status)
 
     total = float(invoice.total_amount or 0)
+    ccy = (invoice.currency or 'IDR').upper()
+    sebutan = {'IDR': 'rupiah', 'USD': 'dolar Amerika Serikat', 'CNY': 'yuan'}.get(ccy, ccy)
+    sen = round((total - int(total)) * 100) if ccy != 'IDR' else 0
+    terbilang = ((_terbilang(total).strip().capitalize() + (f' dan {sen}/100' if sen else '') + f' {sebutan}')
+                 if total >= 1 else f'Nol {sebutan}')
+
+    def nilai(v):
+        # Tata letaknya menulis 'Rp' dan membulatkan; valas dikirim sudah jadi teks.
+        v = float(v or 0)
+        return v if ccy == 'IDR' else f'{ccy} ' + f'{v:,.2f}'.replace(',', '_').replace('.', ',').replace('_', '.')
+
+    uang_muka = float(invoice.down_payment_amount or 0)
+    catatan = invoice.notes or ''
+    if uang_muka:
+        from utils.uang_muka_penjualan import pemakaian
+        catatan = '\n'.join(x for x in [catatan, 'Dipotong uang muka: ' + ', '.join(
+            u.dp_invoice.invoice_number for u in pemakaian(invoice.id))] if x)
+    keterangan = [f'Status: {status_label}'] if not invoice.is_down_payment else ['INVOICE UANG MUKA (DP)']
+    if ccy != 'IDR':
+        keterangan.append(f'Mata Uang: {ccy}')
     document_data = {
         'document_number': invoice.invoice_number,
         'hdr_no': f'No. {invoice.invoice_number}',
         'hdr_date': f"Tanggal: {invoice.invoice_date.strftime('%d-%m-%Y') if invoice.invoice_date else ''}",
-        'hdr_extra': f'Status: {status_label}',
+        'hdr_extra': ' | '.join(keterangan),
         'document_date': invoice.invoice_date.strftime('%d-%m-%Y') if invoice.invoice_date else '',
         'due_date': invoice.due_date.strftime('%d-%m-%Y') if invoice.due_date else '',
         'po_number': sales_order.customer_po_number if sales_order and sales_order.customer_po_number else '',
@@ -428,15 +448,16 @@ def generate_invoice_document(invoice_id, user_id):
         'customer_name': customer.company_name if customer else '',
         'customer_address': customer.billing_address if customer else '',
         'payment_terms': invoice.payment_terms or '',
-        'notes': invoice.notes or '',
-        'gross': gross,
-        'discount_total': sum(i['discount'] for i in line_items),
-        'subtotal': float(invoice.subtotal or 0),
-        'tax_amount': float(invoice.tax_amount or 0),
-        'total_amount': total,
-        'paid_amount': float(invoice.paid_amount or 0),
-        'balance_due': float(invoice.balance_due or 0),
-        'terbilang': (_terbilang(total).strip().capitalize() + ' rupiah') if total >= 1 else 'Nol rupiah',
+        'notes': catatan,
+        'gross': nilai(gross),
+        'discount_total': nilai(sum(i['discount'] for i in line_items)),
+        'subtotal': nilai(invoice.subtotal),
+        'down_payment_amount': nilai(uang_muka),
+        'tax_amount': nilai(invoice.tax_amount),
+        'total_amount': nilai(total),
+        'paid_amount': nilai(invoice.paid_amount),
+        'balance_due': nilai(invoice.balance_due),
+        'terbilang': terbilang,
         'line_items': line_items,
         'company': get_company_context(),
     }

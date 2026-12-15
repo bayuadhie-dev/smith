@@ -1606,6 +1606,7 @@ def get_analytics_timeline():
             InvoiceItem, InvoiceItem.invoice_id == Invoice.id
         ).filter(
             Invoice.invoice_type == 'sales',
+            Invoice.is_down_payment.is_(False),
             Invoice.status.notin_(['draft', 'cancelled']),
             Invoice.invoice_date >= start_date.date()
         ).group_by(
@@ -1622,6 +1623,7 @@ def get_analytics_timeline():
             InvoiceItem, InvoiceItem.invoice_id == Invoice.id
         ).filter(
             Invoice.invoice_type == 'sales',
+            Invoice.is_down_payment.is_(False),
             Invoice.status.notin_(['draft', 'cancelled']),
             Invoice.invoice_date >= start_date.date()
         ).group_by(Invoice.invoice_date).all()

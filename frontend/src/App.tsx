@@ -102,6 +102,7 @@ const SalesDashboard = lazy(() => muat(() => import('./pages/Sales/SalesDashboar
 const SalesForecastList = lazy(() => muat(() => import('./pages/Sales/SalesForecastList')))
 const SalesForecastGrid = lazy(() => muat(() => import('./pages/Sales/SalesForecastGrid')))
 const SalesInvoiceForm = lazy(() => muat(() => import('./pages/Sales/InvoiceForm')))
+const DownPaymentInvoiceForm = lazy(() => muat(() => import('./pages/Sales/DownPaymentInvoiceForm')))
 const SalesInvoiceFormNew = lazy(() => muat(() => import('./pages/Sales/SalesInvoiceFormNew')))
 const SupplierList = lazy(() => muat(() => import('./pages/Purchasing/SupplierList')))
 const SupplierForm = lazy(() => muat(() => import('./pages/Purchasing/SupplierForm')))
@@ -611,6 +612,7 @@ function AppChildRoutes() {
                 <Route path="sales/forecasts/:id" element={<SalesForecastGrid />} />
                 <Route path="sales/invoices" element={<Navigate to="/app/finance/invoices?scope=sales" replace />} />
                 <Route path="sales/invoices/new" element={<SalesInvoiceFormNew />} />
+                <Route path="sales/down-payments/new" element={<DownPaymentInvoiceForm />} />
                 <Route path="sales/invoices/:id/edit" element={<SalesInvoiceForm />} />
                 <Route path="sales/invoices/:id" element={<SalesInvoiceDetail />} />
 

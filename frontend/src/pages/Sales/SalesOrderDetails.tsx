@@ -477,6 +477,12 @@ const SalesOrderDetails: React.FC = () => {
               label="Cetak Pesanan Penjualan"
             />
           </div>
+          {!['draft', 'cancelled'].includes(String(order.status || '').toLowerCase()) && (
+            <div>
+              <label className="mb-2 block text-sm font-medium text-gray-500 dark:text-gray-400">Uang Muka</label>
+              <Link className="btn-secondary inline-flex" to={`/app/sales/down-payments/new?sales_order_id=${order.id}`}>Buat Invoice DP</Link>
+            </div>
+          )}
           <div>
             <label className="mb-2 block text-sm font-medium text-gray-500 dark:text-gray-400">Cetak untuk Produksi</label>
             <p className="mb-2 text-xs text-gray-400">

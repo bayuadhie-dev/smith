@@ -626,7 +626,7 @@ def get_module_summaries():
         def keuangan():
             from utils.finance_helpers import get_cash_balance_as_of
             kas = get_cash_balance_as_of(today)
-            ar = db.session.query(func.sum(Invoice.balance_due)).filter(
+            ar = db.session.query(func.sum(Invoice.balance_due * func.coalesce(Invoice.exchange_rate, 1))).filter(
                 Invoice.invoice_type == 'sales', Invoice.balance_due > 0, Invoice.status.notin_(['draft', 'cancelled'])).scalar()
             ap = db.session.query(func.sum(Invoice.balance_due)).filter(
                 Invoice.invoice_type == 'purchase', Invoice.balance_due > 0, Invoice.status.notin_(['draft', 'cancelled'])).scalar()

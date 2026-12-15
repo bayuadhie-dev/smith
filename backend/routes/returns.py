@@ -417,10 +417,14 @@ def _post_disposition_gl(disposition, return_item, customer_return, user_id):
     ppn_ratio = 0.0
     if customer_return.sales_order_id:
         invoice = Invoice.query.filter_by(
-            sales_order_id=customer_return.sales_order_id, invoice_type='sales'
+            sales_order_id=customer_return.sales_order_id, invoice_type='sales', is_down_payment=False
         ).order_by(Invoice.id.desc()).first()
         if invoice and invoice.subtotal and float(invoice.subtotal) > 0:
-            ppn_ratio = float(invoice.tax_amount or 0) / float(invoice.subtotal)
+            # PPN yang sudah ditagih di invoice DP dihitung kembali; tanpa itu
+            # rasionya terlalu kecil di faktur yang dipotong uang muka.
+            from utils.uang_muka_penjualan import pemakaian
+            ppn = float(invoice.tax_amount or 0) + sum(float(u.tax_amount or 0) for u in pemakaian(invoice.id))
+            ppn_ratio = ppn / float(invoice.subtotal)
 
     journal_lines = []
     sales_return_account_id = resolve_account('akun_retur_penjualan_id', product_id=return_item.product_id)
@@ -490,7 +494,7 @@ def _post_disposition_gl(disposition, return_item, customer_return, user_id):
     related_invoice = None
     if customer_return.sales_order_id:
         related_invoice = Invoice.query.filter_by(
-            sales_order_id=customer_return.sales_order_id, invoice_type='sales'
+            sales_order_id=customer_return.sales_order_id, invoice_type='sales', is_down_payment=False
         ).order_by(Invoice.id.desc()).first()
     credit_customer_for_return(related_invoice, customer_return.customer_id, total_ar, customer_return.id,
                                customer_return.return_date, user_id)

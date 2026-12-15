@@ -2,10 +2,12 @@ import DocActions from '../../components/DocActions'
 import RiwayatPanel from '../../components/RiwayatPanel'
 import AttachmentsPanel from '../../components/AttachmentsPanel'
 import React, { useEffect, useState } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { Link, useParams, useNavigate } from 'react-router-dom';
 import axiosInstance from '../../utils/axiosConfig';
 import { DetailSkeleton } from '../../components/ui/Skeleton'
 import { kembali } from '../../utils/kembali'
+import DocumentGenerateButton from '../../components/DocumentGenerateButton'
+import { uang } from '../../utils/uangMuka'
 
 interface SalesInvoiceItem {
   id: number;
@@ -31,6 +33,14 @@ interface SalesInvoiceDetailData {
   balance_due: number;
   status: string;
   notes: string | null;
+  customer_name?: string | null;
+  currency: string;
+  exchange_rate: number;
+  is_down_payment: boolean;
+  down_payment_amount: number;
+  down_payment_remaining?: number;
+  used_in?: { invoice_id: number; invoice_number: string; amount: number }[];
+  down_payments?: { dp_invoice_id: number; invoice_number: string; amount: number }[];
   items: SalesInvoiceItem[];
 }
 
@@ -82,10 +92,10 @@ const SalesInvoiceDetail: React.FC = () => {
         &larr; Kembali
       </button>
 
-      <div className="fn-label mb-1.5">FINANCE · FAKTUR PENJUALAN</div>
+      <div className="fn-label mb-1.5">FINANCE · {data.is_down_payment ? 'INVOICE UANG MUKA (DP)' : 'FAKTUR PENJUALAN'}</div>
       <h1 className="text-[28px] font-semibold text-gray-900 dark:text-white mb-1 tracking-tight leading-tight">{data.invoice_number}</h1>
       <p className="text-sm text-gray-500 dark:text-gray-400 mb-6">{data.work_order_number ? `WO: ${data.work_order_number}` : '\u00A0'}</p>
-<div className="mb-4"><DocActions docType="sales_invoice" docId={data.id} number={data.invoice_number} listPath="/app/finance/invoices" /></div>
+<div className="mb-4 flex flex-wrap items-center gap-2"><DocumentGenerateButton transactionType="invoice" transactionId={data.id} transactionNumber={data.invoice_number} label={data.is_down_payment ? 'Cetak Invoice DP' : 'Cetak Faktur'} /><DocActions docType="sales_invoice" docId={data.id} number={data.invoice_number} listPath="/app/finance/invoices" /></div>
 
       <div className="bg-white dark:bg-gray-800 rounded-lg shadow border border-gray-200 dark:border-gray-700 p-6 mb-6">
         <div className="grid grid-cols-2 gap-4 text-sm">
@@ -94,8 +104,8 @@ const SalesInvoiceDetail: React.FC = () => {
             <div className="font-medium text-gray-900 dark:text-white capitalize">{data.status}</div>
           </div>
           <div>
-            <div className="text-gray-500 dark:text-gray-400">Tipe</div>
-            <div className="font-medium text-gray-900 dark:text-white capitalize">{data.invoice_type}</div>
+            <div className="text-gray-500 dark:text-gray-400">Pelanggan</div>
+            <div className="font-medium text-gray-900 dark:text-white">{data.customer_name || '-'}</div>
           </div>
           <div>
             <div className="text-gray-500 dark:text-gray-400">Tanggal Invoice</div>
@@ -112,13 +122,13 @@ const SalesInvoiceDetail: React.FC = () => {
           <div>
             <div className="text-gray-500 dark:text-gray-400">Total</div>
             <div className="font-medium text-gray-900 dark:text-white">
-              Rp{data.total_amount.toLocaleString('id-ID')}
+              {uang(data.total_amount, data.currency)}{data.currency !== 'IDR' && ` (kurs ${data.exchange_rate.toLocaleString('id-ID')})`}
             </div>
           </div>
           <div>
             <div className="text-gray-500 dark:text-gray-400">Sisa Tagihan</div>
             <div className="font-medium text-gray-900 dark:text-white">
-              Rp{data.balance_due.toLocaleString('id-ID')}
+              {uang(data.balance_due, data.currency)}
             </div>
           </div>
           {data.notes && (
@@ -155,6 +165,35 @@ const SalesInvoiceDetail: React.FC = () => {
               ))}
             </tbody>
           </table>
+        </div>
+      )}
+      <dl className="ml-auto mt-4 grid w-full max-w-sm grid-cols-2 gap-y-1 text-sm text-gray-900 dark:text-white">
+        {([
+          ['Subtotal', data.subtotal],
+          ...(data.discount_amount ? [['Diskon', -data.discount_amount]] : []),
+          ...(data.down_payment_amount ? [['Uang muka', -data.down_payment_amount]] : []),
+          ['PPN', data.tax_amount],
+          ['Total', data.total_amount],
+        ] as [string, number][]).map(([label, n]) => (
+          <div key={label} className={`contents ${label === 'Total' ? 'font-semibold' : ''}`}>
+            <dt>{label}</dt><dd className="text-right tabular-nums">{uang(n, data.currency)}</dd>
+          </div>
+        ))}
+      </dl>
+
+      {data.is_down_payment && (
+        <div className="mt-6 text-sm text-gray-700 dark:text-gray-300">
+          <p>Sisa uang muka (DPP) yang belum dipotongkan: <strong>{uang(data.down_payment_remaining, data.currency)}</strong></p>
+          {data.used_in?.map((u) => (
+            <p key={u.invoice_id}>Dipotongkan di <Link className="text-primary-700 hover:underline dark:text-primary-300" to={`/app/sales/invoices/${u.invoice_id}`}>{u.invoice_number}</Link>: {uang(u.amount, data.currency)}</p>
+          ))}
+        </div>
+      )}
+      {(data.down_payments?.length ?? 0) > 0 && (
+        <div className="mt-6 text-sm text-gray-700 dark:text-gray-300">
+          {data.down_payments!.map((u) => (
+            <p key={u.dp_invoice_id}>Uang muka dari <Link className="text-primary-700 hover:underline dark:text-primary-300" to={`/app/sales/invoices/${u.dp_invoice_id}`}>{u.invoice_number}</Link>: {uang(u.amount, data.currency)}</p>
+          ))}
         </div>
       )}
       <AttachmentsPanel entityType="sales_invoice" entityId={id} />

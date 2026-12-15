@@ -1,3 +1,4 @@
+import { uang } from '../../utils/uangMuka'
 import React, { useState } from 'react'
 import { Link } from 'react-router-dom';
 import toast from 'react-hot-toast';
@@ -104,10 +105,16 @@ const [scope] = useUrlState<'all' | 'sales' | 'purchase'>('scope', 'all', ['all'
           <h1 className="text-[28px] font-semibold text-gray-900 dark:text-white tracking-tight leading-tight">{title}</h1>
         </div>
         {type !== 'purchase' && (
-          <Link to="/app/finance/invoices/new" className="btn-primary inline-flex items-center gap-2">
-            <PlusIcon className="h-5 w-5" />
-            Buat Faktur Penjualan
-          </Link>
+          <div className="flex flex-wrap gap-2">
+            <Link to="/app/sales/down-payments/new" className="btn-secondary inline-flex items-center gap-2">
+              <PlusIcon className="h-5 w-5" />
+              Buat Invoice DP
+            </Link>
+            <Link to="/app/finance/invoices/new" className="btn-primary inline-flex items-center gap-2">
+              <PlusIcon className="h-5 w-5" />
+              Buat Faktur Penjualan
+            </Link>
+          </div>
         )}
       </div>
 
@@ -150,15 +157,15 @@ const [scope] = useUrlState<'all' | 'sales' | 'purchase'>('scope', 'all', ['all'
                     </td>
                     <td>
                       <span className={`badge ${invoice.invoice_type === 'sales' ? 'badge-success' : 'badge-info'}`}>
-                        {invoice.invoice_type === 'sales' ? 'Penjualan' : invoice.invoice_type === 'purchase' ? 'Pembelian' : invoice.invoice_type}
+                        {invoice.is_down_payment ? 'Uang muka (DP)' : invoice.invoice_type === 'sales' ? 'Penjualan' : invoice.invoice_type === 'purchase' ? 'Pembelian' : invoice.invoice_type}
                       </span>
                     </td>
                     <td>{invoice.customer_name || invoice.supplier_name || '-'}</td>
                     <td>{formatDateSafe(invoice.invoice_date)}</td>
                     <td>{formatDateSafe(invoice.due_date)}</td>
-                    <td className="font-medium">Rp {invoice.total_amount?.toLocaleString() || '0'}</td>
-                    <td className="text-green-600 dark:text-green-400">Rp {invoice.paid_amount?.toLocaleString() || '0'}</td>
-                    <td className="text-red-600 dark:text-red-400">Rp {invoice.balance_due?.toLocaleString() || '0'}</td>
+                    <td className="font-medium">{uang(invoice.total_amount, invoice.currency)}</td>
+                    <td className="text-green-600 dark:text-green-400">{uang(invoice.paid_amount, invoice.currency)}</td>
+                    <td className="text-red-600 dark:text-red-400">{uang(invoice.balance_due, invoice.currency)}</td>
                     <td>
                       <span className={`badge ${getStatusBadge(invoice.status)}`}>
                         {STATUS_LABEL[invoice.status] || invoice.status}
@@ -176,7 +183,7 @@ const [scope] = useUrlState<'all' | 'sales' | 'purchase'>('scope', 'all', ['all'
                         )}
                         {/* Ubah hanya selama belum ada pembayaran: faktur pengganti memakai
                             nomor yang sama, yang lama dibatalkan dan diberi akhiran -V. */}
-                        {invoice.invoice_type === 'sales' && invoice.status !== 'cancelled'
+                        {invoice.invoice_type === 'sales' && !invoice.is_down_payment && invoice.status !== 'cancelled'
                           && !(invoice.paid_amount > 0) && (
                           <Link
                             to={`/app/sales/invoices/${invoice.id}/edit`}

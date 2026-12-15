@@ -171,7 +171,12 @@ const InvoiceForm: React.FC = () => {
     try {
       const response = await axiosInstance.get(`/api/finance/invoices/${id}`);
       {
-        const data = response.data;
+        const data = response.data.invoice || response.data;
+        // PPN yang diisi satu tarif untuk seluruh faktur hanya ada di kepalanya;
+        // bagian yang sudah ditagih di invoice DP ditambahkan kembali.
+        const adaPpnBaris = (data.items || []).some((i: any) => i.tax_amount > 0);
+        const ppnPenuh = (data.tax_amount || 0) + (data.down_payments || []).reduce((t: number, u: any) => t + (u.tax_amount || 0), 0);
+        const tarifKepala = !adaPpnBaris && data.subtotal ? Math.round((ppnPenuh / data.subtotal) * 10000) / 100 : 0;
         setFormData({
           invoice_type: data.invoice_type,
           invoice_date: data.invoice_date,
@@ -181,7 +186,10 @@ const InvoiceForm: React.FC = () => {
           currency: data.currency,
           payment_terms: data.payment_terms || '30 days',
           notes: data.notes || '',
-          items: data.items || []
+          // Server menyimpan PPN sebagai nilai; form ini bekerja dengan persen.
+          items: (data.items || []).map((i: any) => ({
+            ...i, tax_percent: i.tax_amount && i.amount ? Math.round((i.tax_amount / i.amount) * 10000) / 100 : tarifKepala,
+          }))
         });
       }
     } catch (error) {
@@ -215,11 +223,17 @@ const InvoiceForm: React.FC = () => {
       // Ubah faktur = faktur pengganti dengan nomor yang sama; jurnal faktur lama
       // dibalik dan nomornya diberi akhiran -V. Pola yang sama dipakai faktur
       // pembelian dan pembayaran - dokumen terposting tidak ditimpa diam-diam.
+      // PPN dihitung ulang dari persennya: nilai PPN faktur lama tidak berlaku
+      // lagi kalau qty atau harganya diubah.
+      const items = formData.items.map((i) => ({
+        ...i,
+        tax_amount: i.quantity * i.unit_price * (1 - (i.discount_percent || 0) / 100) * (i.tax_percent || 0) / 100,
+      }));
       await axiosInstance.post('/api/finance/invoices',
-        isEdit ? { ...formData, replace_invoice_id: Number(id) } : formData);
+        isEdit ? { ...formData, items, replace_invoice_id: Number(id) } : formData);
       navigate('/app/sales/invoices');
     } catch (error: any) {
-      setError(error?.response?.data?.message || 'Failed to save invoice');
+      setError(error?.response?.data?.error || error?.response?.data?.message || 'Gagal menyimpan faktur');
     } finally {
       setLoading(false);
     }

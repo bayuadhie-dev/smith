@@ -44,6 +44,13 @@ class Invoice(db.Model):
     # Kredit yang sudah diterapkan ke faktur tanpa pembayaran kas (retur penjualan,
     # pemakaian deposit pelanggan): balance_due = total - paid_amount - credit_applied.
     credit_applied = db.Column(db.Numeric(15, 2), default=0, nullable=False, server_default='0')
+    # Invoice uang muka (DP) pelanggan: tetap invoice_type 'sales' supaya
+    # pembayaran, piutang, PPN, dan pembatalannya lewat jalur yang sama, tapi
+    # jurnalnya ke akun Uang Muka Penjualan, bukan Pendapatan.
+    is_down_payment = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
+    # Di faktur pelunasan: DPP uang muka yang dipotongkan. tax_amount dan
+    # total_amount faktur sudah bersih dari uang muka; subtotal tetap penuh.
+    down_payment_amount = db.Column(db.Numeric(15, 2), nullable=False, default=0, server_default='0')
     payment_terms = db.Column(db.String(100), nullable=True)
     payment_method = db.Column(db.String(50), nullable=True)
     supplier_invoice_number = db.Column(db.String(100), nullable=True)  # vendor's own faktur number, distinct from our invoice_number
@@ -70,6 +77,11 @@ class Invoice(db.Model):
     created_by = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
     created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    @property
+    def dpp(self):
+        """Dasar pengenaan PPN: sesudah diskon dan sesudah dipotong uang muka."""
+        return float(self.subtotal or 0) - float(self.discount_amount or 0) - float(self.down_payment_amount or 0)
 
     # Relationships
     sales_order = db.relationship('SalesOrder', back_populates='invoices')
@@ -506,12 +518,34 @@ class GlobalAccountDefault(db.Model):
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
 
+class InvoiceDownPaymentUsage(db.Model):
+    """Uang muka (invoice DP) yang dipotongkan ke satu faktur penjualan.
+
+    Barisnya dihapus saat fakturnya dibatalkan, jadi sisa uang muka selalu
+    nilai invoice DP dikurangi jumlah baris di sini.
+    """
+    __tablename__ = 'invoice_down_payment_usages'
+
+    id = db.Column(db.Integer, primary_key=True)
+    dp_invoice_id = db.Column(db.Integer, db.ForeignKey('invoices.id'), nullable=False, index=True)
+    invoice_id = db.Column(db.Integer, db.ForeignKey('invoices.id'), nullable=False, index=True)
+    amount = db.Column(db.Numeric(15, 2), nullable=False)      # DPP, dalam mata uang invoice DP
+    tax_amount = db.Column(db.Numeric(15, 2), nullable=False, default=0)
+    created_by = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+    dp_invoice = db.relationship('Invoice', foreign_keys=[dp_invoice_id])
+    invoice = db.relationship('Invoice', foreign_keys=[invoice_id])
+
+
 class SalesAccountSettings(db.Model):
     """Module-level sales settings beyond the 9 item slots. Single-row config table."""
     __tablename__ = 'sales_account_settings'
 
     id = db.Column(db.Integer, primary_key=True)
-    akun_uang_muka_pelanggan_id = db.Column(db.Integer, db.ForeignKey('accounts.id'), nullable=True)
+    akun_uang_muka_pelanggan_id = db.Column(db.Integer, db.ForeignKey('accounts.id'), nullable=True)  # IDR
+    akun_uang_muka_pelanggan_usd_id = db.Column(db.Integer, db.ForeignKey('accounts.id'), nullable=True)
+    akun_uang_muka_pelanggan_cny_id = db.Column(db.Integer, db.ForeignKey('accounts.id'), nullable=True)
 
     created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)

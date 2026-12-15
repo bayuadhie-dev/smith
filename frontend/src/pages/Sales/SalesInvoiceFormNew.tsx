@@ -5,6 +5,7 @@ import toast from 'react-hot-toast'
 import axiosInstance from '../../utils/axiosConfig'
 import SearchableSelect from '../../components/SearchableSelect'
 import NumberInput from '../../components/ui/NumberInput'
+import { MATA_UANG, ppnTerpakai, uang, UangMuka } from '../../utils/uangMuka'
 
 interface Line {
   product_id: number | null
@@ -24,7 +25,6 @@ const TERM_LABEL: Record<string, string> = { due_on_receipt: 'Tunai / Saat diter
 const EXCLUDED = ['draft', 'cancelled']
 const today = () => new Date().toISOString().split('T')[0]
 const addDays = (d: string, n: number) => { const x = new Date(d); x.setDate(x.getDate() + n); return x.toISOString().split('T')[0] }
-const rp = (n: number) => 'Rp ' + Math.round(n).toLocaleString('id-ID')
 const effective = (tiers: string) => {
   const parts = String(tiers || '').replace('%', '').split('+').map((x) => parseFloat(x.trim().replace(',', '.'))).filter((x) => !isNaN(x))
   return parts.length ? (1 - parts.reduce((k, d) => k * (1 - d / 100), 1)) * 100 : 0
@@ -59,6 +59,31 @@ export default function SalesInvoiceFormNew() {
   // perlu nomornya.
   const [manualBatch, setManualBatch] = useState<Record<number, boolean>>({})
   const [saving, setSaving] = useState(false)
+  const [mataUang, setMataUang] = useState('IDR')
+  const [kurs, setKurs] = useState('')
+  const [uangMuka, setUangMuka] = useState<UangMuka[]>([])
+  /** Uang muka yang dipilih: id invoice DP -> DPP yang dipotongkan. */
+  const [dipakai, setDipakai] = useState<Record<number, string>>({})
+  const rp = (n: number) => uang(n, mataUang)
+
+  // Uang muka muncul menurut pelanggan yang dipilih (Finance, 2026-12-15).
+  useEffect(() => {
+    setDipakai({})
+    if (!customerId) { setUangMuka([]); return }
+    let batal = false
+    axiosInstance.get(`/api/finance/down-payment-invoices/available?customer_id=${customerId}`)
+      .then((r) => { if (!batal) setUangMuka(r.data?.down_payments || []) })
+      .catch(() => { if (!batal) setUangMuka([]) })
+    return () => { batal = true }
+  }, [customerId])
+
+  useEffect(() => {
+    setDipakai({})
+    if (mataUang === 'IDR') { setKurs(''); return }
+    axiosInstance.get(`/api/finance/down-payment-invoices/basis?currency=${mataUang}`)
+      .then((r) => setKurs(r.data?.exchange_rate ? String(r.data.exchange_rate) : ''))
+      .catch(() => setKurs(''))
+  }, [mataUang])
 
   /** Tanpa Sales Order dan tanpa Surat Jalan, nomor batch jadi satu-satunya jejak ketelusuran. */
   const butuhBatch = !soId && picked.length === 0
@@ -224,9 +249,22 @@ export default function SalesInvoiceFormNew() {
       disc += g * (effective(l.tiers) / 100)
     })
     const net = gross - disc
-    const tax = net * ((Number(taxRate) || 0) / 100)
-    return { gross, disc, net, tax, total: net + tax }
-  }, [lines, taxRate])
+    let dp = 0, dpTax = 0
+    uangMuka.forEach((u) => {
+      const n = Number(dipakai[u.id]) || 0
+      dp += n
+      dpTax += ppnTerpakai(u, n)
+    })
+    const tax = net * ((Number(taxRate) || 0) / 100) - dpTax
+    return { gross, disc, net, dp, tax, total: net - dp + tax }
+  }, [lines, taxRate, uangMuka, dipakai])
+
+  const pilihUangMuka = (u: UangMuka) => setDipakai((d) => {
+    if (u.id in d) { const { [u.id]: _, ...sisa } = d; return sisa }
+    const terpakai = Object.values(d).reduce((t, x) => t + (Number(x) || 0), 0)
+    const muat = Math.max(0, Math.min(u.remaining, totals.net - terpakai))
+    return { ...d, [u.id]: String(Math.round(muat * 100) / 100) }
+  })
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -237,6 +275,13 @@ export default function SalesInvoiceFormNew() {
     if (butuhBatch && items.some((l) => l.product_id && !l.batch_number.trim())) {
       toast.error('Faktur tanpa Sales Order dan Surat Jalan wajib mencantumkan nomor batch di tiap baris barang'); return
     }
+    if (mataUang !== 'IDR' && !(Number(kurs) > 0)) { toast.error(`Isi kurs ${mataUang}`); return }
+    for (const u of uangMuka) {
+      if (!(u.id in dipakai)) continue
+      const n = Number(dipakai[u.id]) || 0
+      if (n <= 0 || n > u.remaining + 0.005) { toast.error(`Uang muka ${u.invoice_number}: isi antara 0 dan ${uang(u.remaining, u.currency)}`); return }
+    }
+    if (totals.dp > totals.net + 0.005) { toast.error('Uang muka yang dipakai melebihi nilai faktur'); return }
     setSaving(true)
     try {
       const created = await axiosInstance.post('/api/finance/invoices', {
@@ -248,6 +293,9 @@ export default function SalesInvoiceFormNew() {
         due_date: due,
         payment_terms: terms,
         tax_rate: Number(taxRate) || 0,
+        currency: mataUang,
+        exchange_rate: mataUang === 'IDR' ? undefined : Number(kurs),
+        down_payments: Object.entries(dipakai).map(([id, n]) => ({ dp_invoice_id: Number(id), amount: Number(n) })),
         notes: notes || undefined,
         items: items.map((l) => ({
           product_id: l.product_id || undefined, description: l.description, uom: l.uom,
@@ -308,6 +356,18 @@ export default function SalesInvoiceFormNew() {
             <label className="block text-sm font-medium mb-2">Jatuh Tempo</label>
             <input type="date" className="input-field" value={due} onChange={(e) => setDue(e.target.value)} />
           </div>
+          <div>
+            <label className="block text-sm font-medium mb-2">Mata Uang</label>
+            <select className="input-field" value={mataUang} onChange={(e) => setMataUang(e.target.value)}>
+              {MATA_UANG.map((m) => <option key={m} value={m}>{m}</option>)}
+            </select>
+          </div>
+          {mataUang !== 'IDR' && (
+            <div>
+              <label className="block text-sm font-medium mb-2">Kurs 1 {mataUang} ke Rupiah *</label>
+              <NumberInput className="input-field text-right" value={kurs} onChange={(e: any) => setKurs(e.target.value)} />
+            </div>
+          )}
           {shipments.length > 0 && (
             <div className="md:col-span-2">
               <label className="block text-sm font-medium mb-2">Surat Jalan yang ditagih (opsional)</label>
@@ -441,6 +501,33 @@ export default function SalesInvoiceFormNew() {
           </div>
         </div>
 
+        {uangMuka.length > 0 && (
+          <div className="card p-6">
+            <h2 className="text-lg font-semibold">Uang Muka Pelanggan</h2>
+            <p className="mb-3 text-sm text-gray-500 dark:text-gray-400">Centang uang muka yang dipotongkan di faktur ini. Nilainya sebelum PPN; PPN yang sudah difakturkan di invoice DP ikut dikurangkan.</p>
+            <div className="space-y-2">
+              {uangMuka.map((u) => {
+                const beda = u.currency !== mataUang
+                return (
+                  <div key={u.id} className={`flex flex-wrap items-center gap-3 rounded border px-3 py-2 text-sm dark:border-gray-700 ${beda ? 'opacity-60' : ''}`}>
+                    <label className="inline-flex min-w-0 flex-1 cursor-pointer items-center gap-2">
+                      <input type="checkbox" disabled={beda} checked={u.id in dipakai} onChange={() => pilihUangMuka(u)} />
+                      <span>
+                        <strong>{u.invoice_number}</strong>{u.sales_order_number ? ` · ${u.sales_order_number}` : ''} · sisa {uang(u.remaining, u.currency)}
+                        {u.balance_due > 0.005 && <span className="ml-2 text-amber-700 dark:text-amber-300">belum lunas dibayar</span>}
+                        {beda && <span className="ml-2">pilih mata uang {u.currency} untuk memakainya</span>}
+                      </span>
+                    </label>
+                    {u.id in dipakai && (
+                      <NumberInput className="input-field w-48 text-right" value={dipakai[u.id]} onChange={(e: any) => setDipakai((d) => ({ ...d, [u.id]: e.target.value }))} />
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+        )}
+
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           <div className="card p-6">
             <label className="block text-sm font-medium mb-2">Catatan</label>
@@ -449,6 +536,7 @@ export default function SalesInvoiceFormNew() {
           <div className="card p-6 space-y-2 text-sm">
             <div className="flex justify-between"><span>Subtotal</span><span>{rp(totals.gross)}</span></div>
             <div className="flex justify-between"><span>Diskon</span><span>{rp(totals.disc)}</span></div>
+            {totals.dp > 0 && <div className="flex justify-between"><span>Uang muka</span><span>-{rp(totals.dp)}</span></div>}
             <div className="flex justify-between items-center">
               <span>PPN (%)</span>
               <span className="flex items-center gap-2"><NumberInput className="input-field w-20 text-right" value={taxRate} onChange={(e: any) => setTaxRate(e.target.value)} /> {rp(totals.tax)}</span>

@@ -304,7 +304,10 @@ def _uang_perusahaan():
                      .first()) or (0, 0)
 
     def sisa(jenis):
-        nilai = db.session.query(db.func.sum(Invoice.balance_due)).filter(
+        # Piutang valas dijumlahkan dalam Rupiah.
+        kolom = (Invoice.balance_due * db.func.coalesce(Invoice.exchange_rate, 1)
+                 if jenis == 'sales' else Invoice.balance_due)
+        nilai = db.session.query(db.func.sum(kolom)).filter(
             Invoice.invoice_type == jenis,
             Invoice.status.notin_(['draft', 'cancelled', 'paid'])).scalar()
         return round(float(nilai or 0), 2)
