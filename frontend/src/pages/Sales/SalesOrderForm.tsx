@@ -42,6 +42,8 @@ interface SalesOrderFormData {
     discount_tiers?: string
     uom?: string
     description?: string
+    customer_po_number?: string
+    po_rincian?: { po_number: string; qty: number }[]
   }[]
 }
 
@@ -149,7 +151,12 @@ const navigate = useNavigate()
           discount_percent: item.discount_percent || 0,
           discount_tiers: item.discount_tiers || '',
           uom: item.uom || 'PCS',
-          description: item.description || ''
+          description: item.description || '',
+          // Dibawa apa adanya supaya edit SO tidak menghapus nomor PO dan
+          // rincian qty per PO. Server membuang rinciannya sendiri kalau qty
+          // barisnya sudah diubah dan jumlahnya tidak lagi cocok.
+          customer_po_number: item.customer_po_number || undefined,
+          po_rincian: item.po_rincian || undefined,
         }))
       })
     }

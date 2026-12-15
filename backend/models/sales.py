@@ -471,6 +471,12 @@ class SalesOrderItem(db.Model):
     # qty-nya dirinci per PO ke bawah, bukan satu baris gabungan dengan
     # nomor-nomor PO di pojok kanan atas (Pak Hizkia, 2026-12-02).
     customer_po_number = db.Column(db.String(100), nullable=True, index=True)
+    # Rincian qty per PO kalau baris ini gabungan beberapa PO:
+    # [{"po_number": "TMF/2611/0001", "qty": 200000}, ...]. Sejak 15 Des qty
+    # lintas PO dijumlahkan jadi satu baris per produk, rinciannya di sini
+    # (dan dicetak sebagai keterangan). customer_po_number hanya diisi kalau
+    # barisnya berasal dari satu PO saja.
+    po_rincian = db.Column(db.JSON, nullable=True)
     notes = db.Column(db.Text, nullable=True)
     created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)

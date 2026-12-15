@@ -1288,15 +1288,32 @@ def build_so_document_data(so, printed_by=None, dengan_harga=True):
     # satu pesanan jadi beberapa PO dan minta qty-nya dirinci ke bawah per PO,
     # bukan satu baris gabungan dengan nomor-nomor PO di pojok kanan atas
     # (Pak Hizkia, 2026-12-02). Baris tanpa nomor PO ditaruh paling akhir.
+    #
+    # Sejak 15 Des qty lintas PO dijumlahkan jadi SATU baris per produk dan
+    # rinciannya dicetak sebagai keterangan di bawah nama barang ("keterangan
+    # dipisah, jumlahnya jadi satu"). Baris gabungan diurut menurut PO
+    # pertamanya; kolom No. PO-nya berisi jumlah PO.
+    def qty_teks(v):
+        n = float(v or 0)
+        desimal = 2 if n != int(n) else 0
+        return f'{n:,.{desimal}f}'.replace(',', '_').replace('.', ',').replace('_', '.')
+
+    def po_kunci(x):
+        if x.po_rincian:
+            return min((r.get('po_number') or '') for r in x.po_rincian)
+        return x.customer_po_number or ''
+
     baris = []
-    urut = sorted(so.items, key=lambda x: ((x.customer_po_number or '') == '',
-                                           x.customer_po_number or '', x.line_number or 0))
+    urut = sorted(so.items, key=lambda x: (po_kunci(x) == '', po_kunci(x), x.line_number or 0))
     po_sebelumnya = object()
     for it in urut:
         nama = (it.product.name if it.product else '') or (it.description or '')
+        if it.po_rincian:
+            nama += ''.join(f"\nPO {r.get('po_number')}: {qty_teks(r.get('qty'))} {it.uom or ''}".rstrip()
+                            for r in it.po_rincian)
         if (it.notes or '').strip():
             nama += '\n' + it.notes.strip()
-        po_ini = it.customer_po_number or ''
+        po_ini = f'{len(it.po_rincian)} PO' if it.po_rincian else (it.customer_po_number or '')
         satu = {
             'no': len(baris) + 1,
             'code': it.product.code if it.product else '',

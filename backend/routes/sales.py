@@ -569,6 +569,34 @@ def _ringkas_kekurangan(w):
     return f"{w.get('product_name', 'Barang')} (shortage: {w.get('shortage', '?')})"
 
 
+def _rincian_po(item_data):
+    """(customer_po_number, po_rincian) untuk satu baris SO.
+
+    Qty dari beberapa PO pelanggan dijumlahkan jadi satu baris per produk;
+    rincian per PO disimpan sebagai keterangan. Rincian hanya dipakai kalau
+    jumlahnya persis sama dengan qty baris - kalau qty-nya sudah diubah orang
+    di form edit, rincian lama tidak lagi benar dan dibuang, bukan dipaksa.
+    """
+    po_satu = (item_data.get('customer_po_number') or '').strip() or None
+    kumpul = {}
+    for r in item_data.get('po_rincian') or []:
+        no = (str(r.get('po_number') or '')).strip()
+        try:
+            q = float(r.get('qty') or 0)
+        except (TypeError, ValueError):
+            q = 0
+        if no and q > 0:
+            kumpul[no] = kumpul.get(no, 0) + q
+    if not kumpul:
+        return po_satu, None
+    if abs(sum(kumpul.values()) - float(item_data.get('quantity') or 0)) > 0.005:
+        return po_satu if len(kumpul) <= 1 else None, None
+    if len(kumpul) == 1:
+        return next(iter(kumpul)), None
+    rincian = [{'po_number': k, 'qty': round(v, 4)} for k, v in sorted(kumpul.items())]
+    return None, rincian
+
+
 def create_sales_order_core(data, user_id, order_number=None):
     """Buat SalesOrder draft + item + total, TANPA commit (dipakai endpoint dan Pusat Impor). Return order."""
     # Nomor mengikuti tanggal pesanannya, bukan bulan berjalan (Giwa, 2026-12-02).
@@ -607,6 +635,7 @@ def create_sales_order_core(data, user_id, order_number=None):
         if item_data.get('discount_tiers'):
             discount_percent, discount_tiers = _parse_discount_tiers(item_data['discount_tiers'])
         tax_percent = resolve_item_tax_percent(item_data.get('tax_percent', 0), product_id=item_data['product_id'])
+        po_baris, rincian = _rincian_po(item_data)
 
         item = SalesOrderItem(
             order_id=order.id,
@@ -615,9 +644,10 @@ def create_sales_order_core(data, user_id, order_number=None):
             description=item_data.get('description'),
             quantity=item_data['quantity'],
             uom=item_data.get('uom', 'PCS'),  # Default to PCS if not provided
-            # PO pelanggan asal baris ini - satu SO boleh melayani beberapa PO,
-            # dan qty-nya dirinci per PO (Pak Hizkia / MBF, 2026-12-02).
-            customer_po_number=((item_data.get('customer_po_number') or '').strip() or None),
+            # PO pelanggan asal baris ini; kalau gabungan beberapa PO, rinciannya
+            # ada di po_rincian (lihat _rincian_po).
+            customer_po_number=po_baris,
+            po_rincian=rincian,
             unit_price=item_data['unit_price'],
             discount_percent=discount_percent,
             discount_tiers=discount_tiers,
@@ -741,12 +771,15 @@ def _rekap_per_po(order):
     """
     rekap = {}
     for it in order.items:
-        kunci = (it.customer_po_number or '').strip() or None
-        r = rekap.setdefault(kunci, {'po_number': kunci, 'baris': 0, 'qty': 0.0, 'produk': set()})
-        r['baris'] += 1
-        r['qty'] += float(it.quantity or 0)
-        if it.product_id:
-            r['produk'].add(it.product_id)
+        # Baris gabungan menyumbang ke tiap PO sebesar rinciannya.
+        bagian = ([((x.get('po_number') or '').strip() or None, float(x.get('qty') or 0)) for x in it.po_rincian]
+                  if it.po_rincian else [((it.customer_po_number or '').strip() or None, float(it.quantity or 0))])
+        for kunci, q in bagian:
+            r = rekap.setdefault(kunci, {'po_number': kunci, 'baris': 0, 'qty': 0.0, 'produk': set()})
+            r['baris'] += 1
+            r['qty'] += q
+            if it.product_id:
+                r['produk'].add(it.product_id)
     tanggal = {p.po_number: p for p in order.customer_pos}
     keluar = []
     for kunci, r in sorted(rekap.items(), key=lambda x: (x[0] is None, x[0] or '')):
@@ -839,6 +872,7 @@ def get_order(id):
                 'quantity_shipped': float(i.quantity_shipped or 0),
                 'uom': i.uom,
                 'customer_po_number': i.customer_po_number,
+                'po_rincian': i.po_rincian or None,
                 'unit_price': float(i.unit_price),
                 'discount_percent': float(i.discount_percent or 0),
                 'discount_tiers': i.discount_tiers,
@@ -1417,6 +1451,7 @@ def update_order(id):
                 if item_data.get('discount_tiers'):
                     discount_percent, discount_tiers = _parse_discount_tiers(item_data['discount_tiers'])
                 tax_percent = resolve_item_tax_percent(item_data.get('tax_percent', 0), product_id=item_data['product_id'])
+                po_baris, rincian = _rincian_po(item_data)
                 item = SalesOrderItem(
                     order_id=order.id,
                     line_number=idx,
@@ -1425,9 +1460,10 @@ def update_order(id):
                     quantity=item_data['quantity'],
                     uom=item_data.get('uom', 'PCS'),
                     # Jalur ini MENGHAPUS lalu membuat ulang seluruh barisnya,
-                    # jadi nomor PO per baris harus ikut dibawa - kalau tidak,
-                    # satu kali edit SO menghapus rincian per PO-nya.
-                    customer_po_number=((item_data.get('customer_po_number') or '').strip() or None),
+                    # jadi nomor PO dan rincian per PO harus ikut dibawa - kalau
+                    # tidak, satu kali edit SO menghapus rincian per PO-nya.
+                    customer_po_number=po_baris,
+                    po_rincian=rincian,
                     unit_price=item_data['unit_price'],
                     discount_percent=discount_percent,
                     discount_tiers=discount_tiers,
@@ -4302,11 +4338,12 @@ def import_po_create():
             'payment_terms': (f"Net {d['terms_days']}" if d.get('terms_days')
                               else ((d.get('terms_text') or '').strip()[:100] or None)),
             'notes': d.get('notes') or ('\n'.join(x for x in (bawaan, catatan) if x) or None),
-            # Baris TIDAK digabung antar-PO: satu baris per (PO, barang), supaya
-            # qty tiap PO terbaca sendiri-sendiri di SO dan di cetakannya.
+            # Qty lintas PO dijumlahkan jadi satu baris per produk; rincian
+            # per PO ikut di po_rincian dan dicetak sebagai keterangan.
             'items': [{'product_id': i['product_id'], 'quantity': float(i['quantity']), 'unit_price': float(i['unit_price']),
                        'discount_percent': float(i.get('discount_percent') or 0), 'uom': i.get('uom') or 'PCS',
                        'customer_po_number': i.get('customer_po_number') or (po_no if len(daftar_po) == 1 else None),
+                       'po_rincian': i.get('po_rincian'),
                        'description': i.get('description')} for i in items],
         }
         order = create_sales_order_core(data, user_id)

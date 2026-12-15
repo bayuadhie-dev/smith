@@ -352,9 +352,9 @@ const SalesOrderDetails: React.FC = () => {
               <tr>
                 <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
                 </th>
-                {/* Satu SO bisa melayani beberapa PO pelanggan; MBF minta qty
-                    dirinci per PO, bukan satu baris gabungan (2026-12-02). */}
-                {order.items?.some((i: any) => i.customer_po_number) && (
+                {/* Satu SO bisa melayani beberapa PO pelanggan. Qty lintas PO
+                    dijumlahkan jadi satu baris; rinciannya di bawah nama barang. */}
+                {order.items?.some((i: any) => i.customer_po_number || i.po_rincian?.length) && (
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">No. PO</th>
                 )}
                 <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">{t('production.product')}</th>
@@ -379,13 +379,20 @@ const SalesOrderDetails: React.FC = () => {
                   <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-900 dark:text-white">
                     {item.line_number || index + 1}
                   </td>
-                  {order.items?.some((i: any) => i.customer_po_number) && (
+                  {order.items?.some((i: any) => i.customer_po_number || i.po_rincian?.length) && (
                     <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500 dark:text-gray-400">
-                      {item.customer_po_number || '—'}
+                      {item.po_rincian?.length ? `${item.po_rincian.length} PO` : (item.customer_po_number || '—')}
                     </td>
                   )}
                   <td className="px-6 py-4 whitespace-nowrap text-sm font-medium text-gray-900 dark:text-white">
                     {item.product_name || item.description}
+                    {item.po_rincian?.length > 0 && (
+                      <ul className="mt-1 text-xs font-normal text-gray-500 dark:text-gray-400">
+                        {item.po_rincian.map((r: any) => (
+                          <li key={r.po_number}>PO {r.po_number}: {Number(r.qty).toLocaleString('id-ID')} {item.uom}</li>
+                        ))}
+                      </ul>
+                    )}
                   </td>
                   <td className="px-6 py-4 text-sm text-gray-900 dark:text-white">
                     {item.description || '-'}
