@@ -144,6 +144,16 @@ export default function ImportCustomerPOModal({ onClose }: { onClose: () => void
     return hint.size > 1
   }, [dokumen])
 
+  /** Selisih hari tanggal kirim paling awal dan paling akhir di PO yang ikut.
+   *  Digabung jadi satu SO hanya kalau <= 30 hari (Bayu, 2026-12-15);
+   *  server menolak dengan aturan yang sama. */
+  const selisihKirim = (() => {
+    const t = dokumen.filter(bisaDibuat).map((d) => d.po.required_date).filter(Boolean)
+      .map((x: string) => new Date(String(x).slice(0, 10)).getTime()).filter((x: number) => !Number.isNaN(x))
+    return t.length > 1 ? Math.round((Math.max(...t) - Math.min(...t)) / 86400000) : 0
+  })()
+  const kirimTerlaluJauh = gabung && selisihKirim > 30
+
   /** Baris SO dari PO-PO yang dicentang. Qty dijumlahkan LINTAS PO jadi satu
    *  baris per (produk, harga, diskon, satuan), dan rincian per PO ikut
    *  terbawa di `po_rincian` - dicetak sebagai keterangan di bawah nama
@@ -389,8 +399,14 @@ export default function ImportCustomerPOModal({ onClose }: { onClose: () => void
 
             <p className="text-xs text-gray-500 dark:text-gray-400">
               PPN di SO mengikuti pengaturan produk. Kode PLU disimpan sebagai kode barang pelanggan supaya PO berikutnya cocok otomatis.
-              {gabung && ' Barisnya dirinci per PO di SO — qty tiap PO tetap terbaca sendiri, tidak dijumlahkan jadi satu baris.'}
+              {gabung && ' Qty produk yang sama dijumlahkan jadi satu baris di SO; rincian qty per PO ditulis di bawah nama barangnya.'}
             </p>
+
+            {kirimTerlaluJauh && (
+              <p className="rounded-md bg-red-50 p-2 text-sm text-red-700 dark:bg-red-900/20 dark:text-red-300">
+                Tanggal kirim PO-PO ini berselisih {selisihKirim} hari. Digabung jadi satu SO hanya boleh kalau selisihnya paling lama 30 hari — matikan gabung dan buat SO terpisah.
+              </p>
+            )}
 
             <div className="flex flex-wrap justify-end gap-2">
               {sudahDibuat.length > 0 && (
@@ -399,7 +415,7 @@ export default function ImportCustomerPOModal({ onClose }: { onClose: () => void
                 </button>
               )}
               <button type="button" className="btn-secondary" onClick={() => { setDokumen([]); setPetakan([]) }}>Ganti file</button>
-              <button type="button" className="btn-primary disabled:opacity-50" disabled={!siap || busy}
+              <button type="button" className="btn-primary disabled:opacity-50" disabled={!siap || busy || kirimTerlaluJauh}
                       onClick={gabung ? buatGabungan : buatSemua}>
                 {busy ? 'Membuat...'
                   : gabung ? `Buat 1 SO draf dari ${jumlahSiap} PO`

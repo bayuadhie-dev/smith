@@ -4248,6 +4248,9 @@ def import_po_preview():
         return jsonify({'error': str(e)}), 500
 
 
+BATAS_SELISIH_KIRIM_HARI = 30   # PO yang digabung jadi satu SO
+
+
 def _tanggal_atau_none(nilai):
     from datetime import datetime as _dt
     try:
@@ -4321,6 +4324,15 @@ def import_po_create():
             dup = _so_dengan_po(po['po_number'], cid)
             if dup:
                 return jsonify({'error': f"PO {po['po_number']} sudah dibuat sebagai {dup.order_number}"}), 400
+        # Beberapa PO boleh jadi satu SO (qty dijumlahkan) asal satu pelanggan
+        # dan tanggal kirimnya berdekatan: selisih tanggal kirim paling awal dan
+        # paling akhir tidak lebih dari 30 hari (Bayu, 2026-12-15).
+        kirim = sorted(t for t in (_tanggal_atau_none(po.get('required_date')) for po in daftar_po) if t)
+        if len(kirim) > 1 and (kirim[-1] - kirim[0]).days > BATAS_SELISIH_KIRIM_HARI:
+            return jsonify({'error': f"Tanggal kirim PO berselisih {(kirim[-1] - kirim[0]).days} hari "
+                                     f"({kirim[0].strftime('%d-%m-%Y')} s/d {kirim[-1].strftime('%d-%m-%Y')}). "
+                                     f"PO bisa digabung jadi satu SO hanya kalau selisihnya paling lama "
+                                     f"{BATAS_SELISIH_KIRIM_HARI} hari - buat SO terpisah."}), 400
 
         # Tanggal dibutuhkan dan alamat kirim ikut terbawa dari PO-nya - dua hal
         # yang dulu hilang dan diketik ulang padahal sudah tertulis di dokumen.

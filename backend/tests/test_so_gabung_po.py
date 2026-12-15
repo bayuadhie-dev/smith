@@ -115,3 +115,31 @@ def test_rincian_satu_po_jadi_nomor_po_biasa(client, auth_headers, db_session, t
                [_baris(produk, qty=80000, rincian=[{'po_number': 'PO-GAB-1', 'qty': 80000}])])
     b = SalesOrderItem.query.filter_by(order_id=r.get_json()['order_id']).one()
     assert b.customer_po_number == 'PO-GAB-1' and b.po_rincian is None
+
+
+def _impor_tanggal(client, headers, cid, p, tanggal):
+    pos = [{'po_number': f'PO-TGL-{n}', 'po_date': '2026-12-01', 'required_date': t}
+           for n, t in enumerate(tanggal, 1)]
+    rincian = [{'po_number': po['po_number'], 'qty': 10} for po in pos]
+    return client.post('/api/sales/orders/import-po/create', headers=headers, json={
+        'customer_id': cid, 'pos': pos, 'po_date': '2026-12-01',
+        'items': [_baris(p, qty=10 * len(pos), rincian=rincian)]})
+
+
+def test_tanggal_kirim_berselisih_30_hari_masih_boleh_digabung(client, auth_headers, db_session,
+                                                               test_customer, produk):
+    r = _impor_tanggal(client, auth_headers, test_customer.id, produk,
+                       ['2026-12-20', '2027-01-05', '2027-01-19'])
+    assert r.status_code == 201, r.get_json()
+
+
+def test_tanggal_kirim_lebih_dari_30_hari_ditolak(client, auth_headers, db_session,
+                                                  test_customer, produk):
+    from models.sales import SalesOrder
+
+    sebelum = SalesOrder.query.count()
+    r = _impor_tanggal(client, auth_headers, test_customer.id, produk,
+                       ['2026-12-20', '2027-01-20'])
+    assert r.status_code == 400
+    assert '31 hari' in r.get_json()['error']
+    assert SalesOrder.query.count() == sebelum
