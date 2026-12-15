@@ -15,7 +15,7 @@ from datetime import datetime
 from models import db
 from models.document_management import DocumentTemplate, TemplateVersion
 
-LAYOUT = 'v2-2026-12d'  # 12d: baris Uang Muka di invoice penjualan; 12c: pemindahan di kertas A4 tegak, ruang tanda tangan lebih besar
+LAYOUT = 'v2-2026-12e'  # 12e: kolom Harga invoice dilebarkan; 12d: baris Uang Muka di invoice penjualan; 12c: pemindahan di kertas A4 tegak, ruang tanda tangan lebih besar
 AUTO_NOTE_PREFIX = 'Auto-generated'
 AUTO_NOTE_PREFIXES = ('Auto-generated', 'Migrasi otomatis')  # the font-unit migration only rescales values of auto-generated layouts
 
@@ -191,10 +191,10 @@ def build_invoice():
     o += meta_grid(104, 33, 34, 58, [('No. PO Customer', 'po_number'), ('Syarat Pembayaran', 'payment_terms'),
                                      ('Jatuh Tempo', 'due_date')], 8.67)
     o.append(TABLE('line_items', 14, 63, 182, [
-        C('no', 'No.', 9, 'center'), C('code', 'Kode', 24), C('item_name', 'Deskripsi', 38),
-        C('pack', 'Isi/Krt', 15, 'right', 'num'), C('quantity', 'Qty', 18, 'right', 'num'), C('uom', 'Satuan', 15),
-        C('unit_price', 'Harga', 18, 'right', 'num'), C('discount_text', 'Diskon', 20, 'right'),
-        C('subtotal', 'Jumlah', 25, 'right', 'num'),
+        C('no', 'No.', 8, 'center'), C('code', 'Kode', 21), C('item_name', 'Deskripsi', 43),
+        C('pack', 'Isi/Krt', 12, 'right', 'num'), C('quantity', 'Qty', 17, 'right', 'num'), C('uom', 'Satuan', 14),
+        C('unit_price', 'Harga', 24, 'right', 'num'), C('discount_text', 'Diskon', 17, 'right'),
+        C('subtotal', 'Jumlah', 26, 'right', 'num'),
     ], min_rows=0, row_h=6.5, height=30, fs=9))
     o += flow(totals_block(116, 98, 40, 40, [('Subtotal', 'gross', False), ('Diskon', 'discount_total', False),
                                              ('Uang Muka', 'down_payment_amount', False),

@@ -171,7 +171,7 @@ def test_ubah_faktur_membawa_uang_muka_dan_dp_tidak_bisa_diubah(client, auth_hea
     assert r.status_code == 201, r.get_json()
     assert float(_inv(r.get_json()['invoice_id']).down_payment_amount) == 78300000
     r = _faktur(client, auth_headers, siap, so, replace_invoice_id=dp)
-    assert r.status_code == 400 and 'tidak bisa diubah' in r.get_json()['error']
+    assert r.status_code == 400 and 'layar Invoice DP' in r.get_json()['error']
 
 
 def test_usd_akun_kurs_dan_pelunasan(client, auth_headers, siap):
@@ -217,7 +217,8 @@ def test_cetakan(client, auth_headers, siap, so):
     uid = User.query.first().id
     dp = _inv(_dp(client, auth_headers, sales_order_id=so.id, percent=30).get_json()['invoice_id'])
     d = generate_invoice_document(dp.id, uid)
-    assert 'INVOICE UANG MUKA (DP)' in d.html_content and 'Uang muka 30% - SO-DP-1' in d.html_content
+    assert 'INVOICE UANG MUKA (DP)' in d.html_content and 'Uang muka 30%' in d.html_content
+    assert 'HYGIENE DP' in d.html_content
     f = _faktur(client, auth_headers, siap, so, [{'dp_invoice_id': dp.id, 'amount': 78300000}]).get_json()['invoice_id']
     d = generate_invoice_document(f, uid)
     for x in ('Rp 78.300.000', 'Rp 20.097.000', 'Rp 202.797.000', dp.invoice_number):
@@ -249,3 +250,76 @@ def test_ubah_faktur_menghitung_ppn_per_baris(client, auth_headers, siap, so):
     b = _inv(r.get_json()['invoice_id'])
     assert float(b.tax_amount) == 29700000 - 8613000
     assert float(b.total_amount) == 270000000 - 78300000 + 21087000
+
+
+def test_keterangan_terisi_nama_barang_dan_nomor_po(client, auth_headers, db_session, siap, so):
+    from models.sales import SalesOrderCustomerPO
+    db_session.add_all([SalesOrderCustomerPO(order_id=so.id, po_number=n) for n in ('PO-B', 'PO-A')])
+    db_session.commit()
+    dp = _inv(_dp(client, auth_headers, sales_order_id=so.id, percent=30).get_json()['invoice_id'])
+    assert dp.items[0].description == 'Uang muka 30%\nHYGIENE DP\nNo. PO: PO-A, PO-B'
+    sendiri = _inv(_dp(client, auth_headers, sales_order_id=so.id, percent=10,
+                       description='DP tahap dua').get_json()['invoice_id'])
+    assert sendiri.items[0].description == 'DP tahap dua'
+
+
+def test_ubah_invoice_dp(client, auth_headers, db_session, siap, so):
+    from models.finance import AccountingEntry, Invoice
+    r = _dp(client, auth_headers, sales_order_id=so.id, percent=60).get_json()
+    d = client.get(f"/api/finance/invoices/{r['invoice_id']}", headers=auth_headers).get_json()['invoice']
+    assert d['down_payment_percent'] == 60 and d['down_payment_description'] == ''
+
+    # 60% -> 70%: nilai lamanya tidak ikut dihitung sebagai DP yang sudah terbit.
+    u = _dp(client, auth_headers, sales_order_id=so.id, percent=70, payment_terms='net_7', due_date='2026-12-30',
+            replace_invoice_id=r['invoice_id'])
+    assert u.status_code == 201, u.get_json()
+    assert u.get_json()['invoice_number'] == r['invoice_number']
+    baru = _inv(u.get_json()['invoice_id'])
+    assert float(baru.subtotal) == 182700000 and baru.payment_terms == 'net_7'
+    assert baru.due_date.isoformat()[:10] == '2026-12-30'
+    assert Invoice.query.filter_by(is_down_payment=True).count() == 1
+    # Buku besar hanya memuat nilai yang baru.
+    e = AccountingEntry.query.filter_by(account_id=siap['um']['IDR'].id, status='posted').all()
+    assert sum(float(x.credit_amount or 0) - float(x.debit_amount or 0) for x in e) == 182700000
+
+
+def test_ubah_dp_ditolak_kalau_dibayar_atau_dipakai(client, auth_headers, db_session, siap, so):
+    dp = _dp(client, auth_headers, sales_order_id=so.id, percent=30).get_json()['invoice_id']
+    f = _faktur(client, auth_headers, siap, so, [{'dp_invoice_id': dp, 'amount': 78300000}]).get_json()['invoice_id']
+    r = _dp(client, auth_headers, sales_order_id=so.id, percent=20, replace_invoice_id=dp)
+    assert r.status_code == 400 and 'sudah dipotongkan' in r.get_json()['error']
+    assert float(_inv(dp).subtotal) == 78300000 and _inv(dp).status == 'sent'
+    r = _dp(client, auth_headers, sales_order_id=so.id, percent=20, replace_invoice_id=f)
+    assert r.status_code == 404
+
+    lain = _dp(client, auth_headers, customer_id=siap['lain'].id, amount=1000).get_json()['invoice_id']
+    _inv(lain).paid_amount = 500
+    db.session.commit()
+    r = _dp(client, auth_headers, customer_id=siap['lain'].id, amount=900, replace_invoice_id=lain)
+    assert r.status_code == 400 and 'sudah dibayar' in r.get_json()['error']
+
+
+def test_ubah_yang_gagal_tidak_merusak_yang_lama(client, auth_headers, siap, so):
+    r = _dp(client, auth_headers, sales_order_id=so.id, percent=30).get_json()
+    assert _dp(client, auth_headers, sales_order_id=so.id, percent=150,
+               replace_invoice_id=r['invoice_id']).status_code == 400
+    lama = _inv(r['invoice_id'])
+    assert lama.invoice_number == r['invoice_number'] and lama.status == 'sent'
+
+
+def test_riwayat_menyebut_yang_berubah_dan_cetakan_tetap_berbaris(client, auth_headers, siap, so):
+    from models.settings_extended import AuditLog
+    from models.user import User
+    from utils.document_generator import generate_invoice_document
+    dp = _dp(client, auth_headers, sales_order_id=so.id, percent=30).get_json()['invoice_id']
+    baru = _dp(client, auth_headers, sales_order_id=so.id, percent=50, replace_invoice_id=dp).get_json()['invoice_id']
+    log = AuditLog.query.filter_by(resource_type='invoices', resource_id=str(baru), action='update').all()
+    assert any('"subtotal": 130500000' in (x.new_values or '') and '"subtotal": 78300000' in x.old_values for x in log)
+    assert not any('-V1' in (x.new_values or '') for x in log)
+    h = generate_invoice_document(baru, User.query.first().id).html_content
+    assert 'Uang muka 50%\nHYGIENE DP' in h and 'white-space:pre-line' in h
+
+
+def test_tanpa_nomor_po_tidak_memakai_nomor_so(client, auth_headers, siap, so):
+    dp = _inv(_dp(client, auth_headers, sales_order_id=so.id, percent=30).get_json()['invoice_id'])
+    assert 'SO-DP-1' not in dp.items[0].description

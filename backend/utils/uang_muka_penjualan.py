@@ -10,6 +10,8 @@ Contoh SO 261.000.000 + PPN 11%, DP 30%:
     pelunasan  : Dr Piutang 202.797.000, Dr Uang Muka 78.300.000
                  / Cr Penjualan 261.000.000, PPN 20.097.000
 """
+import json
+
 from sqlalchemy import func
 
 from models import db
@@ -152,20 +154,99 @@ def ke_rupiah(baris, kurs, rincian_dp, akun_dp_id, akun_ppn_id):
                                 - sum(b['credit'] for b in baris), 2)
 
 
-def rincian_so(so):
-    """Dasar menghitung DP dari SO: DPP (termasuk ongkos kirim), tarif PPN, dan DP yang sudah ada."""
+def nomor_po(so):
+    """Semua nomor PO pelanggan di satu SO - kolom lamanya hanya memuat yang pertama."""
+    semua = sorted(p.po_number for p in so.customer_pos)
+    return ', '.join(semua) or (so.customer_po_number or '')
+
+
+def uraian_otomatis(so, persen=0, maks=8):
+    """Keterangan baris invoice DP: persen, nama barang, dan nomor PO dari SO-nya,
+    supaya tidak diketik ulang (permintaan Yahyu, 2026-12-15)."""
+    baris = ['Uang muka' + (f' {persen:g}%' if persen else '')]
+    if so:
+        # Barang yang sama di beberapa PO cukup disebut sekali.
+        nama = list(dict.fromkeys((i.product.name if i.product else '') or (i.description or '') for i in so.items))
+        nama = [n for n in nama if n]
+        baris += nama[:maks]
+        if len(nama) > maks:
+            baris.append(f'dan {len(nama) - maks} barang lainnya')
+        po = nomor_po(so)
+        if po:      # nomor SO sengaja tidak dipakai: pelanggan hanya mengenal nomor PO-nya
+            baris.append(f'No. PO: {po}')
+    return '\n'.join(baris)
+
+
+def persen_dari_so(dp):
+    """Persen DP terhadap SO-nya, hanya kalau angkanya bulat sampai dua desimal."""
+    if not dp.sales_order:
+        return None
+    dasar = rincian_so(dp.sales_order)['dpp']
+    kurs = _f(dp.exchange_rate) or 1.0
+    if not dasar:
+        return None
+    persen = round(_f(dp.subtotal) * kurs / dasar * 100, 2)
+    return persen if persen and abs(round(dasar * persen / 100 / kurs, 2) - _f(dp.subtotal)) <= 0.01 else None
+
+
+def rincian_so(so, kecuali_id=None):
+    """Dasar menghitung DP dari SO: DPP (termasuk ongkos kirim), tarif PPN, dan DP yang sudah ada.
+
+    `kecuali_id`: invoice DP yang sedang diubah, supaya nilainya sendiri tidak ikut terhitung.
+    """
     ppn = sum(_f(i.tax_amount) for i in so.items) + _f(so.shipping_tax_amount)
     dpp = round(_f(so.total_amount) - ppn, 2)
     sudah = sum(_f(i.subtotal) * (_f(i.exchange_rate) or 1.0) for i in Invoice.query.filter(
-        Invoice.sales_order_id == so.id, Invoice.is_down_payment.is_(True), Invoice.status != 'cancelled').all())
+        Invoice.sales_order_id == so.id, Invoice.is_down_payment.is_(True), Invoice.status != 'cancelled',
+        Invoice.id != (kecuali_id or 0)).all())
     return {'sales_order_id': so.id, 'order_number': so.order_number, 'customer_id': so.customer_id,
             'customer_name': so.customer.company_name if so.customer else None,
             'dpp': dpp, 'tax_amount': round(ppn, 2), 'total_amount': _f(so.total_amount),
             'tax_rate': round(ppn / dpp * 100, 4) if dpp else 0,
-            'down_payment_issued': round(sudah, 2), 'payment_terms': so.payment_terms}
+            'down_payment_issued': round(sudah, 2), 'payment_terms': so.payment_terms,
+            'uraian': uraian_otomatis(so).split('\n')[1:]}
 
 
-def buat_invoice_dp(data, user_id):
+def ubah_invoice_dp(lama, data, user_id):
+    """Ubah invoice DP: yang lama dibatalkan (jurnalnya dibalik), penggantinya
+    memakai nomor yang sama. Ditolak kalau sudah dibayar atau sudah dipotongkan.
+    Tidak melakukan commit."""
+    from models.record_attachment import RecordAttachment
+    from models.settings_extended import AuditLog
+    from routes.finance import _void_for_replacement
+    from utils.finance_helpers import purge_cancelled_invoice
+
+    if not lama or lama.invoice_type != 'sales' or not lama.is_down_payment:
+        raise InvoiceInputError('Invoice DP tidak ditemukan', 404)
+    if _f(lama.paid_amount) > 0:
+        raise InvoiceInputError('Invoice DP ini sudah dibayar. Batalkan pembayarannya dulu sebelum mengubahnya.')
+    def potret(i):
+        return {'invoice_date': str(i.invoice_date)[:10], 'due_date': str(i.due_date)[:10] if i.due_date else None,
+                'payment_terms': i.payment_terms, 'subtotal': _f(i.subtotal), 'tax_amount': _f(i.tax_amount),
+                'total_amount': _f(i.total_amount), 'currency': i.currency, 'notes': i.notes,
+                'description': i.items[0].description if i.items else None}
+
+    lama_id, semula = lama.id, potret(lama)
+    log_terakhir = db.session.query(func.max(AuditLog.id)).scalar() or 0
+    nomor = _void_for_replacement(lama_id, data, user_id)
+    baru = buat_invoice_dp(data, user_id, nomor=nomor)
+    db.session.refresh(baru)
+    sekarang = potret(baru)
+    RecordAttachment.query.filter_by(entity_type='sales_invoice', entity_id=lama_id).update({'entity_id': baru.id})
+    # Riwayat lama ikut pindah; catatan teknis penggantiannya (akhiran -V1, batal)
+    # tidak, dan diganti satu baris berisi apa yang berubah.
+    AuditLog.query.filter(AuditLog.resource_type == 'invoices', AuditLog.resource_id == str(lama_id),
+                          AuditLog.id <= log_terakhir).update({'resource_id': str(baru.id)}, synchronize_session=False)
+    beda = {k for k in semula if semula[k] != sekarang[k]}
+    if beda:
+        db.session.add(AuditLog(user_id=user_id, action='update', resource_type='invoices', resource_id=str(baru.id),
+                                old_values=json.dumps({k: semula[k] for k in beda}),
+                                new_values=json.dumps({k: sekarang[k] for k in beda}), status='success'))
+    purge_cancelled_invoice(lama)       # versi lama tidak disimpan; perubahannya ada di Riwayat
+    return baru
+
+
+def buat_invoice_dp(data, user_id, nomor=None):
     """Terbitkan invoice DP + jurnalnya. Tidak melakukan commit."""
     from datetime import datetime
     from models.approval_workflow import PendingJournalEntry
@@ -218,9 +299,8 @@ def buat_invoice_dp(data, user_id):
     if ppn and not akun_ppn:
         raise InvoiceInputError('Akun PPN Keluaran belum diatur. Isi di Preferensi Akun > Pajak.')
 
-    nomor = generate_number_v2('invoice_dp', 'INV-DP', Invoice, 'invoice_number')
-    uraian = (data.get('description') or '').strip() or (
-        'Uang muka' + (f' {persen:g}%' if persen else '') + (f' - {so.order_number}' if so else ''))
+    nomor = nomor or generate_number_v2('invoice_dp', 'INV-DP', Invoice, 'invoice_number')
+    uraian = (data.get('description') or '').strip() or uraian_otomatis(so, persen)
     inv = Invoice(invoice_number=nomor, invoice_type='sales', is_down_payment=True, invoice_date=tanggal,
                   due_date=jatuh_tempo, customer_id=customer_id, sales_order_id=so.id if so else None,
                   currency=ccy, exchange_rate=kurs, subtotal=dpp, discount_amount=0, tax_amount=ppn,

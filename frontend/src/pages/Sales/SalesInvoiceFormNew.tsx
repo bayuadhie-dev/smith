@@ -5,6 +5,7 @@ import toast from 'react-hot-toast'
 import axiosInstance from '../../utils/axiosConfig'
 import SearchableSelect from '../../components/SearchableSelect'
 import NumberInput from '../../components/ui/NumberInput'
+import { jatuhTempoDari, SYARAT_BAYAR } from '../../utils/syaratBayar'
 import { MATA_UANG, ppnTerpakai, uang, UangMuka } from '../../utils/uangMuka'
 
 interface Line {
@@ -20,11 +21,8 @@ interface Line {
   tiers: string
 }
 
-const TERMS: Record<string, number> = { due_on_receipt: 0, net_7: 7, net_15: 15, net_30: 30, net_60: 60, net_90: 90 }
-const TERM_LABEL: Record<string, string> = { due_on_receipt: 'Tunai / Saat diterima', net_7: 'NET 7', net_15: 'NET 15', net_30: 'NET 30', net_60: 'NET 60', net_90: 'NET 90' }
 const EXCLUDED = ['draft', 'cancelled']
 const today = () => new Date().toISOString().split('T')[0]
-const addDays = (d: string, n: number) => { const x = new Date(d); x.setDate(x.getDate() + n); return x.toISOString().split('T')[0] }
 const effective = (tiers: string) => {
   const parts = String(tiers || '').replace('%', '').split('+').map((x) => parseFloat(x.trim().replace(',', '.'))).filter((x) => !isNaN(x))
   return parts.length ? (1 - parts.reduce((k, d) => k * (1 - d / 100), 1)) * 100 : 0
@@ -48,7 +46,7 @@ export default function SalesInvoiceFormNew() {
   const [so, setSo] = useState<any>(null)
   const [date, setDate] = useState(today())
   const [terms, setTerms] = useState('net_30')
-  const [due, setDue] = useState(addDays(today(), 30))
+  const [due, setDue] = useState(jatuhTempoDari(today(), 'net_30'))
   const [taxRate, setTaxRate] = useState('11')
   const [notes, setNotes] = useState('')
   const [lines, setLines] = useState<Line[]>([blank()])
@@ -103,7 +101,7 @@ export default function SalesInvoiceFormNew() {
       .catch(() => setOrders([]))
   }, [customerId])
 
-  useEffect(() => { setDue(addDays(date, TERMS[terms] ?? 30)) }, [date, terms])
+  useEffect(() => { setDue(jatuhTempoDari(date, terms)) }, [date, terms])
 
   useEffect(() => {
     setPicked([]); setShipments([])
@@ -112,7 +110,7 @@ export default function SalesInvoiceFormNew() {
       const o = r.data
       setSo(o)
       setCustomerId(o.customer_id)
-      if (o.payment_terms && TERMS[o.payment_terms] !== undefined) setTerms(o.payment_terms)
+      if (o.payment_terms && SYARAT_BAYAR[o.payment_terms]) setTerms(o.payment_terms)
       setLines((o.items || []).map((i: any) => {
         const p = products.find((x) => x.id === i.product_id)
         const opts = uomsOf(p)
@@ -345,7 +343,7 @@ export default function SalesInvoiceFormNew() {
           <div>
             <label className="block text-sm font-medium mb-2">Syarat Pembayaran</label>
             <select className="input-field" value={terms} onChange={(e) => setTerms(e.target.value)}>
-              {Object.keys(TERMS).map((k) => <option key={k} value={k}>{TERM_LABEL[k]}</option>)}
+              {Object.entries(SYARAT_BAYAR).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
             </select>
           </div>
           <div>

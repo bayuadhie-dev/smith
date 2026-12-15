@@ -613,6 +613,7 @@ function AppChildRoutes() {
                 <Route path="sales/invoices" element={<Navigate to="/app/finance/invoices?scope=sales" replace />} />
                 <Route path="sales/invoices/new" element={<SalesInvoiceFormNew />} />
                 <Route path="sales/down-payments/new" element={<DownPaymentInvoiceForm />} />
+                <Route path="sales/down-payments/:id/edit" element={<DownPaymentInvoiceForm />} />
                 <Route path="sales/invoices/:id/edit" element={<SalesInvoiceForm />} />
                 <Route path="sales/invoices/:id" element={<SalesInvoiceDetail />} />
 

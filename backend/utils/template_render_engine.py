@@ -274,7 +274,9 @@ def _render_repeating_table(obj, document_data, wrap=True):
         return st
 
     def td_style(c, idx):
-        st = f'text-align:{c.get("textAlign", "left")}; padding:1mm; vertical-align:top;'
+        # pre-line: ganti baris di isi sel (rincian per PO, keterangan DP) dicetak
+        # sebagai ganti baris, tidak menyatu jadi satu paragraf.
+        st = f'text-align:{c.get("textAlign", "left")}; padding:1mm; vertical-align:top; white-space:pre-line;'
         if c.get('bold'):
             st += ' font-weight:bold;'
         if grid:

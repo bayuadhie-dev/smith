@@ -367,6 +367,11 @@ def generate_spk_from_batch(batch_id, user_id):
     return document
 
 
+# Sama dengan frontend/src/utils/syaratBayar.ts; nilai lain dicetak apa adanya.
+SYARAT_BAYAR = {'due_on_receipt': 'Tunai / saat diterima', 'net_7': 'NET 7 hari', 'net_15': 'NET 15 hari',
+                'net_30': 'NET 30 hari', 'net_45': 'NET 45 hari', 'net_60': 'NET 60 hari', 'net_90': 'NET 90 hari'}
+
+
 def generate_invoice_document(invoice_id, user_id):
     """
     Generate a printable Invoice document (Print Template Designer Fase 1 proof-of-concept #2).
@@ -415,6 +420,7 @@ def generate_invoice_document(invoice_id, user_id):
     }.get(invoice.status, invoice.status)
 
     total = float(invoice.total_amount or 0)
+    from utils.uang_muka_penjualan import nomor_po
     ccy = (invoice.currency or 'IDR').upper()
     sebutan = {'IDR': 'rupiah', 'USD': 'dolar Amerika Serikat', 'CNY': 'yuan'}.get(ccy, ccy)
     sen = round((total - int(total)) * 100) if ccy != 'IDR' else 0
@@ -442,12 +448,12 @@ def generate_invoice_document(invoice_id, user_id):
         'hdr_extra': ' | '.join(keterangan),
         'document_date': invoice.invoice_date.strftime('%d-%m-%Y') if invoice.invoice_date else '',
         'due_date': invoice.due_date.strftime('%d-%m-%Y') if invoice.due_date else '',
-        'po_number': sales_order.customer_po_number if sales_order and sales_order.customer_po_number else '',
+        'po_number': nomor_po(sales_order) if sales_order else '',
         'ship_to': sales_order.delivery_address if sales_order else '',
         'status': status_label,
         'customer_name': customer.company_name if customer else '',
         'customer_address': customer.billing_address if customer else '',
-        'payment_terms': invoice.payment_terms or '',
+        'payment_terms': SYARAT_BAYAR.get(invoice.payment_terms or '', invoice.payment_terms or ''),
         'notes': catatan,
         'gross': nilai(gross),
         'discount_total': nilai(sum(i['discount'] for i in line_items)),

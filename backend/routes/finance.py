@@ -136,7 +136,12 @@ def _rincian_uang_muka(invoice):
     if invoice.invoice_type != 'sales':
         return {}
     if invoice.is_down_payment:
+        persen = um.persen_dari_so(invoice)
+        uraian = invoice.items[0].description if invoice.items else ''
         return {'down_payment_remaining': um.sisa(invoice)[0] if invoice.status != 'cancelled' else 0,
+                'down_payment_percent': persen,
+                # Kosong = keterangannya otomatis, jadi ikut berubah kalau DP-nya diubah.
+                'down_payment_description': '' if uraian == um.uraian_otomatis(invoice.sales_order, persen or 0) else uraian,
                 'used_in': [{'invoice_id': u.invoice_id, 'invoice_number': u.invoice.invoice_number,
                              'amount': float(u.amount)} for u in um.dipakai_di(invoice.id)]}
     return {'down_payments': [{'dp_invoice_id': u.dp_invoice_id, 'invoice_number': u.dp_invoice.invoice_number,
@@ -151,9 +156,15 @@ def create_down_payment_invoice():
     """Terbitkan invoice uang muka (DP) pelanggan beserta jurnalnya."""
     from utils import uang_muka_penjualan as um
     try:
-        inv = um.buat_invoice_dp(request.get_json() or {}, get_jwt_identity())
+        data = request.get_json() or {}
+        if data.get('replace_invoice_id'):
+            inv = um.ubah_invoice_dp(db.session.get(Invoice, data['replace_invoice_id']), data, get_jwt_identity())
+            kata = 'diubah'
+        else:
+            inv = um.buat_invoice_dp(data, get_jwt_identity())
+            kata = 'terbit'
         db.session.commit()
-        return jsonify({'message': f'Invoice DP {inv.invoice_number} terbit', 'invoice_id': inv.id,
+        return jsonify({'message': f'Invoice DP {inv.invoice_number} {kata}', 'invoice_id': inv.id,
                         'invoice_number': inv.invoice_number, 'total_amount': float(inv.total_amount)}), 201
     except InvoiceInputError as e:
         db.session.rollback()
@@ -187,7 +198,7 @@ def down_payment_basis():
         so = db.session.get(SalesOrder, request.args.get('sales_order_id', type=int))
         if not so:
             return jsonify({'error': 'Sales Order tidak ditemukan'}), 404
-        hasil['sales_order'] = um.rincian_so(so)
+        hasil['sales_order'] = um.rincian_so(so, request.args.get('kecuali', type=int))
     ccy = (request.args.get('currency') or 'IDR').upper()
     if ccy != 'IDR':
         from utils.exchange_rates import get_current_rate
@@ -571,7 +582,7 @@ def create_invoice_core(data, user_id, commit=True):
         lama = db.session.get(Invoice, replace_id)
         if lama is not None and lama.invoice_type == 'sales':
             if lama.is_down_payment:
-                raise InvoiceInputError('Invoice DP tidak bisa diubah. Batalkan, lalu buat yang baru.')
+                raise InvoiceInputError('Ini invoice DP. Ubah lewat layar Invoice DP, bukan faktur penjualan.')
             # Layar Ubah tidak mengirim uang muka dan kursnya; tanpa ini satu kali
             # mengubah faktur akan menghilangkan potongan uang mukanya diam-diam.
             if 'down_payments' not in data:

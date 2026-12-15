@@ -1,10 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import axiosInstance from '../../utils/axiosConfig'
 import SearchableSelect from '../../components/SearchableSelect'
 import NumberInput from '../../components/ui/NumberInput'
 import { MATA_UANG, uang } from '../../utils/uangMuka'
+import { jatuhTempoDari, SYARAT_BAYAR } from '../../utils/syaratBayar'
+import LoadingSpinner from '../../components/Common/LoadingSpinner'
 
 const hariIni = () => {
   const d = new Date()
@@ -19,6 +21,8 @@ interface DasarSO {
   tax_rate: number
   down_payment_issued: number
   payment_terms: string | null
+  /** Nama barang dan nomor PO yang otomatis tercetak di invoice. */
+  uraian: string[]
 }
 
 /** Invoice uang muka (DP) pelanggan. Nilainya diisi sebagai DPP; PPN ditambahkan
@@ -26,6 +30,8 @@ interface DasarSO {
 export default function DownPaymentInvoiceForm() {
   const navigate = useNavigate()
   const [params] = useSearchParams()
+  const { id: editId } = useParams()
+  const [lama, setLama] = useState<any>(null)
   const [customers, setCustomers] = useState<any[]>([])
   const [orders, setOrders] = useState<any[]>([])
   const [customerId, setCustomerId] = useState<number | string | null>(null)
@@ -38,6 +44,7 @@ export default function DownPaymentInvoiceForm() {
   const [mataUang, setMataUang] = useState('IDR')
   const [kurs, setKurs] = useState('')
   const [tanggal, setTanggal] = useState(hariIni())
+  const [syarat, setSyarat] = useState('')
   const [jatuhTempo, setJatuhTempo] = useState('')
   const [uraian, setUraian] = useState('')
   const [catatan, setCatatan] = useState('')
@@ -47,6 +54,29 @@ export default function DownPaymentInvoiceForm() {
     axiosInstance.get('/api/sales/customers?per_page=1000').then((r) => setCustomers(r.data?.customers || [])).catch(() => {})
   }, [])
 
+  // Ubah: isi form dari invoice DP yang sudah terbit.
+  useEffect(() => {
+    if (!editId) return
+    axiosInstance.get(`/api/finance/invoices/${editId}`).then((r) => {
+      const d = r.data.invoice
+      if (!d.is_down_payment) { navigate(`/app/sales/invoices/${editId}`, { replace: true }); return }
+      setLama(d)
+      setCustomerId(d.customer_id)
+      setSoId(d.sales_order_id)
+      setCara(d.down_payment_percent ? 'persen' : 'nilai')
+      setPersen(String(d.down_payment_percent || ''))
+      setNilai(String(d.subtotal))
+      setTarif(String(d.subtotal ? Math.round((d.tax_amount / d.subtotal) * 10000) / 100 : 0))
+      setMataUang(d.currency)
+      setKurs(d.currency === 'IDR' ? '' : String(d.exchange_rate))
+      setTanggal((d.invoice_date || '').slice(0, 10))
+      setSyarat(SYARAT_BAYAR[d.payment_terms] ? d.payment_terms : '')
+      setJatuhTempo((d.due_date || '').slice(0, 10))
+      setUraian(d.down_payment_description || '')
+      setCatatan(d.notes || '')
+    }).catch(() => { toast.error('Gagal memuat invoice DP'); navigate('/app/finance/invoices?scope=sales') })
+  }, [editId, navigate])
+
   useEffect(() => {
     const q = customerId ? `&customer_id=${customerId}` : ''
     axiosInstance.get(`/api/sales/orders?per_page=300${q}`)
@@ -55,22 +85,32 @@ export default function DownPaymentInvoiceForm() {
   }, [customerId])
 
   useEffect(() => {
+    if (editId && !lama) return
     if (!soId) { setDasar(null); setCara('nilai'); return }
-    axiosInstance.get(`/api/finance/down-payment-invoices/basis?sales_order_id=${soId}`).then((r) => {
+    axiosInstance.get(`/api/finance/down-payment-invoices/basis?sales_order_id=${soId}${editId ? `&kecuali=${editId}` : ''}`).then((r) => {
       const d: DasarSO = r.data.sales_order
       setDasar(d)
       setCustomerId(d.customer_id)
+      // SO-nya tidak diganti: pertahankan isian invoice yang sedang diubah.
+      if (lama && lama.sales_order_id === Number(soId)) return
       setTarif(String(d.tax_rate))
       setCara('persen')
+      const hari = /net\D{0,2}(\d+)/i.exec(d.payment_terms || '')?.[1]
+      if (hari && SYARAT_BAYAR[`net_${hari}`]) pilihSyarat(`net_${hari}`)
     }).catch((e) => toast.error(e?.response?.data?.error || 'Gagal memuat Sales Order'))
-  }, [soId])
+  }, [soId, lama])
 
   useEffect(() => {
     if (mataUang === 'IDR') { setKurs(''); return }
+    if (lama && lama.currency === mataUang) { setKurs(String(lama.exchange_rate)); return }
     axiosInstance.get(`/api/finance/down-payment-invoices/basis?currency=${mataUang}`)
       .then((r) => setKurs(r.data?.exchange_rate ? String(r.data.exchange_rate) : ''))
       .catch(() => setKurs(''))
-  }, [mataUang])
+  }, [mataUang, lama])
+
+  // Jatuh tempo mengikuti syarat pembayaran dan tanggal invoice, tapi tetap bisa diubah.
+  const pilihSyarat = (s: string) => { setSyarat(s); if (s) setJatuhTempo(jatuhTempoDari(tanggal, s)) }
+  const pilihTanggal = (t: string) => { setTanggal(t); if (syarat) setJatuhTempo(jatuhTempoDari(t, syarat)) }
 
   const hitung = useMemo(() => {
     const k = mataUang === 'IDR' ? 1 : Number(kurs) || 0
@@ -98,22 +138,28 @@ export default function DownPaymentInvoiceForm() {
         exchange_rate: mataUang === 'IDR' ? undefined : Number(kurs),
         invoice_date: tanggal,
         due_date: jatuhTempo || undefined,
+        payment_terms: syarat || undefined,
+        replace_invoice_id: editId ? Number(editId) : undefined,
         description: uraian.trim() || undefined,
         notes: catatan.trim() || undefined,
       })
       toast.success(r.data?.message || 'Invoice DP terbit')
-      navigate(`/app/sales/invoices/${r.data.invoice_id}`)
+      navigate(`/app/sales/invoices/${r.data.invoice_id}`, { replace: Boolean(editId) })
     } catch (err: any) {
       toast.error(err?.response?.data?.error || 'Gagal membuat invoice DP')
     } finally { setMenyimpan(false) }
   }
 
+  if (editId && !lama) return <LoadingSpinner />
+
   return (
     <div className="space-y-6 p-6">
       <div>
         <div className="fn-label mb-1.5">PENJUALAN · UANG MUKA</div>
-        <h1 className="text-[28px] font-semibold leading-tight tracking-tight text-gray-900 dark:text-white">Invoice DP Baru</h1>
-        <p className="text-gray-600 dark:text-gray-300">Tagihan uang muka ke pelanggan. Setelah terbit, uang mukanya bisa dipilih saat membuat faktur penjualan.</p>
+        <h1 className="text-[28px] font-semibold leading-tight tracking-tight text-gray-900 dark:text-white">{lama ? `Ubah ${lama.invoice_number}` : 'Invoice DP Baru'}</h1>
+        <p className="text-gray-600 dark:text-gray-300">{lama
+          ? 'Nomornya tetap sama. Jurnal yang lama diganti dengan jurnal sesuai isian yang baru.'
+          : 'Tagihan uang muka ke pelanggan. Setelah terbit, uang mukanya bisa dipilih saat membuat faktur penjualan.'}</p>
       </div>
 
       <form onSubmit={simpan} className="space-y-6">
@@ -137,11 +183,19 @@ export default function DownPaymentInvoiceForm() {
           )}
           <div>
             <label className="mb-2 block text-sm font-medium">Tanggal Invoice *</label>
-            <input type="date" className="input-field" value={tanggal} onChange={(e) => setTanggal(e.target.value)} required />
+            <input type="date" className="input-field" value={tanggal} onChange={(e) => pilihTanggal(e.target.value)} required />
+          </div>
+          <div>
+            <label className="mb-2 block text-sm font-medium">Syarat Pembayaran</label>
+            <select className="input-field" value={syarat} onChange={(e) => pilihSyarat(e.target.value)}>
+              <option value="">- Pilih syarat -</option>
+              {Object.entries(SYARAT_BAYAR).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
+            </select>
           </div>
           <div>
             <label className="mb-2 block text-sm font-medium">Jatuh Tempo</label>
             <input type="date" className="input-field" value={jatuhTempo} onChange={(e) => setJatuhTempo(e.target.value)} />
+            <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">Terisi otomatis dari syarat pembayaran.</p>
           </div>
           <div>
             <label className="mb-2 block text-sm font-medium">Mata Uang</label>
@@ -178,9 +232,14 @@ export default function DownPaymentInvoiceForm() {
               </div>
             )}
             <div>
-              <label className="mb-2 block text-sm font-medium">Keterangan di invoice</label>
-              <input className="input-field" value={uraian} onChange={(e) => setUraian(e.target.value)}
-                placeholder={`Uang muka${cara === 'persen' ? ` ${persen || 0}%` : ''}${dasar ? ` - ${dasar.order_number}` : ''}`} />
+              <span className="mb-2 block text-sm font-medium">Keterangan di invoice</span>
+              {!uraian.trim() && (
+                <p className="mb-2 whitespace-pre-line rounded-md bg-gray-50 p-3 text-sm text-gray-700 dark:bg-gray-900 dark:text-gray-300">
+                  {[`Uang muka${cara === 'persen' && Number(persen) ? ` ${Number(persen)}%` : ''}`, ...(dasar?.uraian || [])].join('\n')}
+                </p>
+              )}
+              <textarea className="input-field" rows={2} value={uraian} onChange={(e) => setUraian(e.target.value)} aria-label="Keterangan pengganti"
+                placeholder="Kosongkan kalau keterangan di atas sudah sesuai" />
             </div>
             <div>
               <label className="mb-2 block text-sm font-medium">Catatan</label>
@@ -205,7 +264,7 @@ export default function DownPaymentInvoiceForm() {
 
         <div className="flex flex-wrap justify-end gap-3">
           <Link to="/app/finance/invoices?scope=sales" className="btn-secondary">Batal</Link>
-          <button type="submit" className="btn-primary disabled:opacity-50" disabled={menyimpan || hitung.lebih}>{menyimpan ? 'Menerbitkan...' : 'Terbitkan Invoice DP'}</button>
+          <button type="submit" className="btn-primary disabled:opacity-50" disabled={menyimpan || hitung.lebih}>{menyimpan ? 'Menyimpan...' : lama ? 'Simpan Perubahan' : 'Terbitkan Invoice DP'}</button>
         </div>
       </form>
     </div>
