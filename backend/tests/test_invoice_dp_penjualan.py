@@ -333,3 +333,19 @@ def test_invoice_ditandatangani_yang_menyerahkan(client, auth_headers, siap, so)
     for i in (_dp(client, auth_headers, sales_order_id=so.id, percent=30), _faktur(client, auth_headers, siap, so)):
         h = generate_invoice_document(i.get_json()['invoice_id'], uid).html_content
         assert 'Diserahkan oleh,' in h and 'Diterima oleh' not in h
+
+
+def test_cetakan_dp_hanya_nama_barang_dan_nominal(client, auth_headers, siap, so):
+    """Qty, satuan, dan harga baru muncul di faktur penjualan (Yahyu & Pak Giwa, 2026-12-15)."""
+    import re
+    from models.user import User
+    from utils.document_generator import generate_invoice_document
+    uid = User.query.first().id
+
+    def kepala(r):
+        h = generate_invoice_document(r.get_json()['invoice_id'], uid).html_content
+        return re.findall(r'<th [^>]*>([^<]*)</th>', h), h
+    kolom, h = kepala(_dp(client, auth_headers, sales_order_id=so.id, percent=30))
+    assert kolom == ['No.', 'Deskripsi', 'Jumlah'] and '78.300.000' in h
+    kolom, _ = kepala(_faktur(client, auth_headers, siap, so))
+    assert kolom == ['No.', 'Kode', 'Deskripsi', 'Isi/Krt', 'Qty', 'Satuan', 'Harga', 'Diskon', 'Jumlah']

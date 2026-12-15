@@ -467,6 +467,10 @@ def generate_invoice_document(invoice_id, user_id):
         'line_items': line_items,
         'company': get_company_context(),
     }
+    if invoice.is_down_payment:
+        # Invoice DP cukup nama barang dan nominalnya; qty, satuan, dan harga baru
+        # muncul di faktur penjualan (Yahyu & Pak Giwa, 2026-12-15).
+        document_data['sembunyikan_kolom'] = ['code', 'pack', 'quantity', 'uom', 'unit_price', 'discount_text']
 
     document = Document(
         document_number=doc_number,

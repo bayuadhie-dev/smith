@@ -149,8 +149,9 @@ const SalesInvoiceDetail: React.FC = () => {
             <thead>
               <tr className="text-left text-gray-500 dark:text-gray-400 border-b border-gray-200 dark:border-gray-700">
                 <th className="p-3">Deskripsi</th>
-                <th className="p-3 text-right">Qty</th>
-                <th className="p-3 text-right">Harga Satuan</th>
+                {/* Invoice DP cukup nama barang dan nominal, sama dengan cetakannya. */}
+                {!data.is_down_payment && <th className="p-3 text-right">Qty</th>}
+                {!data.is_down_payment && <th className="p-3 text-right">Harga Satuan</th>}
                 <th className="p-3 text-right">Jumlah</th>
               </tr>
             </thead>
@@ -158,8 +159,8 @@ const SalesInvoiceDetail: React.FC = () => {
               {data.items.map((item) => (
                 <tr key={item.id} className="border-b border-gray-100 dark:border-gray-800">
                   <td className="whitespace-pre-line p-3">{item.description || '-'}</td>
-                  <td className="p-3 text-right">{item.quantity.toLocaleString('id-ID')}</td>
-                  <td className="p-3 text-right">{item.unit_price.toLocaleString('id-ID')}</td>
+                  {!data.is_down_payment && <td className="p-3 text-right">{item.quantity.toLocaleString('id-ID')}</td>}
+                  {!data.is_down_payment && <td className="p-3 text-right">{item.unit_price.toLocaleString('id-ID')}</td>}
                   <td className="p-3 text-right">{item.amount.toLocaleString('id-ID')}</td>
                 </tr>
               ))}

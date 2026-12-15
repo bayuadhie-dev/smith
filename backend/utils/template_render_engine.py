@@ -249,6 +249,14 @@ def _render_repeating_table(obj, document_data, wrap=True):
     Column props: textAlign, width, format ('rp'|'num'), bold."""
     left, top, width, _height, _angle = _object_box(obj)
     columns = obj.get('columns') or []
+    # Dokumen boleh menyembunyikan kolom yang tidak berlaku baginya (invoice DP);
+    # lebarnya diberikan ke Deskripsi supaya tabelnya tetap selebar halaman.
+    buang = set(document_data.get('sembunyikan_kolom') or []) if isinstance(document_data, dict) else set()
+    sisa = [c for c in columns if c.get('fieldPath') not in buang]
+    if sisa and len(sisa) < len(columns):
+        lebih = sum(float(c.get('width') or 0) for c in columns) - sum(float(c.get('width') or 0) for c in sisa)
+        luas = next((c for c in sisa if c.get('fieldPath') == 'item_name'), sisa[-1])
+        columns = [{**c, 'width': float(c.get('width') or 0) + lebih} if c is luas else c for c in sisa]
     rows = _resolve_field(obj.get('dataSource'), document_data)
     if not isinstance(rows, list):
         rows = []
