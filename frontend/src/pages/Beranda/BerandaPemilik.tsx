@@ -4,6 +4,8 @@ import toast from 'react-hot-toast'
 import { ArrowPathIcon } from '@heroicons/react/24/outline'
 import axiosInstance from '../../utils/axiosConfig'
 import LoadingSpinner from '../../components/Common/LoadingSpinner'
+import IzinDitolak from './IzinDitolak'
+import RincianUang, { JenisRincian } from './RincianUang'
 
 /** Beranda Pemilik - dikunci ke satu akun di sisi server (utils/pemilik.py).
  *
@@ -16,8 +18,9 @@ import LoadingSpinner from '../../components/Common/LoadingSpinner'
 const API = '/api/beranda-pemilik'
 const SELANG_DETIK = 20
 
-interface Mandek { judul: string; tautan: string; jumlah: number; contoh: { nomor: string; keterangan: string; sejak: string | null }[] }
-interface Lubang { judul: string; jumlah: number; dari: number; tautan: string; kenapa: string; contoh?: string[] }
+interface Dokumen { nomor: string; keterangan: string; sejak: string | null; hari: number | null; nilai?: number; tautan: string }
+interface Mandek { judul: string; tautan: string; jumlah: number; semua: Dokumen[] }
+interface Lubang { judul: string; jumlah: number; dari: number; tautan: string; kenapa: string; semua: { kode: string; nama: string }[] }
 interface Ringkasan {
   waktu_server: string
   nama: string
@@ -31,9 +34,10 @@ interface Modul { modul: string; kode: string; gerakan: number; orang: number; t
 interface AkunTidur { username: string; nama: string; terakhir_masuk: string | null; keterangan: string }
 interface Kesalahan { alamat: string; pesan: string; modul: string; jumlah: number; terakhir: string; pengguna: string[] }
 
-type Tab = 'beranda' | 'pemakaian' | 'kesalahan' | 'pengumuman'
+type Tab = 'beranda' | 'izin' | 'pemakaian' | 'kesalahan' | 'pengumuman'
 const TAB: { kunci: Tab; label: string }[] = [
   { kunci: 'beranda', label: 'Beranda' },
+  { kunci: 'izin', label: 'Izin ditolak' },
   { kunci: 'pemakaian', label: 'Pemakaian' },
   { kunci: 'kesalahan', label: 'Kesalahan' },
   { kunci: 'pengumuman', label: 'Pengumuman' },
@@ -68,12 +72,14 @@ export default function BerandaPemilik() {
   const [memuat, setMemuat] = useState(true)
   const [ditolak, setDitolak] = useState(false)
   const [tab, setTab] = useState<Tab>('beranda')
+  const [rincian, setRincian] = useState<JenisRincian | null>(null)
+  const buka = (j: JenisRincian) => setRincian((r) => (r === j ? null : j))
 
   const muatRingkasan = useCallback(() => {
     axiosInstance.get(`${API}/ringkasan`)
       .then((r) => setData(r.data))
       .catch((e) => {
-        if (e?.response?.status === 403) setDitolak(true)
+        if ([403, 404].includes(e?.response?.status)) setDitolak(true)
         else toast.error('Gagal memuat beranda')
       })
       .finally(() => setMemuat(false))
@@ -162,6 +168,7 @@ export default function BerandaPemilik() {
 
       {tab !== 'beranda' && (
         <>
+          {tab === 'izin' && <IzinDitolak />}
           {tab === 'pemakaian' && <Pemakaian />}
           {tab === 'kesalahan' && <DaftarKesalahan />}
           {tab === 'pengumuman' && <Pengumuman />}
@@ -170,10 +177,11 @@ export default function BerandaPemilik() {
 
       {tab === 'beranda' && (<>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <Kartu label="Kas & bank" nilai={rupiah(data?.uang.kas_bank || 0)} />
-        <Kartu label="Piutang belum tertagih" nilai={rupiah(data?.uang.piutang || 0)} />
-        <Kartu label="Utang belum dibayar" nilai={rupiah(data?.uang.utang || 0)} />
+        <Kartu label="Kas & bank" nilai={rupiah(data?.uang.kas_bank || 0)} terbuka={rincian === 'kas-bank'} onClick={() => buka('kas-bank')} />
+        <Kartu label="Piutang belum tertagih" nilai={rupiah(data?.uang.piutang || 0)} terbuka={rincian === 'piutang'} onClick={() => buka('piutang')} />
+        <Kartu label="Utang belum dibayar" nilai={rupiah(data?.uang.utang || 0)} terbuka={rincian === 'utang'} onClick={() => buka('utang')} />
       </div>
+      {rincian && <RincianUang key={rincian} jenis={rincian} />}
 
       {(data?.tanpa_konfigurasi_persetujuan?.length ?? 0) > 0 && (
         <div className="rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-900/20 dark:text-amber-100">
@@ -204,16 +212,7 @@ export default function BerandaPemilik() {
                       {m.jumlah}
                     </span>
                   </div>
-                  <ul className="mt-2 space-y-1 text-xs text-gray-500 dark:text-gray-400">
-                    {m.contoh.map((c) => (
-                      <li key={c.nomor} className="flex flex-wrap justify-between gap-2">
-                        <span className="font-medium text-gray-700 dark:text-gray-200">{c.nomor}</span>
-                        <span className="truncate">{c.keterangan}</span>
-                        <span>{tanggal(c.sejak)}</span>
-                      </li>
-                    ))}
-                    {m.jumlah > m.contoh.length && <li>dan {m.jumlah - m.contoh.length} lagi</li>}
-                  </ul>
+                  <DaftarMandek isi={m.semua} />
                 </li>
               ))}
             </ul>
@@ -279,9 +278,14 @@ export default function BerandaPemilik() {
                   <tr key={l.judul}>
                     <td className="px-3 py-2">
                       <Link to={l.tautan} className="font-medium text-primary-700 hover:underline dark:text-primary-300">{l.judul}</Link>
-                      {l.contoh && l.contoh.length > 0 && (
-                        <span className="block text-[11px] text-gray-400">{l.contoh.join(', ')}</span>
-                      )}
+                      <details className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                        <summary className="cursor-pointer">Lihat semua ({l.semua.length})</summary>
+                        <ul className="mt-1 max-h-64 space-y-0.5 overflow-y-auto">
+                          {l.semua.map((x) => (
+                            <li key={x.kode}><span className="font-medium text-gray-700 dark:text-gray-200">{x.kode}</span> {x.nama}</li>
+                          ))}
+                        </ul>
+                      </details>
                     </td>
                     <td className="px-3 py-2 text-right tabular-nums">
                       <span className="font-medium">{l.jumlah}</span>
@@ -300,12 +304,42 @@ export default function BerandaPemilik() {
   )
 }
 
-const Kartu = ({ label, nilai }: { label: string; nilai: string }) => (
-  <div className="fn-card p-4">
-    <p className="fn-label">{label}</p>
-    <p className="mt-1 text-lg font-semibold tabular-nums text-gray-900 dark:text-white">{nilai}</p>
-  </div>
+const Kartu = ({ label, nilai, terbuka, onClick }: { label: string; nilai: string; terbuka: boolean; onClick: () => void }) => (
+  <button type="button" onClick={onClick} aria-expanded={terbuka}
+          className={`fn-card p-4 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-600 ${terbuka ? 'ring-2 ring-primary-500' : ''}`}>
+    <span className="fn-label block">{label}</span>
+    <span className="mt-1 block text-lg font-semibold tabular-nums text-gray-900 dark:text-white">{nilai}</span>
+    <span className="mt-1 block text-xs text-primary-700 dark:text-primary-300">{terbuka ? 'Tutup rincian' : 'Lihat rincian'}</span>
+  </button>
 )
+
+/** Lima teratas dulu, sisanya dibuka di tempat - bukan disuruh mencari di halaman lain. */
+function DaftarMandek({ isi }: { isi: Dokumen[] }) {
+  const [semua, setSemua] = useState(false)
+  return (
+    <>
+      <ul className={`mt-2 space-y-2 text-xs text-gray-500 dark:text-gray-400 ${semua ? 'max-h-96 overflow-y-auto' : ''}`}>
+        {(semua ? isi : isi.slice(0, 5)).map((c) => (
+          <li key={c.tautan} className="flex items-start justify-between gap-3">
+            <span className="min-w-0">
+              <Link to={c.tautan} className="font-medium text-primary-700 hover:underline dark:text-primary-300">{c.nomor}</Link>
+              <span className="block truncate">{c.keterangan}</span>
+            </span>
+            <span className="shrink-0 text-right">
+              {c.nilai !== undefined && <span className="block font-medium tabular-nums text-gray-700 dark:text-gray-200">{rupiah(c.nilai)}</span>}
+              {tanggal(c.sejak)}{c.hari !== null && c.hari > 0 && ` (${c.hari} hari)`}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {isi.length > 5 && (
+        <button type="button" onClick={() => setSemua((s) => !s)} className="mt-2 text-xs font-medium text-primary-700 hover:underline dark:text-primary-300">
+          {semua ? 'Tampilkan 5 saja' : `Tampilkan semua (${isi.length})`}
+        </button>
+      )}
+    </>
+  )
+}
 
 // ---------------------------------------------------------------- pemakaian
 

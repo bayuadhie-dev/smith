@@ -11,13 +11,14 @@ tanpa peran. Halaman ini mengumpulkannya jadi satu daftar pagi.
 """
 from datetime import datetime, timedelta
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, current_app, jsonify, request
 from flask_jwt_extended import get_jwt_identity, jwt_required
 
 from models import db
 from models.user import User
-from utils.pemilik import adalah_pemilik
-from utils.timezone import get_local_now
+from utils.pemilik import adalah_pemilik, beranda_pemilik_aktif
+from utils import rincian_pemilik as rincian
+from utils.timezone import get_local_now, utc_to_local
 
 beranda_pemilik_bp = Blueprint('beranda_pemilik', __name__)
 
@@ -28,6 +29,8 @@ MENIT_AKTIF = 15
 def _pemilik_atau_tolak():
     """Gerbangnya di sini, bukan lewat izin: izin bisa diberikan ke peran lain,
     sedangkan halaman ini memang untuk satu akun."""
+    if not beranda_pemilik_aktif():
+        return None, (jsonify({'error': 'Halaman ini tidak ada di server ini'}), 404)
     user = db.session.get(User, get_jwt_identity())
     if not adalah_pemilik(user):
         return None, (jsonify({'error': 'Halaman ini hanya untuk akun pemilik'}), 403)
@@ -49,7 +52,16 @@ def _po_menunggu():
         PurchaseOrder.order_date).all()
     return [{'nomor': p.po_number,
              'keterangan': p.supplier.company_name if p.supplier else '',
+             'nilai': round(float(p.total_amount or 0) * (float(p.exchange_rate or 1) if (p.currency or 'IDR') != 'IDR' else 1), 2),
+             'tautan': f'/app/purchasing/orders/{p.id}', 'hari': rincian.umur_hari(p.order_date),
              'sejak': _tanggal_saja(p.order_date)} for p in rows]
+
+
+JENIS_DOKUMEN = {
+    'purchase_order': 'Pesanan Pembelian', 'sales_order': 'Pesanan Penjualan',
+    'stock_transfer': 'Pemindahan Stok', 'stock_opname': 'Stok Opname',
+    'inventory_adjustment': 'Penyesuaian Stok',
+}
 
 
 def _persetujuan_menggantung():
@@ -59,7 +71,8 @@ def _persetujuan_menggantung():
     ).order_by(ApprovalWorkflow.submitted_at).all()
     tahap = {'pending_review': 'menunggu ditinjau', 'pending_approval': 'menunggu disetujui'}
     return [{'nomor': w.transaction_number or f'#{w.transaction_id}',
-             'keterangan': f'{w.transaction_type} - {tahap.get(w.status, w.status)}',
+             'keterangan': f'{JENIS_DOKUMEN.get(w.transaction_type, w.transaction_type)}, {tahap.get(w.status, w.status)}',
+             'tautan': f'/app/approval/{w.id}', 'hari': rincian.umur_hari(w.submitted_at),
              'sejak': _tanggal_saja(w.submitted_at)} for w in rows]
 
 
@@ -90,7 +103,9 @@ def _spk_lewat_tanggal():
         WorkOrder.scheduled_end_date < hari_ini,
     ).order_by(WorkOrder.scheduled_end_date).all()
     return [{'nomor': w.wo_number,
-             'keterangan': f'rencana selesai {w.scheduled_end_date:%d/%m/%Y}',
+             'keterangan': (f'{w.product.name} - ' if w.product else '')
+                           + f'{float(w.quantity_produced or 0):,.0f} dari {float(w.quantity or 0):,.0f} {w.uom or ""}'.replace(',', '.'),
+             'tautan': f'/app/production/work-orders/{w.id}', 'hari': rincian.umur_hari(w.scheduled_end_date),
              'sejak': _tanggal_saja(w.scheduled_end_date)} for w in rows]
 
 
@@ -100,6 +115,7 @@ def _penerimaan_belum_diperiksa():
         GoodsReceivedNote.receipt_date).all()
     return [{'nomor': g.grn_number,
              'keterangan': g.supplier.company_name if g.supplier else '',
+             'tautan': f'/app/purchasing/grn/{g.id}', 'hari': rincian.umur_hari(g.receipt_date),
              'sejak': _tanggal_saja(g.receipt_date)} for g in rows]
 
 
@@ -107,6 +123,8 @@ def _faktur_ditahan():
     from models.finance import Invoice
     rows = Invoice.query.filter(Invoice.invoice_type == 'purchase', Invoice.on_hold.is_(True)).all()
     return [{'nomor': i.invoice_number, 'keterangan': i.hold_reason or 'selisih harga',
+             'nilai': round(float(i.total_amount or 0) * (float(i.exchange_rate or 1) if (i.currency or 'IDR') != 'IDR' else 1), 2),
+             'tautan': f'/app/purchasing/invoices/{i.id}', 'hari': rincian.umur_hari(i.invoice_date),
              'sejak': _tanggal_saja(i.invoice_date)} for i in rows]
 
 
@@ -118,11 +136,15 @@ def _daftar_mandek():
         ('Penerimaan belum diperiksa', '/app/purchasing/grn', _penerimaan_belum_diperiksa()),
         ('Faktur pembelian ditahan', '/app/purchasing/invoices', _faktur_ditahan()),
     ]
-    return [{'judul': judul, 'tautan': tautan, 'jumlah': len(isi), 'contoh': isi[:5]}
+    return [{'judul': judul, 'tautan': tautan, 'jumlah': len(isi), 'contoh': isi[:5], 'semua': isi}
             for judul, tautan, isi in bagian if isi]
 
 
 # ---------------------------------------------------------------- lubang data
+
+def _kode_nama(query, model):
+    return [{'kode': x.code, 'nama': x.name} for x in query.order_by(model.code).all()]
+
 
 def _lubang_data():
     from models.hr import Employee
@@ -140,7 +162,9 @@ def _lubang_data():
     if produk_tanpa_kategori:
         hasil.append({'judul': 'Produk tanpa kategori', 'jumlah': produk_tanpa_kategori,
                       'dari': produk_aktif, 'tautan': '/app/products',
-                      'kenapa': 'Kategori dipakai laporan dan akun persediaan.'})
+                      'kenapa': 'Kategori dipakai laporan dan akun persediaan.',
+                      'semua': _kode_nama(Product.query.filter(
+                          Product.is_active.is_(True), Product.category_id.is_(None)), Product)})
 
     bahan_aktif = hitung(Material.query.filter(Material.is_active.is_(True)))
     tanpa_minimum = hitung(Material.query.filter(
@@ -149,7 +173,10 @@ def _lubang_data():
     if tanpa_minimum:
         hasil.append({'judul': 'Bahan tanpa stok minimum', 'jumlah': tanpa_minimum,
                       'dari': bahan_aktif, 'tautan': '/app/master-data',
-                      'kenapa': 'Tanpa ini peringatan stok menipis tidak pernah berbunyi.'})
+                      'kenapa': 'Tanpa ini peringatan stok menipis tidak pernah berbunyi.',
+                      'semua': _kode_nama(Material.query.filter(
+                          Material.is_active.is_(True),
+                          db.or_(Material.min_stock_level.is_(None), Material.min_stock_level == 0)), Material)})
 
     mesin_aktif = hitung(Machine.query.filter(Machine.is_active.is_(True)))
     tanpa_kapasitas = hitung(Machine.query.filter(
@@ -158,16 +185,20 @@ def _lubang_data():
     if tanpa_kapasitas:
         hasil.append({'judul': 'Mesin tanpa kapasitas per jam', 'jumlah': tanpa_kapasitas,
                       'dari': mesin_aktif, 'tautan': '/app/production/machines',
-                      'kenapa': 'Perencanaan kapasitas dan OEE memakai angka ini.'})
+                      'kenapa': 'Perencanaan kapasitas dan OEE memakai angka ini.',
+                      'semua': _kode_nama(Machine.query.filter(
+                          Machine.is_active.is_(True),
+                          db.or_(Machine.capacity_per_hour.is_(None), Machine.capacity_per_hour == 0)), Machine)})
 
     pengguna_aktif = hitung(User.query.filter(User.is_active.is_(True)))
     tanpa_peran = User.query.filter(User.is_active.is_(True)).all()
     tanpa_peran = [u for u in tanpa_peran if not u.is_super_admin and not getattr(u, 'roles', None)]
     if tanpa_peran:
         hasil.append({'judul': 'Pengguna tanpa peran', 'jumlah': len(tanpa_peran),
-                      'dari': pengguna_aktif, 'tautan': '/app/settings/users',
+                      'dari': pengguna_aktif, 'tautan': '/app/settings/user-roles',
                       'kenapa': 'Bisa masuk tapi hampir semua menu tertutup.',
-                      'contoh': [u.username for u in tanpa_peran[:5]]})
+                      'contoh': [u.username for u in tanpa_peran[:5]],
+                      'semua': [{'kode': u.username, 'nama': u.full_name or ''} for u in tanpa_peran]})
 
     tertaut = {e.user_id for e in Employee.query.filter(Employee.user_id.isnot(None)).all()}
     belum_tertaut = [u for u in User.query.filter(User.is_active.is_(True)).all()
@@ -176,7 +207,8 @@ def _lubang_data():
         hasil.append({'judul': 'Akun belum tertaut data karyawan', 'jumlah': len(belum_tertaut),
                       'dari': pengguna_aktif, 'tautan': '/app/hr/employees',
                       'kenapa': 'Pengajuan biaya dan cuti mencari data karyawannya - tanpa tautan ini gagal.',
-                      'contoh': [u.username for u in belum_tertaut[:5]]})
+                      'contoh': [u.username for u in belum_tertaut[:5]],
+                      'semua': [{'kode': u.username, 'nama': u.full_name or ''} for u in belum_tertaut]})
     return hasil
 
 
@@ -202,7 +234,14 @@ KEGIATAN = {'create': 'membuat', 'update': 'mengubah', 'delete': 'menghapus',
 
 def _sedang_apa(log):
     halaman = HALAMAN.get(log.resource_type, (log.resource_type or '').replace('-', ' ').title())
+    if log.status == 'failed' and log.request_method != 'GET':
+        return f'mencoba {KEGIATAN.get(log.action, log.action)} {halaman}, ditolak atau gagal'
     return f'{KEGIATAN.get(log.action, log.action)} {halaman}'.strip()
+
+
+def _sedang_apa_ditolak(log):
+    halaman = HALAMAN.get(log.resource_type, (log.resource_type or '').replace('-', ' ').title())
+    return f"{'Membuka' if log.request_method == 'GET' else 'Menekan tombol di'} {halaman}"
 
 
 def _pengguna_aktif(menit):
@@ -231,14 +270,16 @@ def _pengguna_aktif(menit):
         hasil.append({
             'username': u.username, 'nama': u.full_name or u.username,
             'sedang': _sedang_apa(log),
-            'terakhir': log.timestamp.isoformat(),
+            'terakhir': utc_to_local(log.timestamp).isoformat(),     # log memakai UTC
             'dari_ip': log.ip_address,
             'terekam': True,
         })
 
     # Super admin: tidak ada jejaknya di audit log, jadi dipakai waktu masuk.
+    # last_login sudah jam WIB, berbeda dengan log yang UTC.
+    batas_masuk = get_local_now() - timedelta(minutes=menit)
     for u in User.query.filter(User.is_active.is_(True), User.is_super_admin.is_(True)).all():
-        if u.id in terakhir or not u.last_login or u.last_login < batas:
+        if u.id in terakhir or not u.last_login or u.last_login < batas_masuk:
             continue
         hasil.append({
             'username': u.username, 'nama': u.full_name or u.username,
@@ -294,29 +335,104 @@ def _uang_perusahaan():
     Kas/bank dibaca dari buku besar yang sudah diposting - bukan dari kolom
     ringkasan di dokumen, yang bisa tertinggal kalau ada yang diubah belakangan.
     """
-    from models.finance import Account, AccountingEntry, Invoice
-
-    debit, kredit = (db.session.query(db.func.sum(AccountingEntry.debit_amount),
-                                      db.func.sum(AccountingEntry.credit_amount))
-                     .join(Account, AccountingEntry.account_id == Account.id)
-                     .filter(AccountingEntry.status == 'posted',
-                             Account.is_cash_bank.is_(True))
-                     .first()) or (0, 0)
-
-    def sisa(jenis):
-        # Piutang valas dijumlahkan dalam Rupiah.
-        kolom = (Invoice.balance_due * db.func.coalesce(Invoice.exchange_rate, 1)
-                 if jenis == 'sales' else Invoice.balance_due)
-        nilai = db.session.query(db.func.sum(kolom)).filter(
-            Invoice.invoice_type == jenis,
-            Invoice.status.notin_(['draft', 'cancelled', 'paid'])).scalar()
-        return round(float(nilai or 0), 2)
-
     return {
-        'kas_bank': round(float(debit or 0) - float(kredit or 0), 2),
-        'piutang': sisa('sales'),
-        'utang': sisa('purchase'),
+        'kas_bank': round(sum(a['saldo'] for a in rincian.kas_bank()), 2),
+        'piutang': rincian.tagihan('sales')['total'],
+        'utang': rincian.tagihan('purchase')['total'],
     }
+
+
+@beranda_pemilik_bp.route('/rincian/<jenis>', methods=['GET'])
+@jwt_required()
+def rincian_uang(jenis):
+    """Isi di balik kartu Kas & bank, Piutang, dan Utang."""
+    _, tolak = _pemilik_atau_tolak()
+    if tolak:
+        return tolak
+    if jenis == 'kas-bank':
+        akun = rincian.kas_bank()
+        return jsonify({'akun': akun, 'total': round(sum(a['saldo'] for a in akun), 2)})
+    if jenis in ('piutang', 'utang'):
+        return jsonify(rincian.tagihan('sales' if jenis == 'piutang' else 'purchase'))
+    return jsonify({'error': 'Rincian tidak dikenal'}), 404
+
+
+@beranda_pemilik_bp.route('/rincian/kas-bank/<int:akun_id>', methods=['GET'])
+@jwt_required()
+def mutasi_kas_bank(akun_id):
+    _, tolak = _pemilik_atau_tolak()
+    if tolak:
+        return tolak
+    hasil = rincian.mutasi(akun_id)
+    if hasil is None:
+        return jsonify({'error': 'Akun kas/bank tidak ditemukan'}), 404
+    return jsonify(hasil)
+
+
+@beranda_pemilik_bp.route('/izin-ditolak', methods=['GET'])
+@jwt_required()
+def izin_ditolak():
+    """Siapa yang ditolak, waktu melakukan apa, dan izin apa yang kurang.
+
+    Izin dan peran dibaca saat ini juga, jadi penolakan yang izinnya sudah
+    diberikan setelahnya ditandai sudah beres. Tombol yang ditolak baru
+    terekam sejak 2026-12-15; sebelumnya hanya pembukaan halaman.
+    """
+    _, tolak = _pemilik_atau_tolak()
+    if tolak:
+        return tolak
+    from models.settings_extended import AuditLog
+    from models.user import Permission
+    from utils.auth_decorators import _get_user_permissions
+
+    hari = min(max(request.args.get('hari', 7, type=int), 1), 90)
+    batas = datetime.utcnow() - timedelta(days=hari)
+    rows = (AuditLog.query.filter(AuditLog.timestamp >= batas, AuditLog.status != 'success',
+                                  AuditLog.user_id.isnot(None),
+                                  AuditLog.error_message.like('HTTP 403%'))
+            .order_by(AuditLog.timestamp.desc()).limit(5000).all())
+
+    kelompok = {}
+    for log in rows:
+        alamat = (log.request_url or '').split('?')[0]
+        if '://' in alamat:
+            alamat = '/' + alamat.split('://', 1)[1].partition('/')[2]
+        pola = '/'.join('<id>' if b.isdigit() else b for b in alamat.split('/'))
+        metode = log.request_method or 'GET'
+        # Baris pertama yang ditemui adalah yang terbaru.
+        k = kelompok.setdefault((log.user_id, metode, pola), {
+            'log': log, 'metode': metode, 'alamat': pola, 'alamat_asli': alamat, 'jumlah': 0})
+        k['jumlah'] += 1
+
+    izin_db = {p.name: p for p in Permission.query.all()}
+    punya = {}      # user_id -> izin saat ini
+    hasil = []
+    for (user_id, metode, pola), k in kelompok.items():
+        u = db.session.get(User, user_id)
+        if not u:
+            continue
+        if user_id not in punya:
+            punya[user_id] = _get_user_permissions(u)
+        izin = rincian.izin_diperlukan(current_app, metode, k['alamat_asli'])
+        pesan = (k['log'].error_message or '').partition(': ')[2]
+        # Penolakan yang bukan soal izin peran (pemisahan tugas, cetakan
+        # berharga, khusus super admin) dijelaskan oleh pesannya sendiri.
+        soal_izin = bool(izin) and (not pesan or 'belum punya izin' in pesan)
+        hasil.append({
+            'pengguna': u.full_name or u.username, 'username': u.username,
+            'peran': sorted(r.role.name for r in u.roles if r.role),
+            'menekan_tombol': metode != 'GET',
+            'kegiatan': _sedang_apa_ditolak(k['log']), 'alamat': pola, 'jumlah': k['jumlah'],
+            'terakhir': utc_to_local(k['log'].timestamp).isoformat(),
+            'izin': [{'nama': n, 'keterangan': izin_db[n].description if n in izin_db else None,
+                      'peran': sorted({rp.role.name for rp in izin_db[n].roles if rp.role}) if n in izin_db else []}
+                     for n in izin] if soal_izin else [],
+            'alasan': None if soal_izin else (pesan or 'Khusus akun tertentu, tidak diatur lewat izin peran'),
+            'sudah_beres': soal_izin and (bool(u.is_super_admin) or any(n in punya[user_id] for n in izin)),
+        })
+    hasil.sort(key=lambda x: x['terakhir'], reverse=True)
+    hasil.sort(key=lambda x: (x['sudah_beres'], not x['menekan_tombol']))
+    return jsonify({'hari': hari, 'ditolak': hasil[:200], 'total': len(rows)})
 
 
 def _catat(user_id, action, resource_type, resource_id, keterangan):
@@ -374,7 +490,7 @@ def kesalahan():
 
     nama = {u.id: (u.full_name or u.username) for u in User.query.all()}
     hasil = [{'alamat': k['alamat'], 'pesan': k['pesan'], 'modul': k['modul'],
-              'jumlah': k['jumlah'], 'terakhir': k['terakhir'].isoformat(),
+              'jumlah': k['jumlah'], 'terakhir': utc_to_local(k['terakhir']).isoformat(),
               'pengguna': sorted(nama.get(i, f'#{i}') for i in k['pengguna'])[:5]}
              for k in kelompok.values()]
     hasil.sort(key=lambda x: (-x['jumlah'], x['terakhir']))
@@ -406,7 +522,7 @@ def pemakaian():
             .group_by(AuditLog.resource_type).all())
     modul = sorted(({'modul': HALAMAN.get(r[0], (r[0] or '').replace('-', ' ').title()),
                      'kode': r[0], 'gerakan': int(r[1] or 0), 'orang': int(r[2] or 0),
-                     'terakhir': r[3].isoformat() if r[3] else None} for r in rows),
+                     'terakhir': utc_to_local(r[3]).isoformat() if r[3] else None} for r in rows),
                    key=lambda x: -x['gerakan'])
 
     tidur = []

@@ -162,8 +162,14 @@ def log_response(response):
     body as new_values instead of just what changed) - duplicating and
     cluttering the log for the exact same action. GET requests have no DB
     write for the field-level mechanism to hook, so this remains the only
-    source of "who looked at what" tracking."""
+    source of "who looked at what" tracking.
+
+    2026-12-15: penulisan yang DITOLAK/GAGAL ikut dicatat. Mekanisme per-kolom
+    hanya melihat perubahan yang jadi, jadi tombol yang ditolak tidak pernah
+    meninggalkan jejak - Sales ditolak 11 kali saat konfirmasi SO dan yang tahu
+    cuma WhatsApp."""
     if request.method != 'GET':
+        _catat_penulisan_gagal(response)
         return response
     # Check if tracking is enabled for this request
     if not hasattr(g, 'user_id') or g.user_id is None:
@@ -238,13 +244,51 @@ def log_response(response):
             old_values=None,  # Could be enhanced to track old values
             new_values=request_data,
             status=status,
-            error_message=None if status == 'success' else f'HTTP {response.status_code}',
+            error_message=None if status == 'success' else _pesan_gagal(response),
             duration_ms=duration_ms
         )
     except Exception as e:
         print(f"Error in log_response: {e}")
     
     return response
+
+def _pesan_gagal(response):
+    """'HTTP 403: <pesan dari server>' - kodenya saja tidak memberi tahu apa-apa."""
+    pesan = ''
+    try:
+        isi = response.get_json(silent=True) if response.is_json else None
+        if isinstance(isi, dict):
+            pesan = isi.get('error') or isi.get('message') or ''
+    except Exception:
+        pass
+    return f'HTTP {response.status_code}' + (f': {str(pesan)[:300]}' if pesan else '')
+
+
+def _catat_penulisan_gagal(response):
+    if response.status_code < 400 or request.method == 'OPTIONS' or not should_track_request():
+        return
+    try:
+        # g.user_id kosong kalau permintaannya ditolak sebelum track_request
+        # sempat jalan (gerbang cetak harga terdaftar lebih dulu).
+        user_id = getattr(g, 'user_id', None)
+        if not user_id:
+            user_id, _ = get_user_info()
+        if not user_id:
+            return
+        mulai = getattr(g, 'start_time', None)
+        # Perubahan setengah jadi dari route yang gagal dibuang dulu; tanpa ini
+        # commit pencatatan di bawah malah ikut menyimpannya.
+        db.session.rollback()
+        log_audit_trail(
+            user_id=user_id, action=determine_action(request.method, request.path),
+            resource_type=determine_resource_type(request.path),
+            resource_id=next((p for p in request.path.split('/') if p.isdigit()), None),
+            status='failed', error_message=_pesan_gagal(response),
+            # Isi kirimannya sengaja tidak disimpan: bisa memuat kata sandi.
+            duration_ms=int((time.time() - mulai) * 1000) if mulai else None)
+    except Exception as e:
+        print(f"Error logging failed write: {e}")
+
 
 def init_audit_middleware(app):
     """Initialize audit middleware"""

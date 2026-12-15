@@ -60,6 +60,8 @@ const DashboardModules = () => {
   const { data: activity } = useQuery({
     queryKey: ['dashboard-activity'],
     queryFn: () => axiosInstance.get('/api/executive/real-audit-logs').then((r) => (r.data?.logs || []) as ActivityRow[]),
+    // Hanya super admin yang boleh; akun lain cuma menambah penolakan di log.
+    enabled: Boolean(user?.is_super_admin),
     retry: false,
   })
 

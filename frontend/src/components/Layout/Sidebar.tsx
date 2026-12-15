@@ -673,7 +673,8 @@ function SidebarContent({ collapsed = false, onToggleCollapse }: { collapsed?: b
 
   const menuGroups = allMenuGroups
   const itemAllowed = (item: any) => {
-    if (item.pemilikOnly && user?.username !== 'admin') return false
+    // Dari server: akun pemilik DAN halamannya dinyalakan di server ini.
+    if (item.pemilikOnly && !(user as any)?.beranda_pemilik) return false
     if (item.superAdminOnly && !isSuperAdmin) return false
     if (item.adminOnly && !isAdmin && !isSuperAdmin) return false
     if (item.permission && !canView(item.permission)) return false

@@ -150,7 +150,8 @@ def test_jendela_waktu_dihormati(client, db_session, pemilik, test_user):
 def test_super_admin_lain_muncul_apa_adanya(client, db_session, pemilik, super_admin_lain):
     """Gerakan super admin memang tidak direkam audit log. Daripada seolah tidak
     ada, dia tetap muncul lewat waktu masuk dan ditandai tidak terekam."""
-    super_admin_lain.last_login = datetime.utcnow() - timedelta(minutes=2)
+    from utils.timezone import get_local_now
+    super_admin_lain.last_login = get_local_now() - timedelta(minutes=2)   # jam WIB, seperti saat masuk sungguhan
     db_session.commit()
 
     d = client.get('/api/beranda-pemilik/pengguna-aktif',

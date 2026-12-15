@@ -96,5 +96,7 @@ def require_permission(*permission_names):
                 }), 403
 
             return fn(*args, **kwargs)
+        # Dibaca Beranda Pemilik > Izin ditolak untuk menyebut izin yang kurang.
+        decorator._izin_diperlukan = tuple(permission_names)
         return decorator
     return wrapper

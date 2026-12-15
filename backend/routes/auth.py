@@ -1,4 +1,5 @@
 from flask import Blueprint, request, jsonify, current_app
+from utils.pemilik import adalah_pemilik, beranda_pemilik_aktif
 from flask_jwt_extended import create_access_token, create_refresh_token, jwt_required, get_jwt_identity
 from models import db, User, Role, UserRole
 from datetime import datetime
@@ -154,6 +155,7 @@ def login():
                 'is_admin': user.is_admin,
                 'is_super_admin': getattr(user, 'is_super_admin', False),
                 'must_change_password': bool(user.must_change_password),
+                'beranda_pemilik': beranda_pemilik_aktif() and adalah_pemilik(user),
                 'roles': user_roles
             }
         }), 200
@@ -384,6 +386,7 @@ def get_current_user():
                 'is_admin': user.is_admin,
                 'is_super_admin': getattr(user, 'is_super_admin', False),
                 'must_change_password': bool(user.must_change_password),
+                'beranda_pemilik': beranda_pemilik_aktif() and adalah_pemilik(user),
                 'roles': user_roles,
                 'last_login': utc_to_local(user.last_login).isoformat() if user.last_login else None,
                 'created_at': utc_to_local(user.created_at).isoformat() if user.created_at else None

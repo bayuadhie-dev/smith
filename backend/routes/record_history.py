@@ -24,7 +24,8 @@ def get_history():
     if not table or not rid:
         return jsonify({'error': 'table dan id wajib'}), 400
     rows = AuditLog.query.filter(
-        AuditLog.resource_type == table, AuditLog.resource_id == str(rid), AuditLog.action == 'update'
+        AuditLog.resource_type == table, AuditLog.resource_id == str(rid), AuditLog.action == 'update',
+        AuditLog.status == 'success'
     ).order_by(AuditLog.timestamp.desc()).limit(200).all()
     out = []
     for r in rows:
@@ -36,7 +37,8 @@ def get_history():
         out.append({'id': r.id, 'timestamp': r.timestamp.isoformat() + 'Z' if r.timestamp else None,
                     'user': (r.user.full_name or r.user.username) if r.user else 'Sistem', 'changes': changes})
     created = AuditLog.query.filter(
-        AuditLog.resource_type == table, AuditLog.resource_id == str(rid), AuditLog.action == 'create'
+        AuditLog.resource_type == table, AuditLog.resource_id == str(rid), AuditLog.action == 'create',
+        AuditLog.status == 'success'
     ).order_by(AuditLog.timestamp.asc()).first()
     if created:
         out.append({'id': created.id, 'timestamp': created.timestamp.isoformat() + 'Z' if created.timestamp else None,
