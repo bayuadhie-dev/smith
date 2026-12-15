@@ -15,7 +15,7 @@ from datetime import datetime
 from models import db
 from models.document_management import DocumentTemplate, TemplateVersion
 
-LAYOUT = 'v2-2026-12e'  # 12e: kolom Harga invoice dilebarkan; 12d: baris Uang Muka di invoice penjualan; 12c: pemindahan di kertas A4 tegak, ruang tanda tangan lebih besar
+LAYOUT = 'v2-2026-12f'  # 12f: invoice 'Diserahkan oleh' (Pak Giwa, 15 Des); 12e: kolom Harga invoice dilebarkan; 12d: baris Uang Muka di invoice penjualan; 12c: pemindahan di kertas A4 tegak, ruang tanda tangan lebih besar
 AUTO_NOTE_PREFIX = 'Auto-generated'
 AUTO_NOTE_PREFIXES = ('Auto-generated', 'Migrasi otomatis')  # the font-unit migration only rescales values of auto-generated layouts
 
@@ -202,7 +202,7 @@ def build_invoice():
                                              ('Sudah Dibayar', 'paid_amount', False), ('Sisa Tagihan', 'balance_due', True)]))
     o += flow(words_box(14, 147, 182, 14))
     o += flow(notes_side(14, 98, 98, 45))
-    o += flow(signatures(14, 182, 194, ['Diterima oleh,', 'Hormat kami,'], {1: 'company.name'}))
+    o += flow(signatures(14, 182, 194, ['Diserahkan oleh,', 'Hormat kami,'], {1: 'company.name'}))
     return o, 'A4', 'portrait', None, None
 
 

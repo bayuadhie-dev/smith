@@ -323,3 +323,13 @@ def test_riwayat_menyebut_yang_berubah_dan_cetakan_tetap_berbaris(client, auth_h
 def test_tanpa_nomor_po_tidak_memakai_nomor_so(client, auth_headers, siap, so):
     dp = _inv(_dp(client, auth_headers, sales_order_id=so.id, percent=30).get_json()['invoice_id'])
     assert 'SO-DP-1' not in dp.items[0].description
+
+
+def test_invoice_ditandatangani_yang_menyerahkan(client, auth_headers, siap, so):
+    """Tagihan tidak kembali ke kita, jadi yang tanda tangan pihak penjual (Pak Giwa, 2026-12-15)."""
+    from models.user import User
+    from utils.document_generator import generate_invoice_document
+    uid = User.query.first().id
+    for i in (_dp(client, auth_headers, sales_order_id=so.id, percent=30), _faktur(client, auth_headers, siap, so)):
+        h = generate_invoice_document(i.get_json()['invoice_id'], uid).html_content
+        assert 'Diserahkan oleh,' in h and 'Diterima oleh' not in h
