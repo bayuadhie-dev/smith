@@ -3,6 +3,13 @@ import { renewIfNeeded } from './sessionToken';
 import axios from 'axios';
 import { startRequest, finishRequest } from './netActivity';
 
+declare module 'axios' {
+  export interface AxiosRequestConfig {
+    /** Penyegaran latar belakang: tidak menyalakan bilah kemajuan di atas layar. */
+    diam?: boolean;
+  }
+}
+
 // Custom event for session expiry - same as in store/api.ts
 export const SESSION_EXPIRED_EVENT = 'session-expired';
 
@@ -21,7 +28,7 @@ const axiosInstance = axios.create({
 axiosInstance.interceptors.request.use(
   (config) => {
     // The top progress bar reads this counter (utils/netActivity).
-    startRequest();
+    if (!config.diam) startRequest();
     const token = localStorage.getItem('token');
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
@@ -40,11 +47,11 @@ axiosInstance.interceptors.request.use(
 // Response interceptor for error handling
 axiosInstance.interceptors.response.use(
   (response) => {
-    finishRequest();
+    if (!response.config?.diam) finishRequest();
     return response;
   },
   (error) => {
-    finishRequest();
+    if (!error.config?.diam) finishRequest();
     if (error.response?.status === 401) {
       // Dispatch session expired event so SessionTimeoutModal can handle it
       window.dispatchEvent(new CustomEvent(SESSION_EXPIRED_EVENT));

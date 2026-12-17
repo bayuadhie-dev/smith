@@ -7,6 +7,7 @@ import axiosInstance from '../../utils/axiosConfig';
 import { DetailSkeleton } from '../../components/ui/Skeleton'
 import { kembali } from '../../utils/kembali'
 import DocumentGenerateButton from '../../components/DocumentGenerateButton'
+import { KotakFakturPajak } from '../../components/Finance/FakturPajak'
 import { uang } from '../../utils/uangMuka'
 
 interface SalesInvoiceItem {
@@ -37,6 +38,8 @@ interface SalesInvoiceDetailData {
   currency: string;
   exchange_rate: number;
   is_down_payment: boolean;
+  tax_invoice_number: string | null;
+  tax_invoice_date: string | null;
   down_payment_amount: number;
   down_payment_remaining?: number;
   used_in?: { invoice_id: number; invoice_number: string; amount: number }[];
@@ -95,7 +98,7 @@ const SalesInvoiceDetail: React.FC = () => {
       <div className="fn-label mb-1.5">FINANCE · {data.is_down_payment ? 'INVOICE UANG MUKA (DP)' : 'FAKTUR PENJUALAN'}</div>
       <h1 className="text-[28px] font-semibold text-gray-900 dark:text-white mb-1 tracking-tight leading-tight">{data.invoice_number}</h1>
       <p className="text-sm text-gray-500 dark:text-gray-400 mb-6">{data.work_order_number ? `WO: ${data.work_order_number}` : '\u00A0'}</p>
-<div className="mb-4 flex flex-wrap items-center gap-2"><DocumentGenerateButton transactionType="invoice" transactionId={data.id} transactionNumber={data.invoice_number} label={data.is_down_payment ? 'Cetak Invoice DP' : 'Cetak Faktur'} />{data.is_down_payment && data.status !== 'cancelled' && data.paid_amount <= 0 && !data.used_in?.length && <Link className="btn-secondary" to={`/app/sales/down-payments/${data.id}/edit`}>Ubah</Link>}<DocActions docType="sales_invoice" docId={data.id} number={data.invoice_number} listPath="/app/finance/invoices" /></div>
+<div className="mb-4 flex flex-wrap items-center gap-2"><DocumentGenerateButton transactionType="invoice" transactionId={data.id} transactionNumber={data.invoice_number} label={data.is_down_payment ? 'Cetak Invoice DP' : 'Cetak Faktur'} />{data.status !== 'cancelled' && <DocumentGenerateButton transactionType="invoice_kwitansi" transactionId={data.id} transactionNumber={`Kwitansi ${data.invoice_number}`} label="Cetak Kwitansi" />}{data.is_down_payment && data.status !== 'cancelled' && data.paid_amount <= 0 && !data.used_in?.length && <Link className="btn-secondary" to={`/app/sales/down-payments/${data.id}/edit`}>Ubah</Link>}<DocActions docType="sales_invoice" docId={data.id} number={data.invoice_number} listPath="/app/finance/invoices" /></div>
 
       <div className="bg-white dark:bg-gray-800 rounded-lg shadow border border-gray-200 dark:border-gray-700 p-6 mb-6">
         <div className="grid grid-cols-2 gap-4 text-sm">
@@ -131,6 +134,7 @@ const SalesInvoiceDetail: React.FC = () => {
               {uang(data.balance_due, data.currency)}
             </div>
           </div>
+          <KotakFakturPajak invoiceId={data.id} nomor={data.tax_invoice_number} tanggal={data.tax_invoice_date} batal={data.status === 'cancelled'} />
           {data.notes && (
             <div className="col-span-2">
               <div className="text-gray-500 dark:text-gray-400">Catatan</div>

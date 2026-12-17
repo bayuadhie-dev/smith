@@ -229,7 +229,7 @@ def ubah_invoice_dp(lama, data, user_id):
     lama_id, semula = lama.id, potret(lama)
     log_terakhir = db.session.query(func.max(AuditLog.id)).scalar() or 0
     nomor = _void_for_replacement(lama_id, data, user_id)
-    baru = buat_invoice_dp(data, user_id, nomor=nomor)
+    baru = buat_invoice_dp({**data, '_faktur_lama': lama}, user_id, nomor=nomor)
     db.session.refresh(baru)
     sekarang = potret(baru)
     RecordAttachment.query.filter_by(entity_type='sales_invoice', entity_id=lama_id).update({'entity_id': baru.id})
@@ -308,6 +308,11 @@ def buat_invoice_dp(data, user_id, nomor=None):
                   payment_terms=data.get('payment_terms'), notes=data.get('notes'), created_by=user_id)
     db.session.add(inv)
     db.session.flush()
+    from utils import faktur_pajak
+    try:
+        faktur_pajak.terapkan(inv, data, lama=data.get('_faktur_lama'))
+    except ValueError as e:
+        raise InvoiceInputError(str(e))
     db.session.add(InvoiceItem(invoice_id=inv.id, line_number=1, description=uraian, quantity=1,
                                unit_price=dpp, discount_percent=0, total_amount=dpp, tax_amount=ppn))
 

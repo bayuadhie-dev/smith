@@ -78,7 +78,7 @@ const GROUP_LABELS: Record<string, string> = {
   company: 'Perusahaan', spk: 'SPK', spk_batch: 'SPK Batch',
   surat_jalan: 'Surat Jalan', invoice: 'Faktur Penjualan',
   purchase_order: 'Pesanan Pembelian', purchase_invoice: 'Faktur Pembelian',
-  kwitansi: 'Kwitansi', faktur: 'Faktur Pajak',
+  kwitansi: 'Bukti Penerimaan/Pembayaran', kwitansi_faktur: 'Kwitansi Faktur Penjualan', quotation: 'Penawaran', faktur: 'Faktur Pajak',
 };
 const formatGroupLabel = (group: string) =>
   GROUP_LABELS[group] || group.split('_').map((w) => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');

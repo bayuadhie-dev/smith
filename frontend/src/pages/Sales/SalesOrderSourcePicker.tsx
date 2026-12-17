@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import axiosInstance from '../../utils/axiosConfig';
-import { showSuccess, showError } from '../../components/ui/Toast';
+import QuotationDetailModal from './QuotationDetailModal';
 import { PencilSquareIcon, DocumentTextIcon, ArrowLeftIcon, ChartBarIcon } from '@heroicons/react/24/outline';
 
 import { Skeleton } from '../../components/ui/Skeleton';
@@ -10,7 +10,7 @@ interface Quotation {
   quote_number: string;
   customer_name: string | null;
   quote_date: string;
-  total_amount: number;
+  items: string[];
   status: string;
 }
 
@@ -89,46 +89,31 @@ function BackButton({ onBack }: { onBack: () => void }) {
 }
 
 function FromQuotationFlow({ onBack }: { onBack: () => void }) {
-  const navigate = useNavigate();
   const [quotations, setQuotations] = useState<Quotation[]>([]);
   const [loading, setLoading] = useState(true);
-  const [converting, setConverting] = useState<number | null>(null);
+  const [dipilih, setDipilih] = useState<number | null>(null);
 
-  useEffect(() => {
-    axiosInstance.get('/api/sales/quotations?status=accepted&per_page=100').then((res) => setQuotations(res.data.quotations || [])).catch(() => {}).finally(() => setLoading(false));
-  }, []);
-
-  const handleConvert = async (q: Quotation) => {
-    setConverting(q.id);
-    try {
-      const res = await axiosInstance.post(`/api/sales/quotations/${q.id}/convert`);
-      showSuccess(`SO ${res.data.order_number} dibuat dari ${q.quote_number}`);
-      navigate(`/app/sales/orders/${res.data.order_id}`);
-    } catch (e: any) {
-      showError(e?.response?.data?.error || 'Gagal convert quotation');
-    } finally {
-      setConverting(null);
-    }
-  };
+  const muat = () => axiosInstance.get('/api/sales/quotations?status=accepted&per_page=100').then((res) => setQuotations(res.data.quotations || [])).catch(() => {}).finally(() => setLoading(false));
+  useEffect(() => { muat(); }, []);
 
   return (
     <div>
       <BackButton onBack={onBack} />
       <h2 className="text-lg font-semibold text-gray-900 dark:text-white mb-1">Pilih penawaran</h2>
-      <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">Hanya quotation berstatus "accepted" yang bisa di-convert.</p>
+      <p className="text-xs text-gray-500 dark:text-gray-400 mb-4">Hanya penawaran berstatus Diterima. Qty diisi di langkah berikutnya.</p>
       {loading ? (
         <div className="space-y-2" role="status" aria-label="Memuat data"><Skeleton className="h-10 w-full" /><Skeleton className="h-10 w-full" /><Skeleton className="h-10 w-full" /></div>
       ) : quotations.length === 0 ? (
-        <div className="text-gray-400 text-sm">Tidak ada quotation accepted yang siap di-convert.</div>
+        <div className="text-gray-400 text-sm">Belum ada penawaran berstatus Diterima.</div>
       ) : (
         <div className="border border-gray-200 dark:border-gray-700 rounded-xl overflow-hidden">
           <div className="overflow-x-auto">
             <table className="min-w-full text-sm">
               <thead className="bg-gray-50 dark:bg-gray-800">
                 <tr>
-                  <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 dark:text-gray-400">No. Quotation</th>
-                  <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 dark:text-gray-400">Customer</th>
-                  <th className="px-3 py-2 text-right text-xs font-medium text-gray-500 dark:text-gray-400">Total</th>
+                  <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 dark:text-gray-400">No. Penawaran</th>
+                  <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 dark:text-gray-400">Pelanggan</th>
+                  <th className="px-3 py-2 text-left text-xs font-medium text-gray-500 dark:text-gray-400">Barang</th>
                   <th className="px-3 py-2"></th>
                 </tr>
               </thead>
@@ -137,11 +122,9 @@ function FromQuotationFlow({ onBack }: { onBack: () => void }) {
                   <tr key={q.id}>
                     <td className="px-3 py-2">{q.quote_number}</td>
                     <td className="px-3 py-2">{q.customer_name}</td>
-                    <td className="px-3 py-2 text-right tabular-nums">{q.total_amount.toLocaleString('id-ID')}</td>
+                    <td className="px-3 py-2">{q.items.join(', ')}</td>
                     <td className="px-3 py-2 text-right">
-                      <button onClick={() => handleConvert(q)} disabled={converting === q.id} className="btn-primary text-xs px-3 py-1.5 disabled:opacity-50">
-                        {converting === q.id ? 'Memproses...' : 'Convert ke SO'}
-                      </button>
+                      <button type="button" onClick={() => setDipilih(q.id)} className="btn-primary px-3 py-1.5 text-xs">Isi qty</button>
                     </td>
                   </tr>
                 ))}
@@ -149,6 +132,10 @@ function FromQuotationFlow({ onBack }: { onBack: () => void }) {
             </table>
           </div>
         </div>
+      )}
+      {dipilih && (
+        <QuotationDetailModal quotationId={dipilih} langsungSO onClose={() => setDipilih(null)} onChanged={muat}
+          getStatusColor={() => 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-300'} />
       )}
     </div>
   );

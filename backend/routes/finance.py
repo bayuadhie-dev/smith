@@ -206,6 +206,50 @@ def down_payment_basis():
     return jsonify(hasil), 200
 
 
+@finance_bp.route('/invoices/<int:id>/faktur-pajak', methods=['PUT'])
+@jwt_required()
+@require_permission('finance.edit', 'accounting.edit', 'ar.edit', 'ap.edit')
+def isi_faktur_pajak(id):
+    """Isi atau ubah nomor & tanggal faktur pajak setelah fakturnya jadi.
+    Tidak menyentuh jurnal, jadi boleh walau faktur sudah dibayar."""
+    from utils import faktur_pajak
+    inv = db.session.get(Invoice, id)
+    if not inv or inv.invoice_type not in faktur_pajak.KETERANGAN:
+        return jsonify({'error': 'Faktur tidak ditemukan'}), 404
+    if inv.status == 'cancelled':
+        return jsonify({'error': 'Faktur ini sudah dibatalkan'}), 400
+    try:
+        faktur_pajak.terapkan(inv, request.get_json() or {})
+    except ValueError as e:
+        return jsonify({'error': str(e)}), 400
+    db.session.commit()
+    return jsonify({'tax_invoice_number': inv.tax_invoice_number,
+                    'tax_invoice_date': inv.tax_invoice_date.isoformat() if inv.tax_invoice_date else None}), 200
+
+
+@finance_bp.route('/laporan-ppn', methods=['GET'])
+@jwt_required()
+@require_permission('finance.view')
+def laporan_ppn():
+    from utils import faktur_pajak
+    try:
+        dari = datetime.strptime(request.args.get('dari', ''), '%Y-%m-%d').date()
+        sampai = datetime.strptime(request.args.get('sampai', ''), '%Y-%m-%d').date()
+    except ValueError:
+        return jsonify({'error': 'Pilih tanggal awal dan akhir'}), 400
+    if sampai < dari:
+        return jsonify({'error': 'Tanggal akhir sebelum tanggal awal'}), 400
+    if (sampai - dari).days > 731:
+        return jsonify({'error': 'Periode paling panjang dua tahun'}), 400
+    data = faktur_pajak.laporan_ppn(dari, sampai)
+    if request.args.get('format') == 'xlsx':
+        from flask import send_file
+        return send_file(faktur_pajak.excel_laporan_ppn(data), as_attachment=True,
+                         download_name=f'laporan-ppn-{dari}-{sampai}.xlsx',
+                         mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    return jsonify(data), 200
+
+
 @finance_bp.route('/invoices/<int:id>', methods=['GET'])
 @jwt_required()
 @require_permission('finance.view', 'invoices.view')
@@ -307,6 +351,8 @@ def get_invoice(id):
                 'exchange_rate': float(invoice.exchange_rate or 1),
                 'is_down_payment': bool(invoice.is_down_payment),
                 'down_payment_amount': float(invoice.down_payment_amount or 0),
+                'tax_invoice_number': invoice.tax_invoice_number,
+                'tax_invoice_date': invoice.tax_invoice_date.isoformat() if invoice.tax_invoice_date else None,
                 **_rincian_uang_muka(invoice),
                 'items': [{
                     'id': item.id,
@@ -595,6 +641,7 @@ def create_invoice_core(data, user_id, commit=True):
         invoice_number = _void_for_replacement(replace_id, data, user_id)
     else:
         invoice_number = generate_number_v2('invoice', 'INV', Invoice, 'invoice_number')
+    faktur_lama = db.session.get(Invoice, replace_id) if replace_id else None
 
     invoice_date_parsed = datetime.fromisoformat(data['invoice_date'])
 
@@ -621,6 +668,11 @@ def create_invoice_core(data, user_id, commit=True):
 
     db.session.add(invoice)
     db.session.flush()
+    from utils import faktur_pajak
+    try:
+        faktur_pajak.terapkan(invoice, data, lama=faktur_lama)
+    except ValueError as e:
+        raise InvoiceInputError(str(e))
     
     # Faktur penjualan yang tidak bersandar pada Sales Order maupun Surat Jalan tidak
     # punya jejak batch dari dokumen lain, jadi batas ketelusurannya diambil di sini:
@@ -4604,7 +4656,7 @@ def update_product_account_overrides(product_id):
 
 # ============ SINGLE-ROW SETTINGS TABS (Penjualan/Pembelian/Pajak/Perusahaan/Persediaan) ============
 _SALES_SETTINGS_FIELDS = ['akun_uang_muka_pelanggan_id', 'akun_uang_muka_pelanggan_usd_id',
-                          'akun_uang_muka_pelanggan_cny_id']
+                          'akun_uang_muka_pelanggan_cny_id', 'rekening_kwitansi']
 _PURCHASE_SETTINGS_FIELDS = ['akun_selisih_pembelian_id', 'akun_perintah_pembayaran_id']
 _TAX_SETTINGS_FIELDS = ['akun_ppn_keluaran_id', 'akun_ppn_masukan_id', 'akun_pph22_id', 'akun_pph23_id']
 _COMPANY_SETTINGS_FIELDS = ['akun_ekuitas_id', 'akun_laba_ditahan_id', 'exchange_rate_refresh_enabled']

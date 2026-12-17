@@ -5,6 +5,7 @@ import toast from 'react-hot-toast'
 import axiosInstance from '../../utils/axiosConfig'
 import SearchableSelect from '../../components/SearchableSelect'
 import NumberInput from '../../components/ui/NumberInput'
+import { IsianFakturPajakForm, fakturPajakKosong, kirimFakturPajak } from '../../components/Finance/FakturPajak'
 import { jatuhTempoDari, SYARAT_BAYAR } from '../../utils/syaratBayar'
 import { MATA_UANG, ppnTerpakai, uang, UangMuka } from '../../utils/uangMuka'
 
@@ -49,6 +50,7 @@ export default function SalesInvoiceFormNew() {
   const [due, setDue] = useState(jatuhTempoDari(today(), 'net_30'))
   const [taxRate, setTaxRate] = useState('11')
   const [notes, setNotes] = useState('')
+  const [fakturPajak, setFakturPajak] = useState(fakturPajakKosong())
   const [lines, setLines] = useState<Line[]>([blank()])
   type BatchOption = { no: string; qty: number; expiry: string | null }
   const [batchOptions, setBatchOptions] = useState<Record<number, BatchOption[]>>({})
@@ -295,6 +297,7 @@ export default function SalesInvoiceFormNew() {
         exchange_rate: mataUang === 'IDR' ? undefined : Number(kurs),
         down_payments: Object.entries(dipakai).map(([id, n]) => ({ dp_invoice_id: Number(id), amount: Number(n) })),
         notes: notes || undefined,
+        ...kirimFakturPajak(fakturPajak),
         items: items.map((l) => ({
           product_id: l.product_id || undefined, description: l.description, uom: l.uom,
           batch_number: l.batch_number.trim() || undefined,
@@ -528,8 +531,9 @@ export default function SalesInvoiceFormNew() {
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           <div className="card p-6">
+            <div className="mb-4 grid grid-cols-1 gap-4 sm:grid-cols-2"><IsianFakturPajakForm nilai={fakturPajak} onChange={setFakturPajak} /></div>
             <label className="block text-sm font-medium mb-2">Catatan</label>
-            <textarea className="input-field" rows={5} value={notes} onChange={(e) => setNotes(e.target.value)} />
+            <textarea className="input-field" rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} />
           </div>
           <div className="card p-6 space-y-2 text-sm">
             <div className="flex justify-between"><span>Subtotal</span><span>{rp(totals.gross)}</span></div>

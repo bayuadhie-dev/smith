@@ -212,6 +212,7 @@ function SidebarContent({ collapsed = false, onToggleCollapse }: { collapsed?: b
           children: [
             { name: 'Dashboard', href: '/app/sales/dashboard', icon: PresentationChartLineIcon },
             { name: 'Pelanggan', href: '/app/sales/customers', icon: UserGroupIcon, permission: 'customers' },
+            { name: 'Pengingat Repeat Order', description: 'Pelanggan yang waktunya ditanya order lagi', href: '/app/sales/repeat-order', icon: CalendarDaysIcon, permission: 'customers' },
             { name: 'Calon Pelanggan (Lead)', href: '/app/sales/leads', icon: UserGroupIcon, permission: 'leads' },
             { name: 'Peluang Penjualan', href: '/app/sales/opportunities', icon: ChartBarIcon },
             { name: 'Penawaran Harga', href: '/app/sales/quotations', icon: DocumentTextIcon, permission: 'quotations' },
@@ -481,6 +482,7 @@ function SidebarContent({ collapsed = false, onToggleCollapse }: { collapsed?: b
             { name: 'Rekonsiliasi Bank (impor rekening koran)', href: '/app/accounting/bank-reconciliation', icon: ArrowsRightLeftIcon },
             { name: 'Proses Akhir Bulan', href: '/app/accounting/period-close', icon: CalculatorIcon },
             { name: 'Pajak & e-Faktur', href: '/app/accounting/tax', icon: ReceiptPercentIcon },
+            { name: 'Laporan PPN Masukan & Keluaran', href: '/app/accounting/laporan-ppn', icon: ReceiptPercentIcon },
             { name: 'Buku Besar WIP', href: '/app/finance/wip-ledger', icon: CubeIcon },
             { name: 'Laporan Keuangan', href: '/app/accounting/reports', icon: DocumentChartBarIcon },
           ]

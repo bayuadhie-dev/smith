@@ -213,6 +213,16 @@ def refresh_exchange_rates(app):
         return fetch_exchange_rates()
 
 
+def ingatkan_repeat_order(app):
+    """Tiap pagi: pelanggan yang waktunya ditanya order lagi (utils/repeat_order.py)."""
+    with app.app_context():
+        from utils.repeat_order import kirim_pengingat_harian
+        try:
+            kirim_pengingat_harian()
+        except Exception:
+            app.logger.exception('Pengingat repeat order gagal')
+
+
 def register_scheduled_jobs(app):
     """Registers the daily auto-quarantine job. Guarded so it only runs in the
     actual server process, not Flask's dev-mode reloader parent process (which
@@ -261,6 +271,8 @@ def register_scheduled_jobs(app):
         id='notify_due_invoices',
         replace_existing=True,
     )
+    scheduler.add_job(func=lambda: ingatkan_repeat_order(app), trigger='cron', hour=8, minute=20,
+                      id='ingatkan_repeat_order', replace_existing=True)
     if os.getenv('FINGERPRINT_COLLECTOR_URL'):
         from utils.fingerprint_refresh import collector_tick
         scheduler.add_job(func=lambda: collector_tick(app), trigger='interval', seconds=20, id='fingerprint_collector_tick',

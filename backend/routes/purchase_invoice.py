@@ -256,6 +256,8 @@ def get_purchase_invoice(id):
             'due_date': invoice.due_date.isoformat() if invoice.due_date else None,
             'supplier_invoice_number': invoice.supplier_invoice_number,
             'supplier_invoice_date': invoice.supplier_invoice_date.isoformat() if invoice.supplier_invoice_date else None,
+            'tax_invoice_number': invoice.tax_invoice_number,
+            'tax_invoice_date': invoice.tax_invoice_date.isoformat() if invoice.tax_invoice_date else None,
             'status': invoice.status,
             'payment_status': _status_to_legacy_payment_status(invoice.status),
             'on_hold': invoice.on_hold,
@@ -617,6 +619,11 @@ def create_purchase_invoice_core(data, user_id, commit=True):
 
     db.session.add(invoice)
     db.session.flush()
+    from utils import faktur_pajak
+    try:
+        faktur_pajak.terapkan(invoice, data, lama=old_invoice)
+    except ValueError as e:
+        raise InvoiceInputError(str(e))
 
     # Add invoice items
     # Guard rail: every item must link back to a PO line item, so
@@ -1029,6 +1036,12 @@ def update_purchase_invoice(id):
             invoice.supplier_invoice_number = data['supplier_invoice_number']
         if 'supplier_invoice_date' in data:
             invoice.supplier_invoice_date = datetime.strptime(data['supplier_invoice_date'], '%Y-%m-%d').date()
+        if 'tax_invoice_number' in data or 'tax_invoice_date' in data:
+            from utils import faktur_pajak
+            try:
+                faktur_pajak.terapkan(invoice, data)
+            except ValueError as e:
+                return jsonify({'error': str(e)}), 400
         if 'status' in data or 'payment_status' in data:
             new_status = _resolve_incoming_status(data, default=invoice.status)
             invoice.status = new_status

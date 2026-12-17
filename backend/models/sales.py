@@ -205,6 +205,10 @@ class Customer(db.Model):
     is_active = db.Column(db.Boolean, default=True, nullable=False)
     last_contact_date = db.Column(db.DateTime, nullable=True)
     next_contact_date = db.Column(db.DateTime, nullable=True)
+    # Pengingat repeat order (utils/repeat_order.py). Kosong = tidak diingatkan.
+    repeat_every_days = db.Column(db.Integer, nullable=True)
+    # Order terakhir sebelum SO-nya dicatat di ERP, diisi Sales.
+    repeat_last_order_date = db.Column(db.Date, nullable=True)
     total_orders = db.Column(db.Integer, default=0)
     total_revenue = db.Column(db.Numeric(15, 2), default=0)
     average_order_value = db.Column(db.Numeric(15, 2), default=0)
@@ -262,11 +266,19 @@ class Quotation(db.Model):
     
     # Quote Details
     quote_date = db.Column(db.Date, nullable=False, index=True)
-    valid_until = db.Column(db.Date, nullable=False)
+    valid_until = db.Column(db.Date, nullable=True)  # masa berlaku biasanya ditulis di catatan
     delivery_date = db.Column(db.Date, nullable=True)
     payment_terms = db.Column(db.String(100), nullable=True)
     delivery_terms = db.Column(db.String(100), nullable=True)
     
+    # Yang tercetak di suratnya. Disimpan per penawaran, bukan dibaca dari akun:
+    # orangnya bisa berganti dan penawaran lama harus tetap menyebut nama lama.
+    attention = db.Column(db.String(200), nullable=True)
+    signer_name = db.Column(db.String(150), nullable=True)
+    signer_title = db.Column(db.String(150), nullable=True)
+    approver_name = db.Column(db.String(150), nullable=True)
+    approver_title = db.Column(db.String(150), nullable=True)
+
     # Pricing
     subtotal = db.Column(db.Numeric(15, 2), default=0)
     discount_percent = db.Column(db.Numeric(5, 2), default=0)
@@ -322,9 +334,12 @@ class QuotationItem(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     quotation_id = db.Column(db.Integer, db.ForeignKey('quotations.id'), nullable=False)
     line_number = db.Column(db.Integer, nullable=False)
-    product_id = db.Column(db.Integer, db.ForeignKey('products.id'), nullable=False)
+    # Kosong = barang baru yang belum ada di ERP; namanya di description.
+    product_id = db.Column(db.Integer, db.ForeignKey('products.id'), nullable=True)
     description = db.Column(db.Text, nullable=True)
-    quantity = db.Column(db.Numeric(15, 2), nullable=False)
+    composition = db.Column(db.Text, nullable=True)
+    # Kosong = penawaran harga satuan. Qty baru diisi saat dijadikan SO.
+    quantity = db.Column(db.Numeric(15, 2), nullable=True)
     uom = db.Column(db.String(20), nullable=False)
     unit_price = db.Column(db.Numeric(15, 2), nullable=False)
     discount_percent = db.Column(db.Numeric(5, 2), default=0)

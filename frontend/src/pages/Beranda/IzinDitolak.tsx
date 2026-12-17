@@ -1,7 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import toast from 'react-hot-toast'
-import axiosInstance from '../../utils/axiosConfig'
+import { useDataHidup } from '../../hooks/useDataHidup'
 import LoadingSpinner from '../../components/Common/LoadingSpinner'
 
 interface Ditolak {
@@ -14,17 +13,8 @@ interface Ditolak {
  *  ketahuannya dari tangkapan layar WhatsApp (konfirmasi SO, 2026-12-15). */
 export default function IzinDitolak() {
   const [hari, setHari] = useState(7)
-  const [data, setData] = useState<{ ditolak: Ditolak[]; total: number } | null>(null)
-  const [memuat, setMemuat] = useState(true)
+  const { data, memuat } = useDataHidup<{ ditolak: Ditolak[]; total: number }>('/api/beranda-pemilik/izin-ditolak', { hari })
   const [halamanJuga, setHalamanJuga] = useState(true)
-
-  useEffect(() => {
-    setMemuat(true)
-    axiosInstance.get('/api/beranda-pemilik/izin-ditolak', { params: { hari } })
-      .then((r) => setData(r.data))
-      .catch(() => toast.error('Gagal memuat daftar izin ditolak'))
-      .finally(() => setMemuat(false))
-  }, [hari])
 
   const baris = (data?.ditolak || []).filter((d) => halamanJuga || d.menekan_tombol)
   const perlu = baris.filter((d) => !d.sudah_beres).length
@@ -48,7 +38,7 @@ export default function IzinDitolak() {
         </div>
       </div>
 
-      {memuat ? <LoadingSpinner /> : (
+      {memuat ? <LoadingSpinner /> : !data ? <p className="py-8 text-center text-sm text-red-600 dark:text-red-400">Daftar izin ditolak gagal dimuat. Dicoba lagi otomatis.</p> : (
         <section className="fn-card p-4 sm:p-5">
           {baris.length === 0 ? (
             <p className="py-8 text-center text-sm text-gray-500 dark:text-gray-400">Tidak ada yang ditolak.</p>

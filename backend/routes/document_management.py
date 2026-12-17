@@ -1368,6 +1368,34 @@ def generate_from_purchase_order(po_id):
         return jsonify({'error': str(e)}), 500
 
 
+@document_bp.route('/generate-from-quotation/<int:quotation_id>', methods=['POST'])
+@jwt_required()
+@require_permission('documents.create')
+def generate_from_quotation(quotation_id):
+    """Cetak penawaran harga ke pelanggan."""
+    from utils.document_generator import generate_quotation_document
+    try:
+        document = generate_quotation_document(quotation_id, get_jwt_identity())
+    except ValueError as e:
+        return jsonify({'error': str(e)}), 404
+    return jsonify({'message': 'Penawaran siap dicetak', 'document_id': document.id,
+                    'document_number': document.document_number}), 201
+
+
+@document_bp.route('/generate-kwitansi-from-invoice/<int:invoice_id>', methods=['POST'])
+@jwt_required()
+@require_permission('documents.create')
+def generate_kwitansi_from_invoice(invoice_id):
+    """Cetak kwitansi penagihan dari invoice DP atau faktur penjualan."""
+    from utils.document_generator import generate_kwitansi_faktur_document
+    try:
+        document = generate_kwitansi_faktur_document(invoice_id, get_jwt_identity())
+    except ValueError as e:
+        return jsonify({'error': str(e)}), 400
+    return jsonify({'message': 'Kwitansi siap dicetak', 'document_id': document.id,
+                    'document_number': document.document_number}), 201
+
+
 @document_bp.route('/generate-from-payment/<int:payment_id>', methods=['POST'])
 @jwt_required()
 @require_permission('documents.create')

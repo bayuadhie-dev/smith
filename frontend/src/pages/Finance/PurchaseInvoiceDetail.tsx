@@ -5,6 +5,7 @@ import AttachmentsPanel from '../../components/AttachmentsPanel'
 import React, { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import axiosInstance from '../../utils/axiosConfig';
+import { KotakFakturPajak } from '../../components/Finance/FakturPajak'
 import toast from 'react-hot-toast';
 import { DetailSkeleton } from '../../components/ui/Skeleton'
 import { kembali } from '../../utils/kembali'
@@ -28,6 +29,8 @@ interface PurchaseInvoiceDetailData {
   invoice_date: string | null;
   due_date: string | null;
   supplier_invoice_number: string | null;
+  tax_invoice_number: string | null;
+  tax_invoice_date: string | null;
   status: string;
   payment_status: string;
   on_hold: boolean;
@@ -149,6 +152,7 @@ const PurchaseInvoiceDetail: React.FC = () => {
             <div className="text-gray-500 dark:text-gray-400">No. Faktur Supplier</div>
             <div className="font-medium text-gray-900 dark:text-white">{data.supplier_invoice_number || '-'}</div>
           </div>
+          <KotakFakturPajak invoiceId={data.id} nomor={data.tax_invoice_number} tanggal={data.tax_invoice_date} batal={data.status === 'cancelled'} />
           <div>
             <div className="text-gray-500 dark:text-gray-400">Tanggal Faktur</div>
             <div className="font-medium text-gray-900 dark:text-white">

@@ -55,6 +55,10 @@ class Invoice(db.Model):
     payment_method = db.Column(db.String(50), nullable=True)
     supplier_invoice_number = db.Column(db.String(100), nullable=True)  # vendor's own faktur number, distinct from our invoice_number
     supplier_invoice_date = db.Column(db.Date, nullable=True)
+    # Faktur pajak (Coretax). Boleh diisi belakangan: nomor faktur penjualan baru
+    # terbit setelah fakturnya jadi. Lihat utils/faktur_pajak.py.
+    tax_invoice_number = db.Column(db.String(100), nullable=True, index=True)
+    tax_invoice_date = db.Column(db.Date, nullable=True)
     received_by = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
     posted_by = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
     posted_at = db.Column(db.DateTime, nullable=True)
@@ -546,6 +550,8 @@ class SalesAccountSettings(db.Model):
     akun_uang_muka_pelanggan_id = db.Column(db.Integer, db.ForeignKey('accounts.id'), nullable=True)  # IDR
     akun_uang_muka_pelanggan_usd_id = db.Column(db.Integer, db.ForeignKey('accounts.id'), nullable=True)
     akun_uang_muka_pelanggan_cny_id = db.Column(db.Integer, db.ForeignKey('accounts.id'), nullable=True)
+    # Tujuan transfer yang tercetak di kwitansi Rupiah, apa adanya per baris.
+    rekening_kwitansi = db.Column(db.Text, nullable=True)
 
     created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)

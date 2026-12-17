@@ -640,7 +640,75 @@ def build_stock_transfer():
     return o, 'A4', 'portrait', 210, 297
 
 
+def build_quotation():
+    """Penawaran harga satuan, mengikuti surat Word yang dipakai Sales (2026-12-16)."""
+    air = IMG('company.logo_url', 35, 85, 140, 140)
+    air['opacity'] = 0.1
+    o = [air,
+         IMG('company.logo_url', 20, 9, 22, 20),
+         F('company.name', 45, 11, 145, 8, fs=16, bold=True, color=TEAL),
+         F('company.address_line', 45, 19.5, 145, 10, fs=9, color='#333333'),
+         LINE(20, 32, 170, stroke=TEAL, stroke_width=2),
+         L('QUOTATION', 20, 39, 170, 10, fs=24, bold=True, align='center', color=TEAL)]
+    for i, (label, path) in enumerate([('Quote No', 'quote_number'), ('Date', 'date_text'),
+                                       ('To', 'customer_name'), ('Attn', 'attention')]):
+        y = 55 + i * 6
+        o += [L(label, 20, y, 22, 5, fs=10.5, bold=True), L(':', 42, y, 3, 5, fs=10.5, bold=True),
+              F(path, 45, y, 145, 5, fs=10.5, bold=True)]
+    t = TABLE('line_items', 20, 83, 170, [
+        C('item_name', 'Product', 70), C('composition', 'Composition', 55, 'center'),
+        C('price_text', 'Price', 45, 'center'),
+    ], min_rows=0, row_h=9, height=30, fs=10)
+    o.append(t)
+    catatan = F('notes_text', 22, 127, 166, 20, fs=10)
+    catatan['grow'] = True
+    o += flow([L('Note:', 20, 120, 60, 5, fs=10.5, bold=True), catatan,
+               L('Best Regards,', 20, 155, 80, 5, fs=10.5, bold=True),
+               L('Mengetahui,', 115, 155, 75, 5, fs=10.5, bold=True),
+               F('signer_name', 20, 183, 85, 5, fs=10.5, bold=True),
+               F('signer_title', 20, 188, 85, 5, fs=10.5),
+               F('approver_name', 115, 183, 75, 5, fs=10.5, bold=True),
+               F('approver_title', 115, 188, 75, 5, fs=10.5)])
+    return o, 'A4', 'portrait', None, None
+
+
+def build_kwitansi_faktur():
+    """Kwitansi penagihan dari invoice DP / faktur penjualan (contoh Sales, 2026-12-16)."""
+    INK = '#222222'
+    air = IMG('company.logo_url', 88, 45, 120, 130)
+    air['opacity'] = 0.1
+    o = [air,
+         IMG('company.logo_url', 20, 8, 20, 18),
+         F('company.name', 43, 9.5, 234, 8, fs=16, bold=True, color=TEAL),
+         F('company.address_line', 43, 17.5, 234, 9, fs=9, color='#333333'),
+         LINE(20, 29, 257, stroke=TEAL, stroke_width=2),
+         L('KWITANSI', 20, 33, 257, 9, fs=18, bold=True, align='center', color=TEAL),
+         L('Telah terima dari', 20, 46, 40, 5, fs=10), L(':', 60, 46, 3, 5, fs=10),
+         F('customer_name', 63, 46, 214, 5, fs=10, bold=True),
+         L('Uang sejumlah', 20, 52, 40, 5, fs=10), L(':', 60, 52, 3, 5, fs=10),
+         F('terbilang_text', 63, 52, 214, 10, fs=10),
+         L('Untuk pembayaran', 20, 64, 60, 5, fs=10)]
+    t = TABLE('rows', 20, 70, 257, [
+        C('tanggal', 'Tgl. Invoice', 25, 'center'), C('nomor', 'No. Faktur', 45),
+        C('keterangan', 'Keterangan', 63), C('subtotal', 'Sub Total', 31, 'right'),
+        C('dpp', 'DPP', 31, 'right'), C('ppn', 'PPN', 29, 'right'), C('total', 'Total', 33, 'right', bold=True),
+    ], min_rows=0, row_h=8, height=24, fs=9)
+    t.update({'gridColor': INK, 'zebra': None})
+    o.append(t)
+    o += flow([BOX(20, 98, 70, 8, stroke=INK), BOX(90, 98, 43, 8, stroke=INK),
+               L('Total Tagihan', 20, 99.8, 70, 5, fs=10, align='center'),
+               F('total_text', 91, 99.8, 41, 5, fs=10, bold=True, align='right'),
+               F('rekening_label', 20, 111, 150, 5, fs=10),
+               F('rekening', 40, 116.5, 130, 24, fs=10, bold=True),
+               F('tempat_tanggal', 187, 111, 90, 5, fs=10, align='center'),
+               L('Mengetahui,', 187, 116.5, 90, 5, fs=10, align='center'),
+               L('Direktur Utama', 187, 146, 90, 5, fs=10, align='center')])
+    return o, 'A4', 'landscape', 297, 210
+
+
 DEFAULTS = {
+    'kwitansi_faktur': ('Kwitansi Faktur Default', 'KWITANSI_FAKTUR_DEFAULT', build_kwitansi_faktur),
+    'quotation': ('Penawaran Default', 'QUOTATION_DEFAULT', build_quotation),
     'invoice': ('Invoice Default', 'INVOICE_DEFAULT', build_invoice),
     'purchase_order': ('Purchase Order Default', 'PO_DEFAULT', build_po),
     'purchase_order_fx': ('Purchase Order (Mata Uang Asing)', 'PO_FX_DEFAULT', build_po_fx),

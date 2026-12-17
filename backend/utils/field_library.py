@@ -170,6 +170,35 @@ _DOCUMENT_TYPE_FIELDS = {
             {'path': 'subtotal', 'label': 'Jumlah'},
         ]},
     ],
+    'quotation': [
+        {'path': 'quote_number', 'label': 'Nomor Penawaran', 'type': 'scalar'},
+        {'path': 'date_text', 'label': 'Tanggal', 'type': 'scalar'},
+        {'path': 'customer_name', 'label': 'Pelanggan', 'type': 'scalar'},
+        {'path': 'attention', 'label': 'Attn (penerima)', 'type': 'scalar'},
+        {'path': 'notes_text', 'label': 'Catatan (berbutir)', 'type': 'scalar'},
+        {'path': 'signer_name', 'label': 'Nama Penanda Tangan', 'type': 'scalar'},
+        {'path': 'signer_title', 'label': 'Jabatan Penanda Tangan', 'type': 'scalar'},
+        {'path': 'approver_name', 'label': 'Nama yang Mengetahui', 'type': 'scalar'},
+        {'path': 'approver_title', 'label': 'Jabatan yang Mengetahui', 'type': 'scalar'},
+        {'path': 'line_items', 'label': 'Daftar Barang', 'type': 'list', 'columns': [
+            {'path': 'no', 'label': 'No.'}, {'path': 'item_name', 'label': 'Nama Barang'},
+            {'path': 'composition', 'label': 'Komposisi'}, {'path': 'price_text', 'label': 'Harga'},
+        ]},
+    ],
+    'kwitansi_faktur': [
+        {'path': 'document_number', 'label': 'Nomor Faktur', 'type': 'scalar'},
+        {'path': 'customer_name', 'label': 'Telah Terima Dari', 'type': 'scalar'},
+        {'path': 'terbilang_text', 'label': 'Uang Sejumlah (terbilang)', 'type': 'scalar'},
+        {'path': 'total_text', 'label': 'Total Tagihan', 'type': 'scalar'},
+        {'path': 'rekening_label', 'label': 'Kalimat Rekening', 'type': 'scalar'},
+        {'path': 'rekening', 'label': 'Rekening Tujuan', 'type': 'scalar'},
+        {'path': 'tempat_tanggal', 'label': 'Tempat dan Tanggal', 'type': 'scalar'},
+        {'path': 'rows', 'label': 'Rincian Faktur', 'type': 'list', 'columns': [
+            {'path': 'tanggal', 'label': 'Tgl. Invoice'}, {'path': 'nomor', 'label': 'No. Faktur'},
+            {'path': 'keterangan', 'label': 'Keterangan'}, {'path': 'subtotal', 'label': 'Sub Total'},
+            {'path': 'dpp', 'label': 'DPP'}, {'path': 'ppn', 'label': 'PPN'}, {'path': 'total', 'label': 'Total'},
+        ]},
+    ],
     # Kwitansi = bukti pembayaran (Payment model, payment_type receipt/payment) -
     # bukan model terpisah, reuse Payment yang sudah ada.
     'kwitansi': [

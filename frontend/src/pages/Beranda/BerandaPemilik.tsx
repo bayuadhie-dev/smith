@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import toast from 'react-hot-toast'
-import { ArrowPathIcon } from '@heroicons/react/24/outline'
 import axiosInstance from '../../utils/axiosConfig'
+import { useDataHidup } from '../../hooks/useDataHidup'
 import LoadingSpinner from '../../components/Common/LoadingSpinner'
 import IzinDitolak from './IzinDitolak'
 import RincianUang, { JenisRincian } from './RincianUang'
@@ -16,7 +16,9 @@ import RincianUang, { JenisRincian } from './RincianUang'
  */
 
 const API = '/api/beranda-pemilik'
-const SELANG_DETIK = 20
+// Pengguna aktif lebih sering karena paling cepat berubah dan paling ringan.
+const DETIK_AKTIF = 5
+const DETIK_RINGKASAN = 10
 
 interface Dokumen { nomor: string; keterangan: string; sejak: string | null; hari: number | null; nilai?: number; tautan: string }
 interface Mandek { judul: string; tautan: string; jumlah: number; semua: Dokumen[] }
@@ -65,50 +67,31 @@ const JENIS_DOKUMEN: Record<string, string> = {
 }
 
 export default function BerandaPemilik() {
-  const [data, setData] = useState<Ringkasan | null>(null)
-  const [aktif, setAktif] = useState<Aktif[]>([])
+  const ringkasan = useDataHidup<Ringkasan>(`${API}/ringkasan`, {}, DETIK_RINGKASAN)
+  const data = ringkasan.data
   const [menit, setMenit] = useState(15)
-  const [jam, setJam] = useState(() => new Date())
-  const [memuat, setMemuat] = useState(true)
-  const [ditolak, setDitolak] = useState(false)
+  const orang = useDataHidup<{ waktu_server: string; pengguna: Aktif[] }>(`${API}/pengguna-aktif`, { menit }, DETIK_AKTIF)
+  const aktif = orang.data?.pengguna || []
+  // Jam diambil dari server, bukan dari jam komputer ini - supaya "3 menit
+  // lalu" tidak meleset kalau jam laptopnya sendiri yang salah. Yang disimpan
+  // selisihnya, jadi jamnya tetap benar di antara dua panggilan.
+  const [selisihJam, setSelisihJam] = useState(0)
+  const [kini, setKini] = useState(() => Date.now())
   const [tab, setTab] = useState<Tab>('beranda')
   const [rincian, setRincian] = useState<JenisRincian | null>(null)
   const buka = (j: JenisRincian) => setRincian((r) => (r === j ? null : j))
 
-  const muatRingkasan = useCallback(() => {
-    axiosInstance.get(`${API}/ringkasan`)
-      .then((r) => setData(r.data))
-      .catch((e) => {
-        if ([403, 404].includes(e?.response?.status)) setDitolak(true)
-        else toast.error('Gagal memuat beranda')
-      })
-      .finally(() => setMemuat(false))
-  }, [])
-
-  const muatAktif = useCallback((jendela: number) => {
-    axiosInstance.get(`${API}/pengguna-aktif`, { params: { menit: jendela } })
-      .then((r) => {
-        setAktif(r.data.pengguna || [])
-        // Jam diambil dari server, bukan dari jam komputer ini - supaya "3
-        // menit lalu" tidak meleset kalau jam laptopnya sendiri yang salah.
-        setJam(new Date(r.data.waktu_server))
-      })
-      .catch(() => {})
-  }, [])
-
-  useEffect(() => { muatRingkasan() }, [muatRingkasan])
+  const waktuServer = orang.data?.waktu_server
   useEffect(() => {
-    muatAktif(menit)
-    const t = setInterval(() => muatAktif(menit), SELANG_DETIK * 1000)
-    return () => clearInterval(t)
-  }, [muatAktif, menit])
-  // Detiknya jalan sendiri di antara dua panggilan, supaya jamnya hidup.
+    if (waktuServer) setSelisihJam(new Date(waktuServer).getTime() - Date.now())
+  }, [waktuServer])
   useEffect(() => {
-    const t = setInterval(() => setJam((j) => new Date(j.getTime() + 1000)), 1000)
+    const t = setInterval(() => setKini(Date.now()), 1000)
     return () => clearInterval(t)
   }, [])
+  const jam = new Date(kini + selisihJam)
 
-  if (ditolak) {
+  if ([403, 404].includes(ringkasan.status ?? 0)) {
     return (
       <div className="p-6">
         <div className="fn-card p-8 text-center">
@@ -118,9 +101,16 @@ export default function BerandaPemilik() {
       </div>
     )
   }
-  if (memuat) return <LoadingSpinner />
+  if (ringkasan.memuat) return <LoadingSpinner />
+  if (!data) {
+    return (
+      <div className="p-6">
+        <div className="fn-card p-8 text-center text-sm text-red-600 dark:text-red-400">Beranda gagal dimuat. Dicoba lagi otomatis.</div>
+      </div>
+    )
+  }
 
-  const totalMandek = (data?.mandek || []).reduce((a, b) => a + b.jumlah, 0)
+  const totalMandek = data.mandek.reduce((a, b) => a + b.jumlah, 0)
 
   return (
     <div className="space-y-6 p-4 sm:p-6">
@@ -143,9 +133,7 @@ export default function BerandaPemilik() {
           <div className="text-xs text-gray-500 dark:text-gray-400">
             {jam.toLocaleDateString('id-ID', { weekday: 'long', day: '2-digit', month: 'long', year: 'numeric' })}
           </div>
-          <button type="button" onClick={muatRingkasan} className="btn-secondary mt-2">
-            <ArrowPathIcon className="mr-1.5 h-4 w-4" aria-hidden="true" /> Perbarui
-          </button>
+          <StatusLangsung gagal={ringkasan.gagal || orang.gagal} terakhir={ringkasan.terakhir} selisihJam={selisihJam} />
         </div>
       </div>
 
@@ -253,7 +241,7 @@ export default function BerandaPemilik() {
             </ul>
           )}
           <p className="mt-3 text-[11px] text-gray-400">
-            Diperbarui tiap {SELANG_DETIK} detik. Gerakan akun super admin memang tidak direkam,
+            Diperbarui tiap {DETIK_AKTIF} detik. Gerakan akun super admin memang tidak direkam,
             jadi mereka hanya terlihat dari waktu masuk terakhirnya.
           </p>
         </section>
@@ -304,6 +292,18 @@ export default function BerandaPemilik() {
   )
 }
 
+/** Layar yang diam-diam berhenti menyegarkan lebih berbahaya daripada layar
+ *  kosong: angkanya tampak benar. Jadi putusnya disebut, berikut jam datanya. */
+function StatusLangsung({ gagal, terakhir, selisihJam }: { gagal: boolean; terakhir: number | null; selisihJam: number }) {
+  const pukul = terakhir ? new Date(terakhir + selisihJam).toLocaleTimeString('id-ID', { hour12: false }) : '-'
+  return (
+    <div role="status" className={`mt-2 inline-flex items-center gap-2 text-xs ${gagal ? 'font-medium text-red-600 dark:text-red-400' : 'text-gray-500 dark:text-gray-400'}`}>
+      <span aria-hidden="true" className={`h-2 w-2 rounded-full ${gagal ? 'bg-red-500' : 'bg-emerald-500'}`} />
+      {gagal ? `Terputus. Data terakhir pukul ${pukul}` : 'Langsung'}
+    </div>
+  )
+}
+
 const Kartu = ({ label, nilai, terbuka, onClick }: { label: string; nilai: string; terbuka: boolean; onClick: () => void }) => (
   <button type="button" onClick={onClick} aria-expanded={terbuka}
           className={`fn-card p-4 text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary-600 ${terbuka ? 'ring-2 ring-primary-500' : ''}`}>
@@ -347,16 +347,7 @@ function DaftarMandek({ isi }: { isi: Dokumen[] }) {
  *  Selama ini pertanyaan itu dijawab dengan tebakan. */
 function Pemakaian() {
   const [hari, setHari] = useState(30)
-  const [data, setData] = useState<{ modul: Modul[]; akun_tidur: AkunTidur[] } | null>(null)
-  const [memuat, setMemuat] = useState(true)
-
-  useEffect(() => {
-    setMemuat(true)
-    axiosInstance.get(`${API}/pemakaian`, { params: { hari } })
-      .then((r) => setData(r.data))
-      .catch(() => toast.error('Gagal memuat pemakaian'))
-      .finally(() => setMemuat(false))
-  }, [hari])
+  const { data, memuat } = useDataHidup<{ modul: Modul[]; akun_tidur: AkunTidur[] }>(`${API}/pemakaian`, { hari }, 60)
 
   const terbanyak = Math.max(1, ...(data?.modul || []).map((m) => m.gerakan))
 
@@ -375,7 +366,7 @@ function Pemakaian() {
         </select>
       </div>
 
-      {memuat ? <LoadingSpinner /> : (
+      {memuat ? <LoadingSpinner /> : !data ? <p className="py-8 text-center text-sm text-red-600 dark:text-red-400">Gagal dimuat. Dicoba lagi otomatis.</p> : (
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
           <section className="fn-card p-4 sm:p-5">
             <h2 className="mb-3 text-sm font-semibold text-gray-900 dark:text-white">
@@ -437,16 +428,7 @@ function Pemakaian() {
  *  mengeluh lewat WhatsApp. */
 function DaftarKesalahan() {
   const [hari, setHari] = useState(7)
-  const [data, setData] = useState<{ kesalahan: Kesalahan[]; total: number } | null>(null)
-  const [memuat, setMemuat] = useState(true)
-
-  useEffect(() => {
-    setMemuat(true)
-    axiosInstance.get(`${API}/kesalahan`, { params: { hari } })
-      .then((r) => setData(r.data))
-      .catch(() => toast.error('Gagal memuat daftar kesalahan'))
-      .finally(() => setMemuat(false))
-  }, [hari])
+  const { data, memuat } = useDataHidup<{ kesalahan: Kesalahan[]; total: number }>(`${API}/kesalahan`, { hari })
 
   return (
     <div className="space-y-4">
@@ -462,7 +444,7 @@ function DaftarKesalahan() {
         </select>
       </div>
 
-      {memuat ? <LoadingSpinner /> : (
+      {memuat ? <LoadingSpinner /> : !data ? <p className="py-8 text-center text-sm text-red-600 dark:text-red-400">Gagal dimuat. Dicoba lagi otomatis.</p> : (
         <section className="fn-card p-4 sm:p-5">
           {(data?.kesalahan.length ?? 0) === 0 ? (
             <p className="py-8 text-center text-sm text-gray-500 dark:text-gray-400">Tidak ada permintaan yang gagal.</p>

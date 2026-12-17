@@ -2192,6 +2192,74 @@ def delete_opportunity(id):
 # QUOTATION ROUTES
 # ===============================
 
+def _nomor_penawaran(tanggal):
+    """QUO-2026-001, mulai lagi dari 001 tiap tahun (Sales, 2026-12-16).
+    Bentuknya bisa diganti di Pengaturan seperti nomor dokumen lain."""
+    from models.finance import NumberSequence
+    from utils.helpers import generate_from_format
+    cfg = NumberSequence.query.filter_by(sequence_key='quotation').first()
+    if cfg:
+        return generate_number_v2('quotation', 'QUO', Quotation, 'quote_number', tanggal=tanggal)
+    return generate_from_format('quotation', 'QUO-YYYY-###', 'year', Quotation, 'quote_number', now=tanggal)
+
+
+# draft -> dikirim -> diterima/ditolak. 'converted' hanya lewat tombol jadi SO.
+STATUS_PENAWARAN = ('draft', 'sent', 'accepted', 'rejected')
+_KEPALA_PENAWARAN = {'attention': 200, 'signer_name': 150, 'signer_title': 150,
+                     'approver_name': 150, 'approver_title': 150, 'payment_terms': 100}
+
+
+def _isi_penawaran(quotation, data):
+    """Isi kepala dan baris dari kiriman form. Melempar ValueError yang bisa dibaca orang."""
+    if 'customer_id' in data or not quotation.customer_id:
+        pelanggan = db.session.get(Customer, int(data.get('customer_id') or 0))
+        if not pelanggan:
+            raise ValueError('Pelanggan wajib dipilih')
+        quotation.customer_id = pelanggan.id
+    for field, panjang in _KEPALA_PENAWARAN.items():
+        if field in data:
+            nilai = (data[field] or '').strip() or None
+            if nilai and len(nilai) > panjang:
+                raise ValueError(f'Isian terlalu panjang, maksimal {panjang} huruf: {nilai[:40]}...')
+            setattr(quotation, field, nilai)
+    if 'notes' in data:
+        quotation.notes = (data['notes'] or '').strip() or None
+
+    if 'items' not in data:
+        return
+    if not data['items']:
+        raise ValueError('Isi minimal satu barang')
+    baris = []
+    for no, isi in enumerate(data['items'], 1):
+        produk = db.session.get(Product, int(isi['product_id'])) if isi.get('product_id') else None
+        nama = (isi.get('description') or '').strip() or (produk.name if produk else '')
+        if not nama:
+            raise ValueError(f'Baris {no}: pilih barang atau ketik namanya')
+        try:
+            harga = Decimal(str(isi.get('unit_price') or 0))
+        except Exception:
+            raise ValueError(f'Baris {no}: harga tidak terbaca')
+        if not harga.is_finite() or harga <= 0:
+            raise ValueError(f'Baris {no}: harga harus lebih dari 0')
+        satuan = (isi.get('uom') or '').strip() or 'PACK'
+        if len(satuan) > 20:
+            raise ValueError(f'Baris {no}: satuan terlalu panjang')
+        baris.append(QuotationItem(
+            line_number=no, product_id=produk.id if produk else None, description=nama,
+            composition=(isi.get('composition') or '').strip() or None,
+            quantity=None, uom=satuan, unit_price=harga, total_price=0))
+    quotation.items.clear()
+    db.session.flush()      # nomor baris unik: yang lama harus hilang dulu
+    quotation.items.extend(baris)
+
+
+def _tanggal_penawaran(nilai):
+    try:
+        return datetime.strptime(nilai or '', '%Y-%m-%d').date()
+    except ValueError:
+        raise ValueError('Tanggal penawaran wajib diisi')
+
+
 @sales_bp.route('/quotations', methods=['GET'])
 @jwt_required()
 @require_permission('quotations.view')
@@ -2203,317 +2271,319 @@ def get_quotations():
         search = request.args.get('search', '')
         status = request.args.get('status', '')
         customer_id = request.args.get('customer_id', type=int)
-        
+
         query = Quotation.query
-        
         if search:
-            query = query.filter(or_(
-                Quotation.quote_number.ilike(f'%{search}%')
-            ))
-        
+            query = query.join(Customer, Quotation.customer_id == Customer.id).filter(or_(
+                Quotation.quote_number.ilike(f'%{search}%'), Customer.company_name.ilike(f'%{search}%')))
         if status:
             query = query.filter(Quotation.status == status)
-            
         if customer_id:
             query = query.filter(Quotation.customer_id == customer_id)
-        
+        if request.args.get('date_from'):
+            query = query.filter(Quotation.quote_date >= _tanggal_penawaran(request.args['date_from']))
+        if request.args.get('date_to'):
+            query = query.filter(Quotation.quote_date <= _tanggal_penawaran(request.args['date_to']))
+
         quotations = query.order_by(Quotation.created_at.desc()).paginate(
-            page=page, per_page=per_page, error_out=False
-        )
-        
+            page=page, per_page=per_page, error_out=False)
+
         return jsonify({
             'quotations': [{
-                'id': quote.id,
-                'quote_number': quote.quote_number,
-                'revision': quote.revision,
-                'customer_name': quote.customer.company_name if quote.customer else None,
-                'quote_date': quote.quote_date.isoformat(),
-                'valid_until': quote.valid_until.isoformat(),
-                'total_amount': float(quote.total_amount),
-                'status': quote.status,
-                'created_at': quote.created_at.isoformat()
-            } for quote in quotations.items],
+                'id': q.id,
+                'quote_number': q.quote_number,
+                'customer_name': q.customer.company_name if q.customer else None,
+                'attention': q.attention,
+                'quote_date': q.quote_date.isoformat(),
+                'items': [i.description or (i.product.name if i.product else '')
+                          for i in sorted(q.items, key=lambda i: i.line_number)],
+                'status': q.status,
+                'converted_to_order_id': q.converted_to_order_id,
+                'created_by_name': (q.prepared_by_user.full_name or q.prepared_by_user.username) if q.prepared_by_user else None,
+                'created_at': q.created_at.isoformat()
+            } for q in quotations.items],
             'total': quotations.total,
             'pages': quotations.pages,
             'current_page': quotations.page
         }), 200
-        
+    except ValueError as e:
+        return jsonify({'error': str(e)}), 400
     except Exception as e:
         return jsonify({'error': str(e)}), 500
+
+
+@sales_bp.route('/quotations/isian-awal', methods=['GET'])
+@jwt_required()
+@require_permission('quotations.view')
+def isian_awal_penawaran():
+    """Yang berulang di tiap penawaran: penanda tangan terakhir dan komposisi
+    yang pernah dipakai per barang, supaya tidak diketik ulang."""
+    terakhir = Quotation.query.filter(Quotation.signer_name.isnot(None)).order_by(Quotation.id.desc()).first()
+    komposisi = {}
+    for produk, isi in (db.session.query(QuotationItem.product_id, QuotationItem.composition)
+                        .filter(QuotationItem.product_id.isnot(None), QuotationItem.composition.isnot(None))
+                        .order_by(QuotationItem.id)):
+        komposisi[produk] = isi         # yang terakhir menang
+    return jsonify({
+        'penanda_tangan': {k: getattr(terakhir, k) or '' for k in
+                           ('signer_name', 'signer_title', 'approver_name', 'approver_title')} if terakhir else None,
+        'komposisi': komposisi,
+    })
+
 
 @sales_bp.route('/quotations', methods=['POST'])
 @jwt_required()
 @require_permission('quotations.create')
 def create_quotation():
-    """Create new quotation"""
+    """Buat penawaran harga satuan (tanpa qty)."""
     try:
-        data = request.get_json()
-        user_id = get_jwt_identity()
-        
-        # Generate quotation number
-        last_quote = Quotation.query.order_by(Quotation.id.desc()).first()
-        quote_number = f"QUO{str((last_quote.id if last_quote else 0) + 1).zfill(6)}"
-        
-        quotation = Quotation(
-            quote_number=quote_number,
-            opportunity_id=data.get('opportunity_id'),
-            customer_id=data['customer_id'],
-            quote_date=datetime.strptime(data['quote_date'], '%Y-%m-%d').date(),
-            valid_until=datetime.strptime(data['valid_until'], '%Y-%m-%d').date(),
-            delivery_date=datetime.strptime(data['delivery_date'], '%Y-%m-%d').date() if data.get('delivery_date') else None,
-            payment_terms=data.get('payment_terms'),
-            delivery_terms=data.get('delivery_terms'),
-            shipping_cost=data.get('shipping_cost', 0),
-            shipping_ppn_code=data.get('shipping_ppn_code', 'Y'),
-            notes=data.get('notes'),
-            terms_conditions=data.get('terms_conditions'),
-            prepared_by=user_id
-        )
-
+        data = request.get_json() or {}
+        tanggal = _tanggal_penawaran(data.get('quote_date'))
+        quotation = Quotation(quote_date=tanggal, prepared_by=get_jwt_identity(), status='draft')
+        with db.session.no_autoflush:
+            _isi_penawaran(quotation, {**data, 'items': data.get('items') or []})
+        quotation.quote_number = _nomor_penawaran(datetime.combine(tanggal, datetime.min.time()))
         db.session.add(quotation)
-        db.session.flush()
-
-        # Add items
-        subtotal = 0
-        grand_total = 0
-        for idx, item_data in enumerate(data.get('items', []), 1):
-            item_total = float(item_data['quantity']) * float(item_data['unit_price'])
-            discount_percent = item_data.get('discount_percent', 0)
-            tax_percent = resolve_item_tax_percent(item_data.get('tax_percent', 0), product_id=item_data['product_id'])
-
-            item = QuotationItem(
-                quotation_id=quotation.id,
-                line_number=idx,
-                product_id=item_data['product_id'],
-                description=item_data.get('description'),
-                quantity=item_data['quantity'],
-                uom=item_data.get('uom', 'PCS'),
-                unit_price=item_data['unit_price'],
-                discount_percent=discount_percent,
-                tax_percent=tax_percent,
-            )
-            grand_total += _apply_item_amounts(item, item_total, discount_percent, tax_percent)
-            db.session.add(item)
-            subtotal += item_total
-
-        quotation.subtotal = subtotal
-        # SAP-equivalence plan item #3 (2026-10-05): see analogous comment on
-        # create_order() above - shipping_cost was a dead column, now rolled
-        # into total_amount as a taxed header-level additive.
-        quotation.total_amount = grand_total + _apply_shipping_amounts(quotation)
-
         db.session.commit()
-        
-        return jsonify({
-            'message': 'Quotation created successfully',
-            'quotation_id': quotation.id,
-            'quote_number': quote_number
-        }), 201
-        
+        return jsonify({'message': 'Penawaran tersimpan', 'quotation_id': quotation.id,
+                        'quote_number': quotation.quote_number}), 201
+    except ValueError as e:
+        db.session.rollback()
+        return jsonify({'error': str(e)}), 400
     except Exception as e:
         db.session.rollback()
         return jsonify({'error': str(e)}), 500
+
 
 @sales_bp.route('/quotations/<int:id>', methods=['GET'])
 @jwt_required()
 @require_permission('quotations.view')
 def get_quotation(id):
     """Get quotation details with items"""
-    try:
-        quotation = Quotation.query.get_or_404(id)
+    q = db.session.get(Quotation, id)
+    if not q:
+        return jsonify({'error': 'Penawaran tidak ditemukan'}), 404
+    return jsonify({
+        'quotation': {
+            'id': q.id,
+            'quote_number': q.quote_number,
+            'customer_id': q.customer_id,
+            'customer_name': q.customer.company_name if q.customer else None,
+            'quote_date': q.quote_date.isoformat() if q.quote_date else None,
+            'payment_terms': q.payment_terms,
+            'status': q.status,
+            'notes': q.notes,
+            **{k: getattr(q, k) for k in ('attention', 'signer_name', 'signer_title', 'approver_name', 'approver_title')},
+            'converted_to_order_id': q.converted_to_order_id,
+            'converted_to_order_number': q.converted_order.order_number if q.converted_order else None,
+            'items': [{
+                'id': i.id,
+                'line_number': i.line_number,
+                'product_id': i.product_id,
+                'product_name': i.product.name if i.product else None,
+                'description': i.description,
+                'composition': i.composition,
+                'uom': i.uom,
+                'unit_price': float(i.unit_price),
+            } for i in sorted(q.items, key=lambda i: i.line_number)]
+        }
+    }), 200
 
-        return jsonify({
-            'quotation': {
-                'id': quotation.id,
-                'quote_number': quotation.quote_number,
-                'revision': quotation.revision,
-                'opportunity_id': quotation.opportunity_id,
-                'customer_id': quotation.customer_id,
-                'customer_name': quotation.customer.company_name if quotation.customer else None,
-                'quote_date': quotation.quote_date.isoformat() if quotation.quote_date else None,
-                'valid_until': quotation.valid_until.isoformat() if quotation.valid_until else None,
-                'delivery_date': quotation.delivery_date.isoformat() if quotation.delivery_date else None,
-                'payment_terms': quotation.payment_terms,
-                'delivery_terms': quotation.delivery_terms,
-                'subtotal': float(quotation.subtotal or 0),
-                'discount_percent': float(quotation.discount_percent or 0),
-                'discount_amount': float(quotation.discount_amount or 0),
-                'tax_percent': float(quotation.tax_percent or 0),
-                'tax_amount': float(quotation.tax_amount or 0),
-                'shipping_cost': float(quotation.shipping_cost or 0),
-                'shipping_ppn_code': quotation.shipping_ppn_code,
-                'shipping_tax_amount': float(quotation.shipping_tax_amount or 0),
-                'total_amount': float(quotation.total_amount or 0),
-                'status': quotation.status,
-                'notes': quotation.notes,
-                'terms_conditions': quotation.terms_conditions,
-                'converted_to_order_id': quotation.converted_to_order_id,
-                'items': [{
-                    'id': item.id,
-                    'line_number': item.line_number,
-                    'product_id': item.product_id,
-                    'product_name': item.product.name if item.product else None,
-                    'description': item.description,
-                    'quantity': float(item.quantity),
-                    'uom': item.uom,
-                    'unit_price': float(item.unit_price),
-                    'discount_percent': float(item.discount_percent or 0),
-                    'tax_percent': float(item.tax_percent or 0),
-                    'total_amount': float(item.total_price)
-                } for item in quotation.items]
-            }
-        }), 200
-
-    except Exception as e:
-        return jsonify({'error': str(e)}), 500
 
 @sales_bp.route('/quotations/<int:id>', methods=['PUT'])
 @jwt_required()
 @require_permission('quotations.edit')
 def update_quotation(id):
-    """Update an existing quotation (only allowed while not yet converted)"""
+    """Ubah isi atau status penawaran selama belum jadi SO."""
     try:
-        quotation = Quotation.query.get_or_404(id)
-
-        if quotation.status == 'converted':
-            return jsonify({'error': 'Cannot edit a quotation that has been converted to a sales order'}), 400
+        q = db.session.get(Quotation, id)
+        if not q:
+            return jsonify({'error': 'Penawaran tidak ditemukan'}), 404
+        if q.status == 'converted':
+            return jsonify({'error': 'Penawaran ini sudah jadi pesanan penjualan, tidak bisa diubah lagi'}), 400
 
         data = request.get_json() or {}
-
-        if 'customer_id' in data:
-            quotation.customer_id = data['customer_id']
-        if data.get('quote_date'):
-            quotation.quote_date = datetime.strptime(data['quote_date'], '%Y-%m-%d').date()
-        if data.get('valid_until'):
-            quotation.valid_until = datetime.strptime(data['valid_until'], '%Y-%m-%d').date()
-        if data.get('delivery_date'):
-            quotation.delivery_date = datetime.strptime(data['delivery_date'], '%Y-%m-%d').date()
-        for field in ('payment_terms', 'delivery_terms', 'notes', 'terms_conditions', 'opportunity_id'):
-            if field in data:
-                setattr(quotation, field, data[field])
-        if 'shipping_cost' in data:
-            quotation.shipping_cost = data['shipping_cost'] or 0
-        if 'shipping_ppn_code' in data:
-            quotation.shipping_ppn_code = data['shipping_ppn_code']
-
-        if 'items' in data:
-            # Replace all items
-            QuotationItem.query.filter_by(quotation_id=quotation.id).delete()
-
-            subtotal = 0
-            grand_total = 0
-            for idx, item_data in enumerate(data.get('items', []), 1):
-                item_total = float(item_data['quantity']) * float(item_data['unit_price'])
-                discount_percent = item_data.get('discount_percent', 0)
-                tax_percent = resolve_item_tax_percent(item_data.get('tax_percent', 0), product_id=item_data['product_id'])
-                item = QuotationItem(
-                    quotation_id=quotation.id,
-                    line_number=idx,
-                    product_id=item_data['product_id'],
-                    description=item_data.get('description'),
-                    quantity=item_data['quantity'],
-                    uom=item_data.get('uom', 'PCS'),
-                    unit_price=item_data['unit_price'],
-                    discount_percent=discount_percent,
-                    tax_percent=tax_percent,
-                )
-                grand_total += _apply_item_amounts(item, item_total, discount_percent, tax_percent)
-                db.session.add(item)
-                subtotal += item_total
-
-            quotation.subtotal = subtotal
-            quotation.total_amount = grand_total + _apply_shipping_amounts(quotation)
-        elif 'shipping_cost' in data or 'shipping_ppn_code' in data:
-            # Shipping cost/ppn_code changed without touching items -
-            # recompute total from existing items' already-stored total_price.
-            item_grand_total = sum(float(it.total_price or 0) for it in quotation.items)
-            quotation.total_amount = item_grand_total + _apply_shipping_amounts(quotation)
-
+        if 'quote_date' in data:
+            q.quote_date = _tanggal_penawaran(data['quote_date'])
+        _isi_penawaran(q, data)
+        if 'status' in data:
+            if data['status'] not in STATUS_PENAWARAN:
+                raise ValueError('Status tidak dikenal')
+            q.status = data['status']
+            kolom = {'sent': 'sent_date', 'accepted': 'accepted_date', 'rejected': 'rejected_date'}.get(q.status)
+            if kolom:
+                setattr(q, kolom, get_local_now())
         db.session.commit()
-
-        return jsonify({
-            'message': 'Quotation updated successfully',
-            'quotation_id': quotation.id
-        }), 200
-
+        return jsonify({'message': 'Penawaran tersimpan', 'quotation_id': q.id}), 200
+    except ValueError as e:
+        db.session.rollback()
+        return jsonify({'error': str(e)}), 400
     except Exception as e:
         db.session.rollback()
         return jsonify({'error': str(e)}), 500
+
 
 @sales_bp.route('/quotations/<int:id>/convert', methods=['POST'])
 @jwt_required()
 @require_permission('quotations.convert')
 def convert_quotation_to_order(id):
-    """Convert an accepted quotation into a draft sales order.
+    """Jadikan penawaran sebuah SO draft.
 
-    Mirrors Accurate Online's Penawaran Penjualan -> Pesanan Penjualan flow:
-    the quotation's customer and line items are copied into a new draft
-    Sales Order, and the quotation is marked as converted with a reference
-    to the resulting order (see Quotation.converted_to_order_id).
+    Penawarannya hanya harga satuan, jadi qty dikirim di sini:
+    {"items": [{"id": <id baris penawaran>, "quantity": 100}]}. Baris yang
+    tidak disebut atau qty-nya 0 tidak ikut dipesan.
     """
     try:
-        quotation = Quotation.query.get_or_404(id)
-        user_id = get_jwt_identity()
+        # Dikunci supaya dua klik tidak melahirkan dua SO.
+        quotation = Quotation.query.filter_by(id=id).with_for_update().first()
+        if not quotation:
+            return jsonify({'error': 'Penawaran tidak ditemukan'}), 404
+        if quotation.status != 'accepted':
+            raise ValueError('Penawaran ini sudah jadi pesanan penjualan' if quotation.status == 'converted'
+                             else 'Tandai penawaran sebagai Diterima dulu')
 
-        if quotation.status == 'converted':
-            return jsonify({'error': 'Quotation has already been converted to a sales order'}), 400
+        dipesan = {}
+        for isi in (request.get_json(silent=True) or {}).get('items', []):
+            try:
+                qty = Decimal(str(isi.get('quantity') or 0))
+            except Exception:
+                raise ValueError('Qty tidak terbaca')
+            if not qty.is_finite() or qty < 0:
+                raise ValueError('Qty tidak boleh minus')
+            if qty:
+                dipesan[int(isi['id'])] = qty
+        baris = [i for i in sorted(quotation.items, key=lambda i: i.line_number) if i.id in dipesan]
+        if not baris:
+            raise ValueError('Isi qty minimal satu barang')
+        belum = [i.description for i in baris if not i.product_id]
+        if belum:
+            raise ValueError('Barang ini belum ada di ERP, daftarkan dan pilih dulu lewat Ubah penawaran: ' + ', '.join(belum))
 
-        order_number = generate_number_v2('sales_order', 'SO', SalesOrder, 'order_number')
-
+        hari_ini = get_local_now()
         order = SalesOrder(
-            order_number=order_number,
-            customer_id=quotation.customer_id,
-            order_date=get_local_now(),
-            status='draft',
-            priority='normal',
-            payment_terms=quotation.payment_terms,
-            shipping_cost=quotation.shipping_cost or 0,
-            shipping_ppn_code=quotation.shipping_ppn_code or 'Y',
-            notes=f'Converted from Quotation {quotation.quote_number}',
-            created_by=user_id
-        )
+            order_number=generate_number_v2('sales_order', 'SO', SalesOrder, 'order_number'),
+            customer_id=quotation.customer_id, quotation_id=quotation.id, order_date=hari_ini.date(),
+            status='draft', priority='normal', payment_terms=quotation.payment_terms,
+            shipping_cost=0, shipping_ppn_code='Y',
+            notes=f'Dari penawaran {quotation.quote_number}', created_by=get_jwt_identity())
         db.session.add(order)
         db.session.flush()
 
-        subtotal = 0
-        grand_total = 0
-        for idx, qitem in enumerate(quotation.items, 1):
-            item_total = float(qitem.quantity) * float(qitem.unit_price)
-            tax_percent = resolve_item_tax_percent(qitem.tax_percent, product_id=qitem.product_id)
-            item = SalesOrderItem(
-                order_id=order.id,
-                line_number=idx,
-                product_id=qitem.product_id,
-                description=qitem.description,
-                quantity=qitem.quantity,
-                uom=qitem.uom,
-                unit_price=qitem.unit_price,
-                discount_percent=qitem.discount_percent,
-                tax_percent=tax_percent,
-            )
-            grand_total += _apply_item_amounts(item, item_total, qitem.discount_percent, tax_percent)
+        subtotal = total = 0
+        for idx, q in enumerate(baris, 1):
+            nilai = float(dipesan[q.id]) * float(q.unit_price)
+            tarif = resolve_item_tax_percent(None, product_id=q.product_id)
+            item = SalesOrderItem(order_id=order.id, line_number=idx, product_id=q.product_id,
+                                  description=q.description, quantity=dipesan[q.id], uom=q.uom,
+                                  unit_price=q.unit_price, discount_percent=0, tax_percent=tarif)
+            total += _apply_item_amounts(item, nilai, 0, tarif)
             db.session.add(item)
-            subtotal += item_total
-
+            subtotal += nilai
         order.subtotal = subtotal
-        order.total_amount = grand_total + _apply_shipping_amounts(order)
+        order.total_amount = total + _apply_shipping_amounts(order)
+        db.session.flush()
         _isi_diskon_dan_ppn_kepala(order)
 
         quotation.status = 'converted'
         quotation.converted_to_order_id = order.id
-
         db.session.commit()
-
-        return jsonify({
-            'message': 'Quotation converted to sales order successfully',
-            'order_id': order.id,
-            'order_number': order_number,
-            'quotation_id': quotation.id
-        }), 201
-
+        return jsonify({'message': 'SO draft dibuat dari penawaran', 'order_id': order.id,
+                        'order_number': order.order_number, 'quotation_id': quotation.id}), 201
+    except ValueError as e:
+        db.session.rollback()
+        return jsonify({'error': str(e)}), 400
     except Exception as e:
         db.session.rollback()
         return jsonify({'error': str(e)}), 500
+
+# ===============================
+# PENGINGAT REPEAT ORDER
+# ===============================
+
+def _tanggal_opsional(nilai, nama):
+    if not nilai:
+        return None
+    try:
+        return datetime.strptime(str(nilai), '%Y-%m-%d').date()
+    except ValueError:
+        raise ValueError(f'{nama} tidak terbaca')
+
+
+@sales_bp.route('/repeat-order', methods=['GET'])
+@jwt_required()
+@require_permission('customers.view')
+def get_repeat_order():
+    from utils.repeat_order import daftar_pengingat
+    pengingat, belum = daftar_pengingat()
+    return jsonify({'hari_ini': get_local_today().isoformat(), 'pengingat': pengingat, 'belum_diatur': belum}), 200
+
+
+@sales_bp.route('/customers/<int:id>/repeat-order', methods=['PUT'])
+@jwt_required()
+@require_permission('customers.edit')
+def atur_repeat_order(id):
+    """{"every_days": 30, "last_order_date": "2026-11-20"}; every_days kosong = berhenti diingatkan."""
+    c = db.session.get(Customer, id)
+    if not c:
+        return jsonify({'error': 'Pelanggan tidak ditemukan'}), 404
+    data = request.get_json() or {}
+    try:
+        hari = data.get('every_days')
+        if hari in (None, ''):
+            c.repeat_every_days = c.next_contact_date = None
+        else:
+            try:
+                hari = int(hari)
+            except (TypeError, ValueError):
+                raise ValueError('Jarak order diisi angka hari')
+            if not 1 <= hari <= 730:
+                raise ValueError('Jarak order antara 1 dan 730 hari')
+            if 'last_order_date' in data:
+                terakhir = _tanggal_opsional(data['last_order_date'], 'Tanggal order terakhir')
+                if terakhir and terakhir > get_local_today():
+                    raise ValueError('Tanggal order terakhir tidak boleh di masa depan')
+                c.repeat_last_order_date = terakhir
+            punya_so = SalesOrder.query.filter(SalesOrder.customer_id == id, SalesOrder.status != 'cancelled').first()
+            if not c.repeat_last_order_date and not punya_so:
+                raise ValueError('Isi tanggal order terakhir: pelanggan ini belum punya SO di ERP')
+            c.repeat_every_days = hari
+        db.session.commit()
+    except ValueError as e:
+        db.session.rollback()
+        return jsonify({'error': str(e)}), 400
+    return jsonify({'message': 'Pengingat tersimpan'}), 200
+
+
+@sales_bp.route('/customers/<int:id>/repeat-order/kontak', methods=['POST'])
+@jwt_required()
+@require_permission('customers.edit')
+def catat_kontak_repeat_order(id):
+    """Sudah dihubungi: {"catatan": "...", "ingatkan_lagi": "YYYY-MM-DD"}."""
+    from utils.repeat_order import JENIS_KONTAK
+    c = db.session.get(Customer, id)
+    if not c:
+        return jsonify({'error': 'Pelanggan tidak ditemukan'}), 404
+    data = request.get_json() or {}
+    try:
+        catatan = (data.get('catatan') or '').strip()
+        if not catatan:
+            raise ValueError('Tulis singkat hasilnya')
+        lagi = _tanggal_opsional(data.get('ingatkan_lagi'), 'Tanggal ingatkan lagi')
+        if not lagi or lagi <= get_local_today():
+            raise ValueError('Tanggal ingatkan lagi harus setelah hari ini')
+    except ValueError as e:
+        return jsonify({'error': str(e)}), 400
+    user_id = int(get_jwt_identity())
+    c.last_contact_date = datetime.utcnow()      # UTC, dibandingkan dengan sales_orders.created_at
+    c.next_contact_date = datetime.combine(lagi, datetime.min.time())
+    db.session.add(SalesActivity(
+        activity_number=generate_number('ACT', SalesActivity, 'activity_number'),
+        subject=f'Tanya repeat order: {c.company_name}'[:255], activity_type=JENIS_KONTAK, status='completed',
+        customer_id=c.id, assigned_to=user_id, created_by=user_id, outcome=catatan,
+        completed_date=get_local_now(), follow_up_date=c.next_contact_date))
+    db.session.commit()
+    return jsonify({'message': 'Tercatat'}), 201
+
 
 # ===============================
 # ACTIVITY ROUTES

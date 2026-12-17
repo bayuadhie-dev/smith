@@ -1,6 +1,6 @@
-import { Fragment, useEffect, useState } from 'react'
+import { Fragment, useState } from 'react'
 import { Link } from 'react-router-dom'
-import axiosInstance from '../../utils/axiosConfig'
+import { useDataHidup } from '../../hooks/useDataHidup'
 import LoadingSpinner from '../../components/Common/LoadingSpinner'
 import { uang } from '../../utils/uangMuka'
 
@@ -22,39 +22,17 @@ const KEPALA = 'bg-gray-50 dark:bg-gray-900'
 const TOMBOL = 'text-left font-medium text-primary-700 hover:underline dark:text-primary-300'
 
 export default function RincianUang({ jenis }: { jenis: JenisRincian }) {
-  const [data, setData] = useState<any>(null)
-  const [gagal, setGagal] = useState(false)
+  const { data, memuat } = useDataHidup<any>(`${API}/${jenis}`)
 
-  useEffect(() => {
-    let batal = false
-    setData(null)
-    setGagal(false)
-    axiosInstance.get(`${API}/${jenis}`)
-      .then((r) => { if (!batal) setData(r.data) })
-      .catch(() => { if (!batal) setGagal(true) })
-    return () => { batal = true }
-  }, [jenis])
-
-  if (gagal) return <section className="fn-card p-5 text-sm text-red-600 dark:text-red-400">Rincian gagal dimuat. Tekan kartunya lagi.</section>
-  if (!data) return <LoadingSpinner />
-  // Data lama masih terpasang sesaat waktu berpindah kartu.
+  if (memuat) return <LoadingSpinner />
+  if (!data) return <section className="fn-card p-5 text-sm text-red-600 dark:text-red-400">Rincian gagal dimuat. Dicoba lagi otomatis.</section>
   if (jenis === 'kas-bank') return data.akun ? <KasBank akun={data.akun} total={data.total} /> : null
   return data.pihak ? <DaftarTagihan data={data} jenis={jenis} /> : null
 }
 
 function KasBank({ akun, total }: { akun: Akun[]; total: number }) {
   const [buka, setBuka] = useState<number | null>(null)
-  const [mutasi, setMutasi] = useState<Record<number, Mutasi[] | 'gagal'>>({})
-
-  const tekan = (id: number) => {
-    if (buka === id) { setBuka(null); return }
-    setBuka(id)
-    if (!mutasi[id] || mutasi[id] === 'gagal') {
-      axiosInstance.get(`${API}/kas-bank/${id}`)
-        .then((r) => setMutasi((m) => ({ ...m, [id]: r.data.mutasi })))
-        .catch(() => setMutasi((m) => ({ ...m, [id]: 'gagal' })))
-    }
-  }
+  const tekan = (id: number) => setBuka((b) => (b === id ? null : id))
 
   return (
     <section className="fn-card p-4 sm:p-5">
@@ -81,21 +59,7 @@ function KasBank({ akun, total }: { akun: Akun[]; total: number }) {
                 </tr>
                 {buka === a.id && (
                   <tr><td colSpan={5} className="bg-gray-50 px-3 py-3 dark:bg-gray-900/50">
-                    {mutasi[a.id] === 'gagal' ? <p className="text-sm text-red-600 dark:text-red-400">Mutasi gagal dimuat.</p>
-                      : !mutasi[a.id] ? <p className="text-sm text-gray-500">Memuat...</p>
-                      : (mutasi[a.id] as Mutasi[]).length === 0 ? <p className="text-sm text-gray-500 dark:text-gray-400">Belum ada mutasi di akun ini.</p>
-                      : (
-                        <table className="min-w-full text-xs">
-                          <thead><tr><th className={`${TH} text-left`}>Tanggal</th><th className={`${TH} text-left`}>Nomor</th><th className={`${TH} text-left`}>Keterangan</th><th className={`${TH} text-right`}>Masuk</th><th className={`${TH} text-right`}>Keluar</th></tr></thead>
-                          <tbody>{(mutasi[a.id] as Mutasi[]).map((m) => (
-                            <tr key={m.id}>
-                              <td className="whitespace-nowrap px-3 py-1">{tgl(m.tanggal)}</td><td className="whitespace-nowrap px-3 py-1">{m.nomor}</td>
-                              <td className="px-3 py-1">{m.keterangan}</td>
-                              <td className="whitespace-nowrap px-3 py-1 text-right tabular-nums">{m.masuk ? uang(m.masuk) : ''}</td>
-                              <td className="whitespace-nowrap px-3 py-1 text-right tabular-nums">{m.keluar ? uang(m.keluar) : ''}</td>
-                            </tr>))}</tbody>
-                        </table>
-                      )}
+                    <MutasiAkun id={a.id} />
                   </td></tr>
                 )}
               </Fragment>
@@ -107,6 +71,26 @@ function KasBank({ akun, total }: { akun: Akun[]; total: number }) {
         </table>
       </div>
     </section>
+  )
+}
+
+/** Dipasang hanya selama akunnya dibuka, jadi ikut segar selama dilihat. */
+function MutasiAkun({ id }: { id: number }) {
+  const { data, memuat } = useDataHidup<{ mutasi: Mutasi[] }>(`${API}/kas-bank/${id}`)
+  if (memuat) return <p className="text-sm text-gray-500">Memuat...</p>
+  if (!data) return <p className="text-sm text-red-600 dark:text-red-400">Mutasi gagal dimuat. Dicoba lagi otomatis.</p>
+  if (data.mutasi.length === 0) return <p className="text-sm text-gray-500 dark:text-gray-400">Belum ada mutasi di akun ini.</p>
+  return (
+    <table className="min-w-full text-xs">
+      <thead><tr><th className={`${TH} text-left`}>Tanggal</th><th className={`${TH} text-left`}>Nomor</th><th className={`${TH} text-left`}>Keterangan</th><th className={`${TH} text-right`}>Masuk</th><th className={`${TH} text-right`}>Keluar</th></tr></thead>
+      <tbody>{data.mutasi.map((m) => (
+        <tr key={m.id}>
+          <td className="whitespace-nowrap px-3 py-1">{tgl(m.tanggal)}</td><td className="whitespace-nowrap px-3 py-1">{m.nomor}</td>
+          <td className="px-3 py-1">{m.keterangan}</td>
+          <td className="whitespace-nowrap px-3 py-1 text-right tabular-nums">{m.masuk ? uang(m.masuk) : ''}</td>
+          <td className="whitespace-nowrap px-3 py-1 text-right tabular-nums">{m.keluar ? uang(m.keluar) : ''}</td>
+        </tr>))}</tbody>
+    </table>
   )
 }
 

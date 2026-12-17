@@ -90,6 +90,7 @@ const extraTypes = [
   { value: 'spk_batch', label: 'SPK Batch', Icon: Cog6ToothIcon },
   { value: 'purchase_invoice', label: 'Faktur Pembelian', Icon: BanknotesIcon },
   { value: 'kwitansi', label: 'Kuitansi', Icon: ReceiptPercentIcon },
+  { value: 'kwitansi_faktur', label: 'Kwitansi Faktur', Icon: ReceiptPercentIcon },
   { value: 'three_way_match', label: 'Three-way Match', Icon: ClipboardDocumentListIcon },
 ];
 

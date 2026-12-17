@@ -5,7 +5,7 @@ import { toast } from 'react-hot-toast';
 import PurchaseInvoicePrintDialog from './PurchaseInvoicePrintDialog';
 
 interface DocumentGenerateButtonProps {
-  transactionType: 'sales_order' | 'sales_order_print' | 'sales_order_produksi' | 'work_order' | 'purchase_order' | 'invoice' | 'purchase_invoice' | 'three_way_match' | 'payment' | 'shipping_order' | 'grn' | 'purchase_requisition' | 'reimbursement' | 'material_issue' | 'stock_transfer';
+  transactionType: 'quotation' | 'invoice_kwitansi' | 'sales_order' | 'sales_order_print' | 'sales_order_produksi' | 'work_order' | 'purchase_order' | 'invoice' | 'purchase_invoice' | 'three_way_match' | 'payment' | 'shipping_order' | 'grn' | 'purchase_requisition' | 'reimbursement' | 'material_issue' | 'stock_transfer';
   transactionId: number;
   transactionNumber: string;
   label?: string;
@@ -40,6 +40,10 @@ export default function DocumentGenerateButton({
         return { type: 'SPK', endpoint: 'generate-from-work-order' };
       case 'purchase_order':
         return { type: 'Purchase Order', endpoint: 'generate-from-purchase-order' };
+      case 'quotation':
+        return { type: 'Penawaran', endpoint: 'generate-from-quotation' };
+      case 'invoice_kwitansi':
+        return { type: 'Kwitansi', endpoint: 'generate-kwitansi-from-invoice' };
       case 'invoice':
         return { type: 'Invoice', endpoint: 'generate-from-invoice' };
       case 'three_way_match':

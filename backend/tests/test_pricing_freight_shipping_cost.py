@@ -127,41 +127,8 @@ class TestSalesOrderShippingCostRollup:
         assert float(order.items[0].quantity) == 3.0
 
 
-class TestQuotationShippingCostRollup:
-    def test_create_quotation_rolls_shipping_cost_into_total(self, client, auth_headers, db_session, test_customer, test_product):
-        resp = client.post('/api/sales/quotations', json={
-            'customer_id': test_customer.id,
-            'quote_date': datetime.now().strftime('%Y-%m-%d'),
-            'valid_until': (datetime.now() + timedelta(days=30)).strftime('%Y-%m-%d'),
-            'shipping_cost': 10000,
-            'items': [{'product_id': test_product.id, 'quantity': 1, 'unit_price': 100}],
-        }, headers=auth_headers)
-        assert resp.status_code == 201, resp.get_json()
-        data = resp.get_json()
-        quotation_id = data['quotation_id']
-        quotation = db.session.get(Quotation, quotation_id)
-        assert float(quotation.shipping_cost) == 10000.0
-        assert float(quotation.total_amount) == 100.0 + 10000.0 + round(10000.0 * 0.11, 2)
-
-    def test_convert_quotation_to_order_carries_shipping_cost(self, client, auth_headers, db_session, test_customer, test_product):
-        q_resp = client.post('/api/sales/quotations', json={
-            'customer_id': test_customer.id,
-            'quote_date': datetime.now().strftime('%Y-%m-%d'),
-            'valid_until': (datetime.now() + timedelta(days=30)).strftime('%Y-%m-%d'),
-            'shipping_cost': 7500,
-            'items': [{'product_id': test_product.id, 'quantity': 1, 'unit_price': 100}],
-        }, headers=auth_headers)
-        q_data = q_resp.get_json()
-        quotation_id = q_data['quotation_id']
-
-        convert_resp = client.post(f'/api/sales/quotations/{quotation_id}/convert', headers=auth_headers)
-        assert convert_resp.status_code == 201, convert_resp.get_json()
-        order_id = convert_resp.get_json()['order_id']
-
-        order = db.session.get(SalesOrder, order_id)
-        assert float(order.shipping_cost) == 7500.0
-        assert order.shipping_ppn_code == 'Y'
-        assert float(order.total_amount) == 100.0 + 7500.0 + round(7500.0 * 0.11, 2)
+# Penawaran tidak lagi punya qty, total, dan ongkos kirim (harga satuan saja,
+# 2026-12-16) - tesnya di test_penawaran_harga_satuan.py. Ongkir diisi di SO.
 
 
 class TestShippingCostPpnCode:

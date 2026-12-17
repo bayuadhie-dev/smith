@@ -92,6 +92,7 @@ const AccountPreferences: React.FC = () => {
                   { key: 'akun_uang_muka_pelanggan_id', label: 'Akun Uang Muka Pelanggan (IDR)' },
                   { key: 'akun_uang_muka_pelanggan_usd_id', label: 'Akun Uang Muka Pelanggan (USD)' },
                   { key: 'akun_uang_muka_pelanggan_cny_id', label: 'Akun Uang Muka Pelanggan (CNY)' },
+                  { key: 'rekening_kwitansi', label: 'Rekening tujuan transfer di kwitansi (Rupiah), satu keterangan per baris', type: 'text' },
                 ]}
               />
             )}

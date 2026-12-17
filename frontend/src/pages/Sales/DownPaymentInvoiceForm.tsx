@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import axiosInstance from '../../utils/axiosConfig'
+import { IsianFakturPajakForm, fakturPajakKosong, kirimFakturPajak } from '../../components/Finance/FakturPajak'
 import SearchableSelect from '../../components/SearchableSelect'
 import NumberInput from '../../components/ui/NumberInput'
 import { MATA_UANG, uang } from '../../utils/uangMuka'
@@ -48,6 +49,7 @@ export default function DownPaymentInvoiceForm() {
   const [jatuhTempo, setJatuhTempo] = useState('')
   const [uraian, setUraian] = useState('')
   const [catatan, setCatatan] = useState('')
+  const [fakturPajak, setFakturPajak] = useState(fakturPajakKosong())
   const [menyimpan, setMenyimpan] = useState(false)
 
   useEffect(() => {
@@ -74,6 +76,7 @@ export default function DownPaymentInvoiceForm() {
       setJatuhTempo((d.due_date || '').slice(0, 10))
       setUraian(d.down_payment_description || '')
       setCatatan(d.notes || '')
+      setFakturPajak({ tax_invoice_number: d.tax_invoice_number || '', tax_invoice_date: d.tax_invoice_date || '' })
     }).catch(() => { toast.error('Gagal memuat invoice DP'); navigate('/app/finance/invoices?scope=sales') })
   }, [editId, navigate])
 
@@ -142,6 +145,7 @@ export default function DownPaymentInvoiceForm() {
         replace_invoice_id: editId ? Number(editId) : undefined,
         description: uraian.trim() || undefined,
         notes: catatan.trim() || undefined,
+        ...kirimFakturPajak(fakturPajak),
       })
       toast.success(r.data?.message || 'Invoice DP terbit')
       navigate(`/app/sales/invoices/${r.data.invoice_id}`, { replace: Boolean(editId) })
@@ -241,6 +245,7 @@ export default function DownPaymentInvoiceForm() {
               <textarea className="input-field" rows={2} value={uraian} onChange={(e) => setUraian(e.target.value)} aria-label="Keterangan pengganti"
                 placeholder="Kosongkan kalau keterangan di atas sudah sesuai" />
             </div>
+            <IsianFakturPajakForm nilai={fakturPajak} onChange={setFakturPajak} />
             <div>
               <label className="mb-2 block text-sm font-medium">Catatan</label>
               <textarea className="input-field" rows={3} value={catatan} onChange={(e) => setCatatan(e.target.value)} />

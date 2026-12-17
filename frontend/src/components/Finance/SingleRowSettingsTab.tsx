@@ -6,7 +6,7 @@ import { Skeleton } from '../ui/Skeleton'
 interface FieldDef {
   key: string;
   label: string;
-  type?: 'account' | 'boolean';
+  type?: 'account' | 'boolean' | 'text';
 }
 
 interface SingleRowSettingsTabProps {
@@ -99,6 +99,15 @@ const SingleRowSettingsTab: React.FC<SingleRowSettingsTabProps> = ({
                 <label htmlFor={field.key} className="text-sm text-gray-700 dark:text-gray-200">
                   {field.label}
                 </label>
+              </div>
+            );
+          }
+          if (field.type === 'text') {
+            return (
+              <div key={field.key} className="md:col-span-2">
+                <label htmlFor={field.key} className="mb-1 block text-sm font-medium text-gray-700 dark:text-gray-200">{field.label}</label>
+                <textarea id={field.key} rows={3} className="input" value={values[field.key] || ''}
+                  onChange={(e) => setValues((prev) => ({ ...prev, [field.key]: e.target.value }))} />
               </div>
             );
           }

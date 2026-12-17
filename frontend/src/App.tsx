@@ -94,6 +94,7 @@ const LeadList = lazy(() => muat(() => import('./pages/Sales/LeadListUpgraded'))
 const LeadForm = lazy(() => muat(() => import('./pages/Sales/LeadForm')))
 const OpportunityList = lazy(() => muat(() => import('./pages/Sales/OpportunityListUpgraded')))
 const OpportunityForm = lazy(() => muat(() => import('./pages/Sales/OpportunityForm')))
+const RepeatOrder = lazy(() => muat(() => import('./pages/Sales/RepeatOrder')))
 const QuotationList = lazy(() => muat(() => import('./pages/Sales/QuotationList')))
 const QuotationForm = lazy(() => muat(() => import('./pages/Sales/QuotationForm')))
 const ActivityList = lazy(() => muat(() => import('./pages/Sales/ActivityList')))
@@ -253,6 +254,7 @@ const RecurringPaymentTransactionRedirect = lazy(() => muat(() => import('./page
 const ReimbursementDetail = lazy(() => muat(() => import('./pages/Finance/ReimbursementDetail')))
 const ExpenseDetail = lazy(() => muat(() => import('./pages/Finance/ExpenseDetail')))
 const PurchaseInvoiceDetail = lazy(() => muat(() => import('./pages/Finance/PurchaseInvoiceDetail')))
+const LaporanPPN = lazy(() => muat(() => import('./pages/Finance/LaporanPPN')))
 const SalesInvoiceDetail = lazy(() => muat(() => import('./pages/Finance/SalesInvoiceDetail')))
 const CashBankManagement = lazy(() => muat(() => import('./pages/Finance/CashBankManagement')))
 const TaxManagement = lazy(() => muat(() => import('./pages/Finance/TaxManagement')))
@@ -598,6 +600,7 @@ function AppChildRoutes() {
                 <Route path="sales/quotations/:id/edit" element={<QuotationForm />} />
                 <Route path="sales/activities" element={<ActivityList />} />
                 <Route path="sales/activities/new" element={<ActivityForm />} />
+                <Route path="sales/repeat-order" element={<RepeatOrder />} />
                 <Route path="sales/customers" element={<CustomerList />} />
                 <Route path="sales/customers/new" element={<CustomerForm />} />
                 <Route path="sales/customers/:id" element={<CustomerDetails />} />
@@ -856,6 +859,7 @@ function AppChildRoutes() {
                 <Route path="accounting/receivable" element={<AccountsReceivable />} />
                 <Route path="accounting/payable" element={<AccountsPayable />} />
                 <Route path="accounting/tax" element={<TaxManagement />} />
+                <Route path="accounting/laporan-ppn" element={<LaporanPPN />} />
                 <Route path="accounting/reports" element={<FinancialReports />} />
                 <Route path="finance/sales-report" element={<SalesReport />} />
                 <Route path="finance/aging" element={<AgingReport />} />

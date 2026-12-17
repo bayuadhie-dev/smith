@@ -5,6 +5,7 @@ import { TabContext, clearTabDrafts, useDraftState } from '../../workspace/draft
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { ArrowLeftIcon } from '@heroicons/react/24/outline'
 import axiosInstance from '../../utils/axiosConfig'
+import { IsianFakturPajakForm, fakturPajakKosong, kirimFakturPajak } from '../../components/Finance/FakturPajak'
 import SearchableSelect from '../../components/SearchableSelect'
 import NumberInput from '../../components/ui/NumberInput'
 import { formatCurrencyAmount } from '../../utils/currencyUtils'
@@ -113,6 +114,7 @@ export default function PurchaseInvoiceForm() {
     .sort((a, b) => Number(a) - Number(b))
   const [notes, setNotes] = useDraftState('notes', '', !editId)
   const [saving, setSaving] = useState(false)
+  const [fakturPajak, setFakturPajak] = useState(fakturPajakKosong())
   const [openDps, setOpenDps] = useState<OpenDP[]>([])
   const [dpUse, setDpUse] = useDraftState<Record<number, string>>('dpUse', {}, !editId)
 
@@ -184,6 +186,7 @@ export default function PurchaseInvoiceForm() {
       const inv = r.data
       if (inv.status === 'cancelled') { showError('Faktur ini sudah dibatalkan, tidak bisa diubah.'); return }
       setEditInv(inv)
+      setFakturPajak({ tax_invoice_number: inv.tax_invoice_number || '', tax_invoice_date: inv.tax_invoice_date || '' })
       setPoId(inv.po_id); setSupplierId(inv.supplier_id)
       setSupplierInvoiceNumber(inv.supplier_invoice_number || ''); setSupplierInvoiceDate(inv.supplier_invoice_date || todayISO())
       setInvoiceDate(inv.invoice_date || todayISO()); setDueDate(inv.due_date || ''); setNotes(inv.notes || ''); if (inv.payment_terms) { const m = /net\s*(\d+)/i.exec(inv.payment_terms); const d = /c\.?o\.?d/i.test(inv.payment_terms) ? '0' : (m ? m[1] : ''); if (d !== '') { termTouched.current = true; dueTouched.current = true; setTermDays(d) } } if (inv.pph_amount > 0) { pphEdited.current = true; setPphType(inv.pph_type || 'PPh 22'); setPphRate(inv.pph_rate != null ? String(inv.pph_rate) : ''); setPphAmt(String(inv.pph_amount)) }
@@ -331,6 +334,7 @@ export default function PurchaseInvoiceForm() {
         ...(pphType && totals.pph > 0 ? { pph_type: pphType, pph_rate: Number(pphRate) || undefined, pph_amount: totals.pph } : {}),
         payment_terms: termDays !== '' ? termLabel(termDays) : undefined,
         notes: notes || null,
+        ...kirimFakturPajak(fakturPajak),
         items: items.map((l) => ({ po_item_id: l.extra ? undefined : l.po_item_id, material_id: l.fromGrn ? (l.material_id || undefined) : undefined, product_id: l.fromGrn ? (l.product_id || undefined) : undefined, uom: l.fromGrn ? l.uom : undefined, account_id: l.extra && l.account_id ? Number(l.account_id) : undefined, quantity: Number(l.qty), unit_price: Number(l.price), ppn_code: l.ppn_code || '', description: (l.description || '').trim() || undefined })),
       })
       showSuccess(editId ? 'Faktur diubah. Faktur lama dibatalkan dan diganti dengan nomor yang sama.' : (res.data?.message || 'Faktur pembelian dibuat'))
@@ -448,6 +452,7 @@ export default function PurchaseInvoiceForm() {
             <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-2">Jatuh Tempo</label>
             <input type="date" className="input-field" value={dueDate} onChange={(e) => { dueTouched.current = true; setDueDate(e.target.value) }} />
           </div>
+          <IsianFakturPajakForm nilai={fakturPajak} onChange={setFakturPajak} />
           <div className="md:col-span-2">
             <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-2">Catatan</label>
             <textarea className="input-field" rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} />

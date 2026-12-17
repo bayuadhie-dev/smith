@@ -422,10 +422,7 @@ def generate_invoice_document(invoice_id, user_id):
     total = float(invoice.total_amount or 0)
     from utils.uang_muka_penjualan import nomor_po
     ccy = (invoice.currency or 'IDR').upper()
-    sebutan = {'IDR': 'rupiah', 'USD': 'dolar Amerika Serikat', 'CNY': 'yuan'}.get(ccy, ccy)
-    sen = round((total - int(total)) * 100) if ccy != 'IDR' else 0
-    terbilang = ((_terbilang(total).strip().capitalize() + (f' dan {sen}/100' if sen else '') + f' {sebutan}')
-                 if total >= 1 else f'Nol {sebutan}')
+    terbilang = _terbilang_uang(total, ccy)
 
     def nilai(v):
         # Tata letaknya menulis 'Rp' dan membulatkan; valas dikirim sudah jadi teks.
@@ -1624,8 +1621,147 @@ def _terbilang(n):
     return _terbilang(n // 1000000000000) + ' triliun' + (' ' + _terbilang(n % 1000000000000) if n % 1000000000000 else '')
 
 
+def _terbilang_uang(total, ccy='IDR'):
+    sebutan = {'IDR': 'rupiah', 'USD': 'dolar Amerika Serikat', 'CNY': 'yuan'}.get(ccy, ccy)
+    sen = round((total - int(total)) * 100) if ccy != 'IDR' else 0
+    return ((' '.join(_terbilang(total).split()).capitalize() + (f' dan {sen}/100' if sen else '') + f' {sebutan}')
+            if total >= 1 else f'Nol {sebutan}')
+
+
 def _rp(v):
     return 'Rp ' + f"{int(round(v)):,}".replace(',', '.')
+
+
+BULAN_ID = ('Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus',
+            'September', 'Oktober', 'November', 'Desember')
+
+
+def build_kwitansi_faktur_data(inv):
+    """Kwitansi penagihan: nilainya total faktur, dikirim bersama invoice sebelum
+    dibayar. Bukti uang yang SUDAH masuk tetap dicetak dari Penerimaan."""
+    from models.finance import SalesAccountSettings
+    from utils.uang_muka_penjualan import nomor_po
+
+    ccy = (inv.currency or 'IDR').upper()
+
+    def uang(v):
+        return ('Rp ' if ccy == 'IDR' else f'{ccy} ') + f'{float(v or 0):,.2f}'.replace(',', '_').replace('.', ',').replace('_', '.')
+
+    if inv.is_down_payment:
+        ket = [i.description or '' for i in inv.items]      # sudah memuat persen, barang, dan nomor PO
+    else:
+        nama = list(dict.fromkeys(n for n in ((i.description or (i.product.name if i.product else '')) for i in inv.items) if n))
+        ket = nama[:4] + ([f'dan {len(nama) - 4} barang lainnya'] if len(nama) > 4 else [])
+        po = nomor_po(inv.sales_order) if inv.sales_order else ''
+        ket += [f'No. PO: {po}'] if po else []
+    tgl = inv.invoice_date
+    angka = {'subtotal': uang(float(inv.subtotal or 0) - float(inv.discount_amount or 0)), 'dpp': uang(inv.dpp),
+             'ppn': uang(inv.tax_amount), 'total': uang(inv.total_amount)}
+    perusahaan = get_company_context()
+    kota = (perusahaan.get('city') or '').strip()
+    for awalan in ('Kabupaten ', 'Kab. ', 'Kota '):
+        if kota.startswith(awalan):
+            kota = kota[len(awalan):]
+    atur = SalesAccountSettings.query.first()
+    # Rekeningnya rekening Rupiah, jadi tidak dicetak di tagihan valas.
+    rekening = (atur.rekening_kwitansi or '').strip() if atur and ccy == 'IDR' else ''
+    return {
+        'document_number': inv.invoice_number,
+        'customer_name': inv.customer.company_name if inv.customer else '',
+        'terbilang_text': f'# {_terbilang_uang(float(inv.total_amount or 0), ccy).title()} #',
+        'rows': [{'tanggal': tgl.strftime('%d-%m-%Y') if tgl else '', 'nomor': inv.invoice_number,
+                  'keterangan': '\n'.join(ket), **angka},
+                 {'tanggal': '', 'nomor': '', 'keterangan': 'Jumlah', **angka}],
+        'total_text': angka['total'],
+        'rekening_label': 'Mohon bantuan Bapak dan Ibu untuk mentransfer pembayaran ke rekening di bawah ini:' if rekening else '',
+        'rekening': rekening,
+        'tempat_tanggal': ', '.join(x for x in [kota, f'{tgl.day} {BULAN_ID[tgl.month - 1]} {tgl.year}' if tgl else ''] if x),
+        'company': perusahaan,
+    }
+
+
+def generate_kwitansi_faktur_document(invoice_id, user_id):
+    from models.finance import Invoice
+
+    inv = db.session.get(Invoice, invoice_id)
+    if not inv or inv.invoice_type != 'sales':
+        raise ValueError('Faktur penjualan tidak ditemukan')
+    if inv.status == 'cancelled':
+        raise ValueError('Faktur ini sudah dibatalkan, kwitansinya tidak bisa dicetak')
+    template = ensure_default_template(user_id, 'kwitansi_faktur')
+    data = build_kwitansi_faktur_data(inv)
+    document = Document(
+        document_number=generate_number('DOC-KWF', Document, 'document_number'),
+        document_title=f'Kwitansi {inv.invoice_number}', document_type='kwitansi_faktur',
+        template_version_id=template.current_version_id, document_data=data,
+        reference_type='invoice', reference_id=inv.id, reference_number=inv.invoice_number,
+        status='generated', created_by=user_id)
+    document.html_content = render_template_version_to_html(template.current_version, data)
+    db.session.add(document)
+    db.session.flush()
+    db.session.add(DocumentLog(document_id=document.id, activity_type='auto_generated',
+                               activity_description=f'Kwitansi dicetak dari faktur {inv.invoice_number}', user_id=user_id))
+    db.session.commit()
+    return document
+
+
+BULAN_EN = ('January', 'February', 'March', 'April', 'May', 'June', 'July', 'August',
+            'September', 'October', 'November', 'December')
+
+
+def _catatan_berbutir(teks):
+    """Tiap baris jadi butir; baris yang diakhiri titik dua jadi judul kelompok."""
+    hasil = []
+    for b in (teks or '').split('\n'):
+        b = b.strip().lstrip('•-* ').strip()
+        if b:
+            hasil.append(('\n' if hasil else '') + b if b.endswith(':') else f'•  {b}')
+    return '\n'.join(hasil)
+
+
+def build_quotation_document_data(q):
+    def harga(n):
+        utuh, _, pecahan = f'{float(n):,.2f}'.partition('.')
+        return 'Rp ' + utuh.replace(',', '.') + (f',{pecahan}' if pecahan != '00' else '')
+
+    return {
+        'quote_number': q.quote_number,
+        'date_text': f'{BULAN_EN[q.quote_date.month - 1]} {q.quote_date.day}, {q.quote_date.year}',
+        'customer_name': q.customer.company_name if q.customer else '',
+        'attention': q.attention or '-',
+        'line_items': [{
+            'no': no, 'item_name': i.description or (i.product.name if i.product else ''),
+            'composition': i.composition or '',
+            'price_text': f'{harga(i.unit_price)} / {(i.uom or "").lower()}',
+        } for no, i in enumerate(sorted(q.items, key=lambda i: i.line_number), 1)],
+        'notes_text': _catatan_berbutir(q.notes) or '-',
+        'signer_name': q.signer_name or '', 'signer_title': q.signer_title or '',
+        'approver_name': q.approver_name or '', 'approver_title': q.approver_title or '',
+        'company': get_company_context(),
+    }
+
+
+def generate_quotation_document(quotation_id, user_id):
+    from models.sales import Quotation
+
+    q = db.session.get(Quotation, quotation_id)
+    if not q:
+        raise ValueError('Penawaran tidak ditemukan')
+    template = ensure_default_template(user_id, 'quotation')
+    data = build_quotation_document_data(q)
+    document = Document(
+        document_number=generate_number('DOC-QUO', Document, 'document_number'),
+        document_title=f'Penawaran {q.quote_number}', document_type='quotation',
+        template_version_id=template.current_version_id, document_data=data,
+        reference_type='quotation', reference_id=q.id, reference_number=q.quote_number,
+        status='generated', created_by=user_id)
+    document.html_content = render_template_version_to_html(template.current_version, data)
+    db.session.add(document)
+    db.session.flush()
+    db.session.add(DocumentLog(document_id=document.id, activity_type='auto_generated',
+                               activity_description=f'Dicetak dari penawaran {q.quote_number}', user_id=user_id))
+    db.session.commit()
+    return document
 
 
 def generate_kwitansi_document(payment_id, user_id):

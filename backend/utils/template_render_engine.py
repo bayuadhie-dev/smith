@@ -201,7 +201,17 @@ def _render_image(obj, document_data):
         f'position:absolute; left:{left}mm; top:{top}mm; width:{width}mm; height:{height}mm; '
         f'transform: rotate({angle}deg); transform-origin: top left;'
     )
+    if obj.get('opacity') is not None:      # tanda air di belakang isi surat
+        style += f' opacity:{float(obj["opacity"])};'
     return f'<img src="{src}" style="{style} object-fit:contain;" />'
+
+
+def _tinggi_teks_mm(teks, lebar_mm, fs_mm):
+    """Perkiraan tinggi teks setelah dilipat. Sengaja sedikit longgar: ruang
+    lebih cuma menambah jarak, ruang kurang memotong kalimat."""
+    per_baris = max(1, int(lebar_mm / (fs_mm * 0.52)))
+    baris = sum(max(1, -(-len(b) // per_baris)) for b in str(teks or '').split('\n'))
+    return baris * fs_mm * 1.25
 
 
 def _render_code(obj, document_data, kind):
@@ -372,11 +382,24 @@ def render_template_version_to_html(template_version, document_data):
         nominal_bottom = t_top + t_height
         inner = []
         max_bottom = 0
+        # Objek dengan grow=True memanjang mengikuti isinya dan mendorong yang di
+        # bawahnya (catatan bebas di penawaran), bukan terpotong di tingginya.
+        dorong = []
+        for child in flow_children:
+            if child.get('grow'):
+                _l, g_top, g_w, g_h, _g = _object_box(child)
+                perlu = _tinggi_teks_mm(_resolve_field(child.get('fieldPath'), document_data), g_w,
+                                        float(child.get('fontSize') or 3.2))
+                dorong.append((g_top, perlu - g_h))
         for child in flow_children:
             c = dict(child)
             c_left, c_top, c_w, c_h, _ca = _object_box(child)
             offset = c_top - nominal_bottom
             c['left'] = c_left - t_left
+            offset += sum(lebih for g_top, lebih in dorong if g_top < c_top)
+            if child.get('grow'):
+                c_h += next(lebih for g_top, lebih in dorong if g_top == c_top)
+                c['height'], c['scaleY'] = c_h, 1
             c['top'] = offset
             max_bottom = max(max_bottom, offset + c_h)
             inner.append(render_one(c))
