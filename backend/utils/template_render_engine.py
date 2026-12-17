@@ -265,7 +265,7 @@ def _render_repeating_table(obj, document_data, wrap=True):
     sisa = [c for c in columns if c.get('fieldPath') not in buang]
     if sisa and len(sisa) < len(columns):
         lebih = sum(float(c.get('width') or 0) for c in columns) - sum(float(c.get('width') or 0) for c in sisa)
-        luas = next((c for c in sisa if c.get('fieldPath') == 'item_name'), sisa[-1])
+        luas = next((c for c in sisa if c.get('fieldPath') in ('item_name', 'nama')), sisa[-1])
         columns = [{**c, 'width': float(c.get('width') or 0) + lebih} if c is luas else c for c in sisa]
     rows = _resolve_field(obj.get('dataSource'), document_data)
     if not isinstance(rows, list):

@@ -209,6 +209,8 @@ class Customer(db.Model):
     repeat_every_days = db.Column(db.Integer, nullable=True)
     # Order terakhir sebelum SO-nya dicatat di ERP, diisi Sales.
     repeat_last_order_date = db.Column(db.Date, nullable=True)
+    # Surat jalan: bentuk dan isi amplop yang biasa dipakai pelanggan ini.
+    sj_bawaan = db.Column(db.JSON, nullable=True)
     total_orders = db.Column(db.Integer, default=0)
     total_revenue = db.Column(db.Numeric(15, 2), default=0)
     average_order_value = db.Column(db.Numeric(15, 2), default=0)

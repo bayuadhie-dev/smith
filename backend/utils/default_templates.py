@@ -706,7 +706,64 @@ def build_kwitansi_faktur():
     return o, 'A4', 'landscape', 297, 210
 
 
+def build_sj_dot_matrix():
+    """Surat jalan uji coba untuk dot matrix 3 ply 9,5 x 11 inci (Yahyu, 2026-12-17):
+    hitam polos tanpa blok warna, kertas continuous 241,3 x 279,4 mm."""
+    INK = '#000000'
+    W, X = 217, 12
+    o = [F('company.name', X, 8, 150, 7, fs=13, bold=True, color=INK),
+         F('company.address_line', X, 15, 150, 8, fs=8, color=INK),
+         L('FRM-MKT-07', X + 150, 8, W - 150, 4, fs=8, align='right', color=INK),
+         LINE(X, 24, W, stroke=INK, stroke_width=2),
+         L('SURAT JALAN BARANG', X, 27, W, 7, fs=14, bold=True, align='center', color=INK),
+         BOX(X, 36, 100, 24, stroke=INK), BOX(X + 100, 36, W - 100, 24, stroke=INK)]
+    for i, (label, path) in enumerate([('Nomor', 'nomor'), ('Tanggal', 'tanggal_text'), ('No. PO', 'po_text')]):
+        y = 38 + i * 6.5
+        o += [L(label, X + 2, y, 20, 5, fs=9, color=INK), L(':', X + 22, y, 3, 5, fs=9, color=INK),
+              F(path, X + 25, y, 73, 6, fs=9, bold=True, color=INK)]
+    o += [L('Kepada:', X + 102, 38, 20, 5, fs=9, color=INK), F('kepada', X + 102, 43, W - 104, 5, fs=10, bold=True, color=INK),
+          F('alamat_kepada', X + 102, 48.5, W - 104, 11, fs=8.5, color=INK)]
+    t = TABLE('baris_cetak', X, 63, W, [
+        C('no', 'No', 9, 'center'), C('kode', 'Kode', 24), C('nama', 'Nama Barang', 76),
+        C('qty', 'Kwantum', 22, 'right'), C('uom', 'Satuan', 16), C('berat', 'Berat', 20, 'right'),
+        C('kubikasi', 'Kubikasi', 20, 'right'), C('keterangan', 'Keterangan', 30)],
+        min_rows=8, row_h=6, height=48, fs=9)
+    t.update({'headerBg': None, 'headerColor': INK, 'gridColor': INK, 'zebra': None})
+    o.append(t)
+    o += flow([F('tujuan_akhir', X, 115, W, 14, fs=9, color=INK),
+               L('Pengirim', X, 132, 70, 5, fs=9, align='center', color=INK),
+               L('Ekspedisi', X + 72, 132, 70, 5, fs=9, align='center', color=INK),
+               L('Penerima', X + 145, 132, 72, 5, fs=9, align='center', color=INK),
+               F('ekspedisi_text', X + 74, 137, 68, 16, fs=8.5, color=INK),
+               L('(______________)', X, 158, 70, 5, fs=9, align='center', color=INK),
+               L('(______________)', X + 72, 158, 70, 5, fs=9, align='center', color=INK),
+               L('(______________)', X + 145, 158, 72, 5, fs=9, align='center', color=INK),
+               F('catatan', X, 166, W, 8, fs=8.5, color=INK),
+               L('Setelah barang diterima, mohon surat jalan ditandatangani dan dikirim kembali.', X, 175, W, 4,
+                 fs=8, align='center', color=INK)])
+    return o, 'Custom', 'portrait', 241.3, 279.4
+
+
+def build_packing_list_sj():
+    """Packing list per rentang karton, kertas HVS A4."""
+    o = header(14, 182, 'PACKING LIST', lines=3)
+    o += [BOX(14, 33, 182, 16),
+          L('Kepada', 16, 34, 30, 4, fs=8, color=MUTED), F('pelanggan', 16, 38.5, 110, 5, fs=11, bold=True),
+          L('No. PO', 130, 34, 60, 4, fs=8, color=MUTED), F('po_text', 130, 38.5, 64, 9, fs=9)]
+    o.append(TABLE('baris_cetak', 14, 52, 182, [
+        C('no', 'No', 9, 'center'), C('nama', 'Barang', 55), C('batch', 'Batch', 26), C('karton', 'No. Karton', 30),
+        C('jumlah_karton', 'Karton', 16, 'right'), C('qty', 'Qty', 26, 'right'), C('exp', 'Exp', 20)],
+        min_rows=0, row_h=6.5, height=30, fs=9))
+    o += flow([BOX(116, 86, 80, 7, fill=CELL), L('TOTAL KARTON', 118, 87.5, 40, 4, fs=9.5, bold=True),
+               F('total_karton', 158, 87.5, 36, 4, fs=9.5, bold=True, align='right')])
+    o += flow(signatures(14, 182, 100, ['Dibuat oleh,', 'Diperiksa QA,', 'Diterima Gudang,'],
+                         captions={0: 'End Product', 1: 'QA', 2: 'Gudang'}))
+    return o, 'A4', 'portrait', None, None
+
+
 DEFAULTS = {
+    'surat_jalan_dot_matrix': ('Surat Jalan Dot Matrix', 'SJ_DM_DEFAULT', build_sj_dot_matrix),
+    'packing_list_sj': ('Packing List Pengiriman', 'PL_SJ_DEFAULT', build_packing_list_sj),
     'kwitansi_faktur': ('Kwitansi Faktur Default', 'KWITANSI_FAKTUR_DEFAULT', build_kwitansi_faktur),
     'quotation': ('Penawaran Default', 'QUOTATION_DEFAULT', build_quotation),
     'invoice': ('Invoice Default', 'INVOICE_DEFAULT', build_invoice),

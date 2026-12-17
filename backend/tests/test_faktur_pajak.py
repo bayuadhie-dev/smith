@@ -121,3 +121,17 @@ def test_faktur_pembelian_angkanya_dari_baris(client, auth_headers, db_session):
         (11, 55890000, 55889000, 6147790, 'Belum ada faktur pajak'),
         (1.1, 51520000, 51520000, 566720, 'Belum ada faktur pajak'),
         (0, 3428505, 3428505, 0, 'Non PPN')]
+
+
+def test_akun_pajak_bisa_isi_nomor_dan_lihat_laporan_tanpa_ubah_faktur(app, client, auth_headers, siap, db_session):
+    from flask import g
+    from tests.test_sembunyi_harga import _akun
+    _faktur(client, auth_headers, siap, qty=10, harga=1000, tax_rate=11)
+    inv = _terakhir()
+    pajak = _akun(app, db_session, 'pajak_uji', ['pajak.faktur', 'harga.lihat', 'finance.view', 'journal.create'])
+    g.pop('_harga_user', None)
+    r = client.put(f'/api/finance/invoices/{inv.id}/faktur-pajak', headers=pajak, json={'tax_invoice_number': 'FP-PJK', 'tax_invoice_date': HARI})
+    assert r.status_code == 200, r.get_json()
+    _, k = _laporan(client, pajak)
+    assert any(b['nomor_faktur_pajak'] == 'FP-PJK' and b['ppn'] == 1100 for b in k['PPN Keluaran']['baris'])
+    assert client.post('/api/finance/invoices', headers=pajak, json={'invoice_type': 'sales'}).status_code == 403

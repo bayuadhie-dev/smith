@@ -207,6 +207,9 @@ const ShippingDashboard = lazy(() => muat(() => import('./pages/Shipping/Shippin
 const ShippingOrderList = lazy(() => muat(() => import('./pages/Shipping/ShippingOrderList')))
 const ShippingOrderForm = lazy(() => muat(() => import('./pages/Shipping/ShippingOrderForm')))
 const CreateShippingFromQC = lazy(() => muat(() => import('./pages/Shipping/CreateShippingFromQC')))
+const SJUjiDaftar = lazy(() => muat(() => import('./pages/Shipping/SuratJalanUji/Daftar')))
+const SJUjiForm = lazy(() => muat(() => import('./pages/Shipping/SuratJalanUji/Form')))
+const SJUjiDetail = lazy(() => muat(() => import('./pages/Shipping/SuratJalanUji/Detail')))
 const ShippingOrderDetails = lazy(() => muat(() => import('./pages/Shipping/ShippingOrderDetails')))
 const ShippingTrackingForm = lazy(() => muat(() => import('./pages/Shipping/ShippingTrackingForm')))
 const ShippingReportsForm = lazy(() => muat(() => import('./pages/Shipping/ShippingReportsForm')))
@@ -801,6 +804,10 @@ function AppChildRoutes() {
                 <Route path="shipping/tracking" element={<DeliveryTracking />} />
                 <Route path="shipping/calculator" element={<ShippingCalculator />} />
                 <Route path="shipping/providers" element={<LogisticsProviders />} />
+                <Route path="shipping/surat-jalan-uji" element={<SJUjiDaftar />} />
+                <Route path="shipping/surat-jalan-uji/baru" element={<SJUjiForm />} />
+                <Route path="shipping/surat-jalan-uji/:id/ubah" element={<SJUjiForm />} />
+                <Route path="shipping/surat-jalan-uji/:id" element={<SJUjiDetail />} />
                 <Route path="shipping/orders/:id" element={<ShippingOrderDetails />} />
                 <Route path="shipping/orders/:orderId/tracking/new" element={<ShippingTrackingForm />} />
                 <Route path="shipping/tracking/:trackingId/edit" element={<ShippingTrackingForm />} />

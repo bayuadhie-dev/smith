@@ -20,6 +20,7 @@ from .production import (
 )
 from .quality import QualityTest, QualityInspection, CAPA, QualityStandard
 from .shipping import ShippingOrder, ShippingItem, DeliveryTracking, LogisticsProvider, HandlingUnit
+from .surat_jalan import SuratJalanUji, SuratJalanUjiBaris
 from .mbf_report import MBFReport, MBFReportDetail
 from .returns import CustomerReturn, ReturnItem, ReturnQCRecord, ReturnDisposition
 from .finance import Invoice, InvoiceItem, Payment, AccountingEntry, CostCenter, Account, PaymentAllocation, PaymentLine, CreditMemo, CreditMemoApplication
@@ -132,6 +133,7 @@ __all__ = [
     'QualityTest', 'QualityInspection', 'CAPA', 'QualityStandard',
     # Shipping models
     'ShippingOrder', 'ShippingItem', 'DeliveryTracking', 'LogisticsProvider', 'HandlingUnit',
+    'SuratJalanUji', 'SuratJalanUjiBaris',
     # Returns models
     'CustomerReturn', 'ReturnItem', 'ReturnQCRecord', 'ReturnDisposition',
     # Finance models

@@ -545,6 +545,7 @@ function SidebarContent({ collapsed = false, onToggleCollapse }: { collapsed?: b
           children: [
             { name: 'Dashboard', href: '/app/shipping', icon: PresentationChartLineIcon },
             { name: 'Surat Jalan', href: '/app/shipping/orders', icon: ClipboardDocumentListIcon },
+            { name: 'Surat Jalan (uji coba)', description: 'Sales menyusun, gudang mengecek, tanpa potong stok', href: '/app/shipping/surat-jalan-uji', icon: ClipboardDocumentListIcon },
             { name: 'Pelacakan Kiriman', href: '/app/shipping/tracking', icon: MapPinIcon },
             { name: 'Kalkulator Ongkos Kirim', href: '/app/shipping/calculator', icon: CalculatorIcon },
             { name: 'Ekspedisi', href: '/app/shipping/providers', icon: TruckIcon },

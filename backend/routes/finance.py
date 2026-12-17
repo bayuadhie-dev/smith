@@ -208,7 +208,7 @@ def down_payment_basis():
 
 @finance_bp.route('/invoices/<int:id>/faktur-pajak', methods=['PUT'])
 @jwt_required()
-@require_permission('finance.edit', 'accounting.edit', 'ar.edit', 'ap.edit')
+@require_permission('pajak.faktur', 'finance.edit', 'accounting.edit', 'ar.edit', 'ap.edit')
 def isi_faktur_pajak(id):
     """Isi atau ubah nomor & tanggal faktur pajak setelah fakturnya jadi.
     Tidak menyentuh jurnal, jadi boleh walau faktur sudah dibayar."""

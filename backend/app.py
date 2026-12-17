@@ -636,6 +636,8 @@ def create_app(config_class=Config):
     app.register_blueprint(dashboard_bp, url_prefix='/api/dashboard')
 
     app.register_blueprint(shipping_bp, url_prefix='/api/shipping')
+    from routes.surat_jalan import surat_jalan_bp
+    app.register_blueprint(surat_jalan_bp, url_prefix='/api/surat-jalan')
     app.register_blueprint(handling_unit_bp, url_prefix='/api/shipping')
 
     app.register_blueprint(maintenance_bp, url_prefix='/api/maintenance')
