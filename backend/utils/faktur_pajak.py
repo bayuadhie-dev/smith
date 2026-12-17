@@ -61,45 +61,52 @@ def _f(x):
 
 
 def _baris_faktur(inv):
-    """Satu baris per tarif PPN. Angka kepala faktur yang jadi pegangan; baris
-    hanya dipakai untuk membagi kalau tarifnya lebih dari satu."""
+    """Satu baris per tarif PPN.
+
+    Faktur PEMBELIAN menyimpan angkanya per baris barang (subtotal dan PPN di
+    kepala nol; total baris = qty x harga - diskon + PPN), jadi dijumlahkan
+    dari barisnya - totalnya sama dengan saldo akun PPN Masukan (diperiksa di
+    produksi 2026-12-17). Faktur PENJUALAN memakai kepala faktur karena di
+    sanalah potongan uang muka dan PPN ongkos kirim dihitung; barisnya hanya
+    dipakai untuk membagi per tarif.
+    """
     kurs = (_f(inv.exchange_rate) or 1.0) if (inv.currency or 'IDR') != 'IDR' else 1.0
-    subtotal = _f(inv.subtotal)
-    dpp = inv.dpp    # sesudah diskon dan potongan uang muka
-    ppn = _f(inv.tax_amount)
     per_tarif = {}
     for it in inv.items:
-        tarif = round(_f(it.tax_percent), 2)
-        if not _f(it.tax_amount) and not tarif:
-            tarif = 0.0
-        g = per_tarif.setdefault(tarif, {'bruto': 0.0, 'ppn': 0.0})
-        g['bruto'] += _f(it.quantity) * _f(it.unit_price)
+        tarif = round(_f(it.tax_percent), 2) if _f(it.tax_amount) else 0.0
+        g = per_tarif.setdefault(tarif, {'bruto': 0.0, 'dpp': 0.0, 'ppn': 0.0})
+        bruto = _f(it.quantity) * _f(it.unit_price)
+        g['bruto'] += bruto
+        g['dpp'] += bruto - _f(it.discount_amount)
         g['ppn'] += _f(it.tax_amount)
-    kena = {t: g for t, g in per_tarif.items() if t and g['ppn']}
-    if not ppn:
-        bagian = [(0.0, 1.0, 0.0)]
-    elif len(kena) <= 1:
-        tarif = next(iter(kena)) if kena else (round(ppn / dpp * 100, 2) if dpp else 0.0)
-        bagian = [(tarif, 1.0, 1.0)]
+
+    if inv.invoice_type == 'purchase' and per_tarif and not _f(inv.tax_amount):
+        bagian = [(t, {'subtotal': g['bruto'], 'dpp': g['dpp'], 'ppn': g['ppn']})
+                  for t, g in sorted(per_tarif.items(), reverse=True)]
     else:
-        tot_bruto = sum(g['bruto'] for g in kena.values()) or 1.0
-        tot_ppn = sum(g['ppn'] for g in kena.values()) or 1.0
-        bagian = [(t, g['bruto'] / tot_bruto, g['ppn'] / tot_ppn) for t, g in sorted(kena.items(), reverse=True)]
+        subtotal, dpp, ppn = _f(inv.subtotal), inv.dpp, _f(inv.tax_amount)   # dpp: sesudah diskon & uang muka
+        kena = {t: g for t, g in per_tarif.items() if t and g['ppn']}
+        if not ppn:
+            porsi = [(0.0, 1.0, 0.0)]
+        elif len(kena) <= 1:
+            porsi = [(next(iter(kena)) if kena else (round(ppn / dpp * 100, 2) if dpp else 0.0), 1.0, 1.0)]
+        else:
+            tot_b = sum(g['bruto'] for g in kena.values()) or 1.0
+            tot_p = sum(g['ppn'] for g in kena.values()) or 1.0
+            porsi = [(t, g['bruto'] / tot_b, g['ppn'] / tot_p) for t, g in sorted(kena.items(), reverse=True)]
+        bagian, sisa = [], {'subtotal': subtotal, 'dpp': dpp, 'ppn': ppn}
+        for n, (tarif, w_dasar, w_ppn) in enumerate(porsi):
+            nilai = {k: (sisa[k] if n == len(porsi) - 1 else v * w)
+                     for k, v, w in (('subtotal', subtotal, w_dasar), ('dpp', dpp, w_dasar), ('ppn', ppn, w_ppn))}
+            for k in sisa:
+                sisa[k] -= nilai[k]
+            bagian.append((tarif, nilai))
 
     pihak = inv.customer if inv.invoice_type == 'sales' else inv.supplier
-    if not ppn:
-        status = 'Non PPN'
-    elif not inv.tax_invoice_number:
-        status = 'Belum ada faktur pajak'
-    else:
-        status = ''
-    hasil, sisa = [], {'subtotal': subtotal * kurs, 'dpp': dpp * kurs, 'ppn': ppn * kurs}
-    for n, (tarif, w_dasar, w_ppn) in enumerate(bagian):
-        akhir = n == len(bagian) - 1
-        nilai = {k: (round(sisa[k], 2) if akhir else round(v * w, 2))
-                 for k, v, w in (('subtotal', subtotal * kurs, w_dasar), ('dpp', dpp * kurs, w_dasar), ('ppn', ppn * kurs, w_ppn))}
-        for k in sisa:
-            sisa[k] -= nilai[k]
+    hasil = []
+    for tarif, nilai in bagian:
+        nilai = {k: round(v * kurs, 2) for k, v in nilai.items()}
+        status = 'Non PPN' if not nilai['ppn'] else ('' if inv.tax_invoice_number else 'Belum ada faktur pajak')
         hasil.append({
             'invoice_id': inv.id, 'jenis': inv.invoice_type, 'keterangan_pajak': KETERANGAN[inv.invoice_type],
             'tanggal': (inv.tax_invoice_date or inv.invoice_date).isoformat(),

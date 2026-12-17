@@ -97,3 +97,27 @@ def test_faktur_pembelian_ubah_di_tempat(client, auth_headers, db_session):
     assert r.status_code == 200, r.get_json()
     d = client.get(f'/api/purchasing/purchase-invoices/{inv.id}', headers=auth_headers).get_json()
     assert (d.get('invoice') or d)['tax_invoice_number'] == 'FPM-77'
+
+
+def test_faktur_pembelian_angkanya_dari_baris(client, auth_headers, db_session):
+    """Bentuk data faktur pembelian di produksi: kepala subtotal & PPN nol,
+    angka ada di baris (total baris = qty x harga - diskon + PPN)."""
+    from models.finance import Invoice, InvoiceItem
+    inv = Invoice(invoice_number='PI-BARIS', invoice_type='purchase', invoice_date=date.today(), status='sent',
+                  subtotal=0, tax_amount=0, total_amount=54280590)
+    db_session.add(inv)
+    db_session.flush()
+    db_session.add_all([
+        InvoiceItem(invoice_id=inv.id, line_number=1, description='A', quantity=1, unit_price=51520000, discount_amount=0,
+                    tax_percent=1.1, tax_amount=566720, total_amount=52086720),
+        InvoiceItem(invoice_id=inv.id, line_number=2, description='B', quantity=30, unit_price=1863000, discount_amount=1000,
+                    tax_percent=11, tax_amount=6147790, total_amount=62036790),
+        InvoiceItem(invoice_id=inv.id, line_number=3, description='C', quantity=1, unit_price=3428505, tax_percent=0,
+                    tax_amount=0, total_amount=3428505)])
+    db_session.commit()
+    _, g = _laporan(client, auth_headers)
+    baris = [b for b in g['PPN Masukan']['baris'] if b['nomor_transaksi'] == 'PI-BARIS']
+    assert [(b['tarif'], b['subtotal'], b['dpp'], b['ppn'], b['status']) for b in baris] == [
+        (11, 55890000, 55889000, 6147790, 'Belum ada faktur pajak'),
+        (1.1, 51520000, 51520000, 566720, 'Belum ada faktur pajak'),
+        (0, 3428505, 3428505, 0, 'Non PPN')]
