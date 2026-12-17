@@ -15,7 +15,7 @@ from datetime import datetime
 from models import db
 from models.document_management import DocumentTemplate, TemplateVersion
 
-LAYOUT = 'v2-2026-12f'  # 12f: invoice 'Diserahkan oleh' (Pak Giwa, 15 Des); 12e: kolom Harga invoice dilebarkan; 12d: baris Uang Muka di invoice penjualan; 12c: pemindahan di kertas A4 tegak, ruang tanda tangan lebih besar
+LAYOUT = 'v2-2026-12g'  # 12g: surat jalan dot matrix tanpa kalimat 'mohon dikirim kembali' (17 Des); 12f: invoice 'Diserahkan oleh' (Pak Giwa, 15 Des); 12e: kolom Harga invoice dilebarkan; 12d: baris Uang Muka di invoice penjualan; 12c: pemindahan di kertas A4 tegak, ruang tanda tangan lebih besar
 AUTO_NOTE_PREFIX = 'Auto-generated'
 AUTO_NOTE_PREFIXES = ('Auto-generated', 'Migrasi otomatis')  # the font-unit migration only rescales values of auto-generated layouts
 
@@ -738,9 +738,7 @@ def build_sj_dot_matrix():
                L('(______________)', X, 158, 70, 5, fs=9, align='center', color=INK),
                L('(______________)', X + 72, 158, 70, 5, fs=9, align='center', color=INK),
                L('(______________)', X + 145, 158, 72, 5, fs=9, align='center', color=INK),
-               F('catatan', X, 166, W, 8, fs=8.5, color=INK),
-               L('Setelah barang diterima, mohon surat jalan ditandatangani dan dikirim kembali.', X, 175, W, 4,
-                 fs=8, align='center', color=INK)])
+               F('catatan', X, 166, W, 8, fs=8.5, color=INK)])
     return o, 'Custom', 'portrait', 241.3, 279.4
 
 
