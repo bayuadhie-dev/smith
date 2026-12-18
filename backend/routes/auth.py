@@ -923,39 +923,13 @@ def google_callback():
         user = User.query.filter_by(email=email).first()
         
         if not user:
-            # Create new user from Google account
-            username = email.split('@')[0]
-            # Ensure unique username
-            base_username = username
-            counter = 1
-            while User.query.filter_by(username=username).first():
-                username = f"{base_username}{counter}"
-                counter += 1
-            
-            user = User(
-                username=username,
-                email=email,
-                password_hash='',  # No password for OAuth users
-                full_name=name,
-                is_active=True,
-                is_admin=False,
-                google_id=google_id
-            )
-            db.session.add(user)
+            # Tidak dibuatkan akun otomatis (2026-12-18): dulu email apa pun yang
+            # punya akun Google masuk sebagai pengguna aktif berperan Viewer.
+            return jsonify({'error': 'Email ini belum terdaftar. Minta admin membuatkan akun.'}), 403
+        # Update Google ID if not set
+        if not user.google_id:
+            user.google_id = google_id
             db.session.commit()
-            
-            # Assign default "Viewer" role to new Google OAuth users
-            from models.user import Role, UserRole
-            viewer_role = Role.query.filter_by(name='Viewer').first()
-            if viewer_role:
-                user_role = UserRole(user_id=user.id, role_id=viewer_role.id)
-                db.session.add(user_role)
-                db.session.commit()
-        else:
-            # Update Google ID if not set
-            if not user.google_id:
-                user.google_id = google_id
-                db.session.commit()
         
         if not user.is_active:
             return jsonify({'error': 'Account is inactive'}), 403

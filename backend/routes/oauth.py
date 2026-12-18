@@ -57,67 +57,10 @@ def get_or_create_user_from_google(google_user_info: dict) -> tuple[User, bool]:
         db.session.commit()
         return user, False
     
-    # Create new user
-    # Generate username from email (before @)
-    base_username = email.split('@')[0]
-    username = base_username
-    counter = 1
-    
-    # Ensure unique username
-    while User.query.filter_by(username=username).first():
-        username = f"{base_username}{counter}"
-        counter += 1
-    
-    # Create user with random password (won't be used for OAuth login)
-    new_user = User(
-        username=username,
-        email=email,
-        password_hash='',  # Will be set below
-        full_name=google_user_info.get('name', email),
-        is_active=True,
-        is_admin=False,
-        last_login=get_local_now()
-    )
-    # Set a random password (user won't need it for Google login)
-    new_user.set_password(secrets.token_urlsafe(32))
-    
-    db.session.add(new_user)
-    db.session.flush()
-    
-    # Assign default role (e.g., "Viewer" or first available non-admin role)
-    default_role = Role.query.filter(
-        Role.is_active == True,
-        Role.name.in_(['Viewer', 'Staff', 'Employee'])
-    ).first()
-    
-    if not default_role:
-        # Get any non-admin role
-        excluded = ['Super Admin', 'Direktur Utama', 'IT Admin', 'admin']
-        default_role = Role.query.filter(
-            Role.is_active == True,
-            ~Role.name.in_(excluded)
-        ).first()
-    
-    if default_role:
-        user_role = UserRole(user_id=new_user.id, role_id=default_role.id)
-        db.session.add(user_role)
-    
-    db.session.commit()
-    
-    # Send welcome email
-    try:
-        from utils.email_service import get_email_service
-        email_service = get_email_service()
-        if email_service.is_configured():
-            email_service.send_welcome_email(
-                to=new_user.email,
-                username=new_user.username,
-                full_name=new_user.full_name
-            )
-    except Exception as e:
-        print(f"Failed to send welcome email: {e}")
-    
-    return new_user, True
+    # Email yang belum terdaftar TIDAK dibuatkan akun (2026-12-18). Dulu siapa
+    # pun yang punya akun Google bisa masuk sebagai pengguna aktif berperan
+    # Viewer tanpa persetujuan admin. Akun dibuat admin di Manajemen Pengguna.
+    return None, False
 
 
 @oauth_bp.route('/google/login')
@@ -142,7 +85,9 @@ def google_login():
         # Production domain (e.g., falmaco.com) - use https without port
         default_redirect = f"https://{host}/oauth/callback"
     
-    redirect_uri = request.args.get('redirect_uri', default_redirect)
+    # Tujuan akhir selalu halaman ini sendiri. Dulu diambil dari ?redirect_uri=,
+    # jadi token login bisa dikirim ke situs mana pun yang ditulis di tautan.
+    redirect_uri = default_redirect
     session['oauth_redirect'] = redirect_uri
     
     # Redirect to Google - construct callback URL properly for production
@@ -175,8 +120,9 @@ def google_callback():
         if not user_info or not user_info.get('email'):
             return redirect_with_error('Failed to get user info from Google')
         
-        # Get or create user
         user, is_new = get_or_create_user_from_google(user_info)
+        if user is None:
+            return redirect_with_error('Email ini belum terdaftar. Minta admin membuatkan akun.')
         
         if not user.is_active:
             return redirect_with_error('Account is inactive')
