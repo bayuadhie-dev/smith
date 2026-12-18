@@ -984,6 +984,68 @@ def delete_purchase_order(id):
         return jsonify({'error': str(e)}), 500
 
 
+def _status_faktur_grn(grns):
+    """Sudah difakturkan (PI) atau belum, per GRN: {grn_id: (status, [nomor PI])}.
+
+    status: 'sudah' | 'sebagian' | 'belum' | None (GRN ditolak / tanpa baris).
+    GRN tanpa PO tertaut lewat Invoice.grn_id. GRN dengan PO ditagih per baris
+    PO, jadi jumlah yang sudah difakturkan per baris PO dibagikan ke GRN-nya
+    urut tanggal terima (yang datang duluan dianggap ditagih duluan).
+    Permintaan Pak Giwa 2026-12-18: penginput PI perlu tahu GRN mana yang belum.
+    """
+    from models.finance import InvoiceItem
+    hasil = {g.id: (None, []) for g in grns}
+    aktif = [g for g in grns if g.status != 'rejected']
+    hidup = db.and_(Invoice.invoice_type == 'purchase', Invoice.status != 'cancelled')
+
+    tanpa_po = [g.id for g in aktif if not g.po_id]
+    if tanpa_po:
+        nomor = {}
+        for gid, no in db.session.query(Invoice.grn_id, Invoice.invoice_number).filter(hidup, Invoice.grn_id.in_(tanpa_po)):
+            nomor.setdefault(gid, []).append(no)
+        for gid in tanpa_po:
+            hasil[gid] = ('sudah' if nomor.get(gid) else 'belum', nomor.get(gid, []))
+
+    po_ids = {g.po_id for g in aktif if g.po_id}
+    if not po_ids:
+        return hasil
+    nomor_po = {}
+    for pid, no in db.session.query(Invoice.purchase_order_id, Invoice.invoice_number).filter(hidup, Invoice.purchase_order_id.in_(po_ids)):
+        nomor_po.setdefault(pid, []).append(no)
+    sisa = {pi: float(q or 0) for pi, q in db.session.query(InvoiceItem.po_item_id, func.sum(InvoiceItem.quantity))
+            .join(Invoice, Invoice.id == InvoiceItem.invoice_id)
+            .filter(hidup, Invoice.purchase_order_id.in_(po_ids), InvoiceItem.po_item_id.isnot(None))
+            .group_by(InvoiceItem.po_item_id)}
+    # Semua GRN dari PO yang sama, bukan hanya yang tampil, supaya pembagiannya tetap benar saat disaring.
+    semua = (GoodsReceivedNote.query.filter(GoodsReceivedNote.po_id.in_(po_ids), GoodsReceivedNote.status != 'rejected')
+             .order_by(GoodsReceivedNote.receipt_date, GoodsReceivedNote.id).all())
+    for g in semua:
+        tertagih = kurang = 0
+        for it in g.items:
+            qty = float(it.quantity_accepted or 0) or float(it.quantity_received or 0)
+            if qty <= 0 or not it.po_item_id:
+                continue
+            # Faktur menagih dalam satuan PO (mis. 30 ROL), GRN bisa mencatat
+            # satuan stok (240.000 PCS): ubah ke satuan PO dulu.
+            # Jumlah sebagaimana diketik (entered_qty) memakai satuan PO.
+            poi = it.po_item
+            if (poi and (it.uom or '').upper() != (poi.uom or '').upper() and it.entered_qty
+                    and (it.entered_uom or '').upper() == (poi.uom or '').upper() and float(it.quantity_received or 0) > 0):
+                qty = float(it.entered_qty) * qty / float(it.quantity_received)
+            ambil = min(qty, max(sisa.get(it.po_item_id, 0.0), 0.0))
+            sisa[it.po_item_id] = sisa.get(it.po_item_id, 0.0) - ambil
+            if ambil >= qty - 0.001:
+                tertagih += 1
+            elif ambil > 0.001:
+                tertagih += 1; kurang += 1
+            else:
+                kurang += 1
+        if g.id in hasil:
+            status = None if not (tertagih or kurang) else ('sudah' if not kurang else ('belum' if not tertagih else 'sebagian'))
+            hasil[g.id] = (status, nomor_po.get(g.po_id, []) if status in ('sudah', 'sebagian') else [])
+    return hasil
+
+
 @purchasing_bp.route('/grn', methods=['GET'])
 @jwt_required()
 @require_permission('purchasing.view', 'warehouse.view')
@@ -995,6 +1057,7 @@ def get_grns():
         # GRN otomatis hasil faktur yang sudah dibatalkan/diubah tidak perlu tampil di daftar.
         q = q.filter(db.not_(db.and_(GoodsReceivedNote.status == 'rejected', GoodsReceivedNote.notes.like('Otomatis dari faktur pembelian%'))))
         grns = q.order_by(GoodsReceivedNote.receipt_date.desc()).all()
+        faktur = _status_faktur_grn(grns)
         return jsonify({
             'grns': [{
                 'id': g.id,
@@ -1011,7 +1074,9 @@ def get_grns():
                 'notes': g.notes,
                 'delivery_note_number': g.delivery_note_number,
                 'quality_status': g.quality_status,
-                'status': g.status
+                'status': g.status,
+                'status_faktur': faktur[g.id][0],
+                'nomor_faktur': faktur[g.id][1],
             } for g in grns]
         }), 200
     except Exception as e:

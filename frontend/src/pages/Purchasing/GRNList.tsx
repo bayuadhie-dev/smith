@@ -20,6 +20,13 @@ const QC_CONFIG: Record<string, { label: string; color: string }> = {
   failed:   { label: 'Gagal QC',    color: 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300' },
 };
 
+// Sudah dibuatkan Faktur Pembelian atau belum (Pak Giwa, 2026-12-18).
+const FAKTUR_LABEL: Record<string, { label: string; color: string }> = {
+  sudah:    { label: 'Sudah PI',  color: 'bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-300' },
+  sebagian: { label: 'Sebagian',  color: 'bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-300' },
+  belum:    { label: 'Belum PI',  color: 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300' },
+}
+
 const COLUMNS: ListColumn<any>[] = [
   { key: 'grn_number', label: 'No. GRN', value: (g) => g.grn_number },
   { key: 'po_number', label: 'No. PO', value: (g) => g.po_number },
@@ -29,6 +36,7 @@ const COLUMNS: ListColumn<any>[] = [
   { key: 'quality_status', label: 'QC', value: (g) => g.quality_status, exportValue: (g) => (g.quality_status ? QC_CONFIG[g.quality_status]?.label || g.quality_status : 'Belum inspeksi') },
   // Catatan dulu hanya terbaca kalau dokumennya dibuka satu per satu, padahal
   // di situlah keterangan dari gudang ditulis (Giwa, 2026-12-02).
+  { key: 'status_faktur', label: 'Faktur (PI)', value: (g) => g.status_faktur || '', exportValue: (g) => [FAKTUR_LABEL[g.status_faktur]?.label || '-', ...(g.nomor_faktur || [])].join(' ') },
   { key: 'notes', label: 'Catatan', value: (g) => g.notes },
 ];
 
@@ -102,6 +110,7 @@ export default function GRNList() {
                   <SortTh tools={tools} col="receipt_date" className="px-4 py-3 text-left font-medium text-gray-600 dark:text-gray-300">Tgl Terima</SortTh>
                   <SortTh tools={tools} col="status" className="px-4 py-3 text-left font-medium text-gray-600 dark:text-gray-300">Status</SortTh>
                   <SortTh tools={tools} col="quality_status" className="px-4 py-3 text-left font-medium text-gray-600 dark:text-gray-300">QC</SortTh>
+                  <SortTh tools={tools} col="status_faktur" className="px-4 py-3 text-left font-medium text-gray-600 dark:text-gray-300">Faktur (PI)</SortTh>
                   <SortTh tools={tools} col="notes" className="px-4 py-3 text-left font-medium text-gray-600 dark:text-gray-300">Catatan</SortTh>
                   <th className="px-4 py-3 text-left font-medium text-gray-600 dark:text-gray-300">Aksi</th>
                 </tr>
@@ -136,6 +145,20 @@ export default function GRNList() {
                           </span>
                         ) : (
                           <span className="text-xs text-gray-400">Belum inspeksi</span>
+                        )}
+                      </td>
+                      <td className="px-4 py-3">
+                        {grn.status_faktur ? (
+                          <div className="flex flex-col gap-0.5">
+                            <span className={`w-fit px-2 py-0.5 rounded text-xs font-medium ${FAKTUR_LABEL[grn.status_faktur]?.color || ''}`}>
+                              {FAKTUR_LABEL[grn.status_faktur]?.label || grn.status_faktur}
+                            </span>
+                            {(grn.nomor_faktur || []).length > 0 && (
+                              <span className="text-xs text-gray-500 dark:text-gray-400">{grn.nomor_faktur.join(', ')}</span>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-gray-300 dark:text-gray-600">—</span>
                         )}
                       </td>
                       <td className="px-4 py-3 text-gray-600 dark:text-gray-400 max-w-[20rem] truncate" title={grn.notes || ''}>
