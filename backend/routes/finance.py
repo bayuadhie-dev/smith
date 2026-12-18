@@ -1312,8 +1312,6 @@ def create_payment_core(data, user_id, commit=True):
             if len({(i.customer_id, i.supplier_id) for i in invoices}) > 1:
                 return jsonify({'error': 'Semua invoice dalam satu pembayaran harus milik customer/supplier yang sama'}), 400
             foreign_currencies = {(i.currency or 'IDR') for i in invoices if (i.currency or 'IDR') != 'IDR'}
-            if foreign_currencies and adjustments_in:
-                return jsonify({'error': 'Selisih/diskon belum bisa dipakai untuk pembayaran faktur valas'}), 400
             if foreign_currencies and (len(foreign_currencies) > 1 or any((i.currency or 'IDR') == 'IDR' for i in invoices)):
                 return jsonify({'error': 'Invoice valas hanya boleh dibayar bersama invoice bermata uang yang sama (tidak boleh dicampur dengan Rupiah atau valas lain)'}), 400
 
@@ -1428,6 +1426,8 @@ def create_payment_core(data, user_id, commit=True):
         is_receipt = payment_type == 'receipt'
         lines = []
         ap_idr_total = 0.0
+        adj_idr_total = 0.0   # baris selisih faktur valas, dalam Rupiah
+        kurs_faktur = 1.0
         if invoices:
             for inv, a in zip(invoices, allocations_in):
                 amt = float(Decimal(str(a['amount'])))
@@ -1455,6 +1455,14 @@ def create_payment_core(data, user_id, commit=True):
                     lines.append({'account_id': resolve_accounts_payable(inv.supplier_id), 'debit': ap_idr if ap_idr > 0 else 0, 'credit': -ap_idr if ap_idr < 0 else 0,
                                   'description': f'Pelunasan hutang - {inv.invoice_number}' if ap_idr > 0 else f'Pembalikan pelunasan hutang - {inv.invoice_number}'})
             memo = f'Payment {payment.payment_number} - ' + ', '.join(i.invoice_number for i in invoices)
+            # Faktur valas: baris selisih diketik dalam mata uang faktur. Pemakaian uang
+            # muka dinilai dengan kurs saat uang mukanya dibayar (terlama dulu), baris
+            # lain dengan kurs faktur; bedanya ke Selisih Kurs (Pak Giwa, 2026-12-18).
+            from utils.uang_muka_lainnya import akun_uang_muka, antrean_pihak, pakai
+            fx_inv = (invoices[0].currency or 'IDR').upper() != 'IDR'
+            alloc_sum = sum(float(Decimal(str(a['amount']))) for a in allocations_in)
+            kurs_faktur = (ap_idr_total / alloc_sum) if fx_inv and abs(alloc_sum) > 0.005 else 1.0
+            antrean_um = {}
             for l in adjustments_in:
                 amt = float(Decimal(str(l['amount'])))
                 ptype, pid = None, None
@@ -1462,12 +1470,24 @@ def create_payment_core(data, user_id, commit=True):
                     ptype, pid = l['party_type'], int(l['party_id'])
                 elif supplier_id or customer_id:
                     ptype, pid = ('supplier', supplier_id) if supplier_id else ('customer', customer_id)
+                nilai = amt
+                if fx_inv:
+                    acc_adj = db.session.get(Account, l['account_id'])
+                    if amt < 0 and ptype and akun_uang_muka(acc_adj):
+                        kunci = (ptype, pid, acc_adj.id)
+                        if kunci not in antrean_um:   # dibaca sebelum baris ini ditambahkan
+                            antrean_um[kunci] = antrean_pihak(ptype, pid, acc_adj.id, invoices[0].currency)
+                        idr, _ = pakai(antrean_um[kunci], -amt, kurs_faktur)
+                        nilai = -idr
+                    else:
+                        nilai = round(amt * kurs_faktur, 2)
+                    adj_idr_total += nilai
                 db.session.add(PaymentLine(payment_id=payment.id, account_id=l['account_id'], amount=amt, description=l.get('description'),
                                            party_type=ptype, party_id=pid))
                 if is_receipt:
-                    dr, cr = (0, amt) if amt > 0 else (-amt, 0)
+                    dr, cr = (0, nilai) if nilai > 0 else (-nilai, 0)
                 else:
-                    dr, cr = (amt, 0) if amt > 0 else (0, -amt)
+                    dr, cr = (nilai, 0) if nilai > 0 else (0, -nilai)
                 lines.append({'account_id': l['account_id'], 'debit': dr, 'credit': cr,
                               'description': l.get('description') or f'Selisih pembayaran - {payment.payment_number}'})
         else:
@@ -1503,17 +1523,22 @@ def create_payment_core(data, user_id, commit=True):
             # Valas: kas keluar = Rupiah yang benar-benar dibayar (amount_idr); default = nilai hutang
             # (tanpa selisih). Beda keduanya masuk Laba/Rugi Selisih Kurs.
             ap_idr_total = round(ap_idr_total, 2)
-            if data.get('amount_idr') is not None:
-                if float(data['amount_idr']) == 0 or (float(data['amount_idr']) > 0) != (ap_idr_total > 0):
+            tunai_valas = float(total_amount)   # uang yang benar-benar bergerak, mata uang faktur
+            if data.get('amount_idr') is not None and abs(tunai_valas) > 0.005:
+                if float(data['amount_idr']) == 0 or (float(data['amount_idr']) > 0) != (tunai_valas > 0):
                     db.session.rollback()
                     return jsonify({'error': 'amount_idr tidak boleh 0 dan harus searah dengan nilai hutang'}), 400
                 total = round(float(data['amount_idr']), 2)
-            else:
+            elif not adjustments_in:
                 total = ap_idr_total
+            else:
+                total = round(tunai_valas * kurs_faktur, 2)
+            # Yang melunasi = kas + potongan (baris selisih negatif menambah pelunasan).
+            setara = round(total - adj_idr_total, 2)
             # Penerimaan: uang masuk lebih besar dari piutang = laba, kebalikan dari pembayaran.
-            fx_line = (fx_difference_line(ap_idr_total, total, f'Selisih kurs penerimaan - {payment.payment_number}')
+            fx_line = (fx_difference_line(ap_idr_total, setara, f'Selisih kurs penerimaan - {payment.payment_number}')
                        if is_receipt else
-                       fx_difference_line(total, ap_idr_total, f'Selisih kurs pelunasan - {payment.payment_number}'))
+                       fx_difference_line(setara, ap_idr_total, f'Selisih kurs pelunasan - {payment.payment_number}'))
             if fx_line:
                 lines.append(fx_line)
         elif data.get('amount_idr') is not None:
@@ -1788,7 +1813,8 @@ def advances_summary():
                                   'currency': mata_uang, 'exchange_rate': None if mata_uang == 'IDR' else kurs,
                                   'given': 0.0, 'settled': 0.0,
                                   'given_idr': 0.0, 'settled_idr': 0.0,
-                                  'last_date': None, 'entries': []})
+                                  'last_date': None, 'entries': [], '_baris': []})
+        g['_baris'].append((l, p))
         amt = float(l.amount)
         amt_idr = amt * kurs
         if amt > 0:
@@ -1799,13 +1825,25 @@ def advances_summary():
             g['settled_idr'] += -amt_idr
         d = (p.payment_date.date() if hasattr(p.payment_date, 'date') else p.payment_date).isoformat() if p.payment_date else None
         if d and (not g['last_date'] or d > g['last_date']): g['last_date'] = d
-        g['entries'].append({'payment_id': p.id, 'payment_number': p.payment_number, 'date': d,
+        g['entries'].append({'line_id': l.id, 'payment_id': p.id, 'payment_number': p.payment_number, 'date': d,
                              'amount': amt, 'amount_idr': round(amt_idr, 2), 'currency': mata_uang,
                              'description': l.description})
+    from utils.uang_muka_lainnya import susun_antrean
     out = []
     for g in groups.values():
         g['outstanding'] = round(g['given'] - g['settled'], 2)
         g['outstanding_idr'] = round(g['given_idr'] - g['settled_idr'], 2)
+        # Sisa per nomor PAY: pemakaian diambil dari uang muka terlama. Untuk valas,
+        # sisa Rupiah mengikuti kurs tiap uang muka, bukan kurs pembayaran pemakainya.
+        antrean = susun_antrean(g.pop('_baris'))
+        sisa_baris = {e['line_id']: e['sisa'] for e in antrean}
+        for e in g['entries']:
+            if e['amount'] > 0:
+                e['sisa'] = sisa_baris.get(e['line_id'], 0.0)
+        g['terbuka'] = [{'payment_number': e['payment_number'], 'date': e['date'], 'sisa': e['sisa'], 'rate': e['rate']}
+                        for e in antrean if e['sisa'] > 0.005]
+        if g['currency'] != 'IDR':
+            g['outstanding_idr'] = round(sum(e['sisa'] * (e['rate'] or 0) for e in antrean), 2)
         g['status'] = 'lunas' if abs(g['outstanding']) < 0.005 else 'menggantung'
         out.append(g)
     out.sort(key=lambda x: (x['status'] != 'menggantung', -abs(x['outstanding_idr'])))

@@ -21,6 +21,7 @@ interface UnpaidInvoice {
   due_date: string | null;
   total_amount: number;
   balance_due: number;
+  currency?: string;
 }
 
 interface CashBankAccount {
@@ -85,12 +86,15 @@ const PaymentForm = ({ kind }: { kind?: FormKind }) => {
   const numberTouched = useRef(false);
   useEffect(() => { if (!editId && nextNumber && !numberTouched.current && !paymentNumber) setPaymentNumber(nextNumber); }, [nextNumber]);
   const [alloc, setAlloc] = useDraftState<Record<number, string>>('alloc', {});
+  // Faktur valas: nilai faktur, alokasi, dan potongan diketik dalam mata uang faktur
+  // (faktur yang dicentang; kalau belum ada, faktur pertama di daftar).
+  const mataUangFaktur = ((invoices.find((i) => i.id in alloc) || invoices[0])?.currency || 'IDR').toUpperCase();
   const [lines, setLines] = useDraftState<{ account_id: string; amount: string; description: string; party_type?: string; party_id?: string }[]>('lines', [
     { account_id: '', amount: '', description: '' },
   ]);
 
   const [adj, setAdj] = useDraftState<{ account_id: string; amount: string; description: string }[]>('adj', []);
-  const [openAdv, setOpenAdv] = useState<{ account_id: number; account_code: string; account_name: string; outstanding: number; party_name: string; entries: { payment_number: string; amount: number }[] }[]>([]);
+  const [openAdv, setOpenAdv] = useState<{ account_id: number; account_code: string; account_name: string; outstanding: number; party_name: string; currency?: string; entries: { payment_number: string; amount: number }[]; terbuka?: { payment_number: string; sisa: number }[] }[]>([]);
   const updateAdj = (idx: number, patch: Partial<{ account_id: string; amount: string; description: string }>) => setAdj((a) => a.map((x, i) => (i === idx ? { ...x, ...patch } : x)));
   // Baris selisih diisi sebagai potongan (positif) yang melunasi faktur tanpa kas; ke server dikirim berlawanan tanda.
   const adjTotal = -adj.reduce((s, l) => s + (Number(l.amount) || 0), 0);
@@ -168,9 +172,10 @@ const PaymentForm = ({ kind }: { kind?: FormKind }) => {
     if (isStandalone || !formData.party_id) { setOpenAdv([]); return; }
     const ptype = mode === 'ap' ? 'supplier' : 'customer';
     axiosInstance.get('/api/finance/advances-summary').then((r) => {
-      setOpenAdv((r.data.advances || []).filter((a: any) => a.party_type === ptype && String(a.party_id) === String(formData.party_id) && a.outstanding > 0.005));
+      setOpenAdv((r.data.advances || []).filter((a: any) => a.party_type === ptype && String(a.party_id) === String(formData.party_id) && a.outstanding > 0.005
+        && (a.currency || 'IDR').toUpperCase() === mataUangFaktur));
     }).catch(() => setOpenAdv([]));
-  }, [formData.party_id, mode, isStandalone]);
+  }, [formData.party_id, mode, isStandalone, mataUangFaktur]);
   const useAdvance = (a: (typeof openAdv)[number]) => {
     // Tanpa faktur yang dicentang, potongan akan jadi uang keluar negatif: centang dulu faktur terbuka (terlama dulu) sampai tertutup.
     let nextAlloc = alloc;
@@ -183,7 +188,18 @@ const PaymentForm = ({ kind }: { kind?: FormKind }) => {
     const already = adj.reduce((s2, l) => s2 + (Number(l.amount) || 0), 0);
     const used = adj.filter((x) => Number(x.account_id) === a.account_id).reduce((s2, x) => s2 + (Number(x.amount) || 0), 0);
     const amt = Math.max(0, Math.min(a.outstanding - used, open - already));
-    const refs = Array.from(new Set(a.entries.filter((e) => e.amount > 0).map((e) => e.payment_number))).join(', ');
+    // Sebut hanya nomor PAY yang benar-benar terpakai: yang masih bersisa, terlama dulu,
+    // setelah dikurangi yang sudah dipakai baris lain di form ini (Pak Giwa, 2026-12-18).
+    let lewati = used, ambil = amt;
+    const terpakai: string[] = [];
+    for (const e of a.terbuka || []) {
+      const lewat = Math.min(e.sisa, lewati); lewati -= lewat;
+      const bisa = e.sisa - lewat;
+      if (bisa <= 0.005 || ambil <= 0.005) continue;
+      ambil -= Math.min(bisa, ambil);
+      if (!terpakai.includes(e.payment_number)) terpakai.push(e.payment_number);
+    }
+    const refs = terpakai.join(', ');
     if (amt <= 0) { toast.error('Tidak ada sisa tagihan yang bisa ditutup dengan uang muka ini.'); return; }
     setAdj((x) => [...x, { account_id: String(a.account_id), amount: String(amt), description: `Pemakaian uang muka${refs ? ' ' + refs : ''}` }]);
   };
@@ -440,7 +456,8 @@ const PaymentForm = ({ kind }: { kind?: FormKind }) => {
   const labelCls = 'mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-200'
   const rp = (n: number) => `Rp ${n.toLocaleString('id-ID')}`
   // Nilai yang diketik mengikuti mata uang akun kas/bank; jurnal tetap Rupiah.
-  const awalan = bankCurrency === 'IDR' ? undefined : `${bankCurrency} `
+  const mataUangIsian = !isStandalone && mataUangFaktur !== 'IDR' ? mataUangFaktur : bankCurrency
+  const awalan = mataUangIsian === 'IDR' ? undefined : `${mataUangIsian} `
   const uangAkun = (n: number) => (awalan ? `${awalan}${n.toLocaleString('id-ID', { maximumFractionDigits: 2 })}` : rp(n))
   const partyWord = mode === 'ap' ? 'Pemasok' : 'Pelanggan'
   const checkedCount = Object.keys(effAlloc).filter((k) => Number(effAlloc[Number(k)]) !== 0).length
@@ -590,14 +607,14 @@ const PaymentForm = ({ kind }: { kind?: FormKind }) => {
                               <a href={`/app/${mode === 'ap' ? 'purchasing' : 'finance'}/invoices/${inv.id}`} target="_blank" rel="noreferrer" className="text-blue-700 hover:underline dark:text-blue-400" title="Buka faktur di tab baru">{inv.invoice_number}</a>
                             </td>
                             <td className="whitespace-nowrap px-3 py-2 text-gray-600 dark:text-gray-300">{inv.due_date || '-'}</td>
-                            <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{rp(inv.balance_due)}</td>
+                            <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{uangAkun(inv.balance_due)}</td>
                             <td className="px-3 py-2">
                               <NumberInput className={`${inputCls} text-right`} disabled={!checked} value={alloc[inv.id] ?? ''} onChange={(e) => setAlloc((a) => ({ ...a, [inv.id]: e.target.value }))} />
                               {(Number(effAlloc[inv.id]) || 0) > inv.balance_due + 0.01 && <p className="mt-1 text-xs text-red-600 dark:text-red-400">Dibayar + diskon melebihi sisa faktur</p>}
                               {(Number(alloc[inv.id]) || 0) < 0 && -(Number(alloc[inv.id]) || 0) > paidOf(inv) + 0.01 && <p className="mt-1 text-xs text-red-600 dark:text-red-400">Melebihi yang sudah dibayar</p>}
                             </td>
-                            <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums text-gray-600 dark:text-gray-300">{discOf[inv.id] ? rp(discOf[inv.id]) : '-'}</td>
-                            <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums text-gray-600 dark:text-gray-300">{rp(inv.balance_due - (Number(effAlloc[inv.id]) || 0))}</td>
+                            <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums text-gray-600 dark:text-gray-300">{discOf[inv.id] ? uangAkun(discOf[inv.id]) : '-'}</td>
+                            <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums text-gray-600 dark:text-gray-300">{uangAkun(inv.balance_due - (Number(effAlloc[inv.id]) || 0))}</td>
                           </tr>
                         );
                       })}
@@ -623,7 +640,7 @@ const PaymentForm = ({ kind }: { kind?: FormKind }) => {
                         const left = Math.max(0, a.outstanding - used);
                         return (
                           <div key={a.account_id} className="flex items-center justify-between gap-2 py-0.5">
-                            <span>{a.account_code} {a.account_name}: sisa <strong>{rp(a.outstanding)}</strong></span>
+                            <span>{a.account_code} {a.account_name}: sisa <strong>{uangAkun(a.outstanding)}</strong>{a.terbuka?.length ? ` (${a.terbuka.map((e) => e.payment_number).filter((v, i, x) => x.indexOf(v) === i).join(', ')})` : ''}</span>
                             <button type="button" disabled={left <= 0} className="rounded border border-amber-400 px-2 py-0.5 text-xs hover:bg-amber-100 disabled:opacity-40"
                               onClick={() => useAdvance(a)}>
                               Pakai sebagai potongan
