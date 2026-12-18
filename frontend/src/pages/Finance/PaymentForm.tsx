@@ -439,6 +439,9 @@ const PaymentForm = ({ kind }: { kind?: FormKind }) => {
   const inputCls = 'w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-800 dark:text-white'
   const labelCls = 'mb-1.5 block text-sm font-medium text-gray-700 dark:text-gray-200'
   const rp = (n: number) => `Rp ${n.toLocaleString('id-ID')}`
+  // Nilai yang diketik mengikuti mata uang akun kas/bank; jurnal tetap Rupiah.
+  const awalan = bankCurrency === 'IDR' ? undefined : `${bankCurrency} `
+  const uangAkun = (n: number) => (awalan ? `${awalan}${n.toLocaleString('id-ID', { maximumFractionDigits: 2 })}` : rp(n))
   const partyWord = mode === 'ap' ? 'Pemasok' : 'Pelanggan'
   const checkedCount = Object.keys(effAlloc).filter((k) => Number(effAlloc[Number(k)]) !== 0).length
   const reason = !canSubmit && !submitting
@@ -554,7 +557,7 @@ const PaymentForm = ({ kind }: { kind?: FormKind }) => {
               }
             >
               <div className="flex flex-wrap items-center gap-2 border-b border-gray-100 p-3 dark:border-gray-700">
-                <NumberInput currency className={`${inputCls} !w-52`} placeholder="Nilai pembayaran" value={distributeAmount} onChange={(e) => setDistributeAmount(e.target.value)} />
+                <NumberInput currency prefix={awalan} className={`${inputCls} !w-52`} placeholder="Nilai pembayaran" value={distributeAmount} onChange={(e) => setDistributeAmount(e.target.value)} />
                 <button type="button" className="rounded-md border border-gray-300 px-3 py-2 text-sm text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-700" onClick={distribute}>
                   Bagikan ke faktur terlama
                 </button>
@@ -644,7 +647,7 @@ const PaymentForm = ({ kind }: { kind?: FormKind }) => {
                       {openAdv.some((a) => a.account_id === Number(l.account_id)) && (
                         <p className="col-span-12 -mt-1 text-xs text-emerald-700 dark:text-emerald-400">Pemakaian uang muka {partyWord.toLowerCase()}: sisa uang muka akan berkurang otomatis dan tercatat di Rekap Uang Muka Lainnya.</p>
                       )}
-                      <NumberInput currency className={`${inputCls} col-span-4 text-right md:col-span-2`} placeholder="Nilai" value={l.amount} onChange={(e) => updateAdj(idx, { amount: e.target.value })} />
+                      <NumberInput currency prefix={awalan} className={`${inputCls} col-span-4 text-right md:col-span-2`} placeholder="Nilai" value={l.amount} onChange={(e) => updateAdj(idx, { amount: e.target.value })} />
                       <button type="button" className="col-span-1 text-gray-400 hover:text-red-600" onClick={() => setAdj((a) => a.filter((_, i) => i !== idx))} title="Hapus baris">
                         <XMarkIcon className="mx-auto h-5 w-5" />
                       </button>
@@ -674,7 +677,7 @@ const PaymentForm = ({ kind }: { kind?: FormKind }) => {
                         />
                       </div>
                       <input type="text" className={`${inputCls} col-span-7 md:col-span-4`} placeholder="Keterangan baris (opsional)" value={l.description} onChange={(e) => updateLine(idx, { description: e.target.value })} />
-                      <NumberInput currency className={`${inputCls} col-span-4 text-right md:col-span-2`} placeholder="Nilai" value={l.amount} onChange={(e) => updateLine(idx, { amount: e.target.value })} />
+                      <NumberInput currency prefix={awalan} className={`${inputCls} col-span-4 text-right md:col-span-2`} placeholder="Nilai" value={l.amount} onChange={(e) => updateLine(idx, { amount: e.target.value })} />
                       <button type="button" className="col-span-1 text-gray-400 hover:text-red-600 disabled:opacity-30" disabled={lines.length === 1} onClick={() => setLines((ls) => ls.filter((_, i) => i !== idx))} title="Hapus baris">
                         <XMarkIcon className="mx-auto h-5 w-5" />
                       </button>
@@ -737,13 +740,13 @@ const PaymentForm = ({ kind }: { kind?: FormKind }) => {
             <dl className="space-y-3 p-4 text-sm">
               <div>
                 <dt className="text-xs text-gray-500 dark:text-gray-400">{isReceiptKind ? 'Total diterima' : 'Total dibayar'}</dt>
-                <dd className="mt-0.5 text-2xl font-semibold tabular-nums text-gray-900 dark:text-white">{rp(totalAmount)}</dd>
+                <dd className="mt-0.5 text-2xl font-semibold tabular-nums text-gray-900 dark:text-white">{uangAkun(totalAmount)}</dd>
               </div>
               {!isStandalone && (
                 <>
                   <div className="flex justify-between"><dt className="text-gray-500 dark:text-gray-400">Faktur dipilih</dt><dd className="font-medium">{checkedCount}</dd></div>
-                  <div className="flex justify-between"><dt className="text-gray-500 dark:text-gray-400">Faktur dilunasi</dt><dd className="font-medium tabular-nums">{rp(allocTotal)}</dd></div>
-                  {adjTotal !== 0 && <div className="flex justify-between"><dt className="text-gray-500 dark:text-gray-400">Total diskon/potongan</dt><dd className="font-medium tabular-nums">{rp(-adjTotal)}</dd></div>}
+                  <div className="flex justify-between"><dt className="text-gray-500 dark:text-gray-400">Faktur dilunasi</dt><dd className="font-medium tabular-nums">{uangAkun(allocTotal)}</dd></div>
+                  {adjTotal !== 0 && <div className="flex justify-between"><dt className="text-gray-500 dark:text-gray-400">Total diskon/potongan</dt><dd className="font-medium tabular-nums">{uangAkun(-adjTotal)}</dd></div>}
                 </>
               )}
               <div className="flex justify-between gap-3"><dt className="text-gray-500 dark:text-gray-400">Tanggal</dt><dd className="font-medium">{formData.payment_date || '-'}</dd></div>

@@ -12,9 +12,9 @@ import { showError } from '../../components/ui'
 interface Baris {
   invoice_id: number; jenis: 'sales' | 'purchase'; keterangan_pajak: string; tanggal: string; nomor_transaksi: string
   pihak: string; npwp: string; nomor_faktur_pajak: string; tanggal_faktur_pajak: string | null; tarif: number
-  subtotal: number; dpp: number; ppn: number; status: string
+  subtotal: number; dpp: number; ppn: number; total: number; status: string
 }
-interface Kelompok { keterangan_pajak: string; baris: Baris[]; jumlah: { subtotal: number; dpp: number; ppn: number }; belum_bernomor: number }
+interface Kelompok { keterangan_pajak: string; baris: Baris[]; jumlah: { subtotal: number; dpp: number; ppn: number; total: number }; belum_bernomor: number }
 interface Data { kelompok: Kelompok[]; ppn_keluaran: number; ppn_masukan: number; selisih: number }
 
 const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
@@ -82,8 +82,8 @@ export default function LaporanPPN() {
               <thead className="bg-gray-50 dark:bg-gray-900">
                 <tr>
                   <th className={`${TH} text-left`}>Tanggal</th><th className={`${TH} text-left`}>Nomor Transaksi</th><th className={`${TH} text-left`}>Pelanggan / Pemasok</th>
-                  <th className={`${TH} text-left`}>No. Faktur Pajak</th><th className={`${TH} text-right`}>Tarif</th><th className={`${TH} text-right`}>Sub Total</th>
-                  <th className={`${TH} text-right`}>DPP</th><th className={`${TH} text-right`}>PPN</th><th className={`${TH} text-left`}>Keterangan</th>
+                  <th className={`${TH} text-left`}>No. Faktur Pajak</th><th className={`${TH} text-right`}>Tarif</th><th className={`${TH} text-right`}>DPP</th>
+                  <th className={`${TH} text-right`}>PPN</th><th className={`${TH} text-right`}>Total</th><th className={`${TH} text-left`}>Keterangan</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
@@ -100,16 +100,16 @@ export default function LaporanPPN() {
                         <td className="px-3 py-2">{b.pihak}{b.npwp && <span className="block text-xs text-gray-500 dark:text-gray-400">NPWP {b.npwp}</span>}</td>
                         <td className="whitespace-nowrap px-3 py-2">{b.nomor_faktur_pajak || '-'}</td>
                         <td className="px-3 py-2 text-right tabular-nums">{b.tarif ? `${b.tarif.toLocaleString('id-ID')}%` : '-'}</td>
-                        <td className="px-3 py-2 text-right tabular-nums">{rp(b.subtotal)}</td>
                         <td className="px-3 py-2 text-right tabular-nums">{rp(b.dpp)}</td>
                         <td className="px-3 py-2 text-right tabular-nums">{rp(b.ppn)}</td>
+                        <td className="px-3 py-2 text-right tabular-nums">{rp(b.total)}</td>
                         <td className={`whitespace-nowrap px-3 py-2 ${b.status === 'Belum ada faktur pajak' ? 'text-amber-700 dark:text-amber-300' : 'text-gray-500 dark:text-gray-400'}`}>{b.status || b.keterangan_pajak}</td>
                       </tr>
                     ))}
                     <tr className="border-t-2 border-gray-300 font-semibold dark:border-gray-600">
                       <td colSpan={5} className="px-3 py-2">Jumlah {g.keterangan_pajak}</td>
-                      <td className="px-3 py-2 text-right tabular-nums">{rp(g.jumlah.subtotal)}</td><td className="px-3 py-2 text-right tabular-nums">{rp(g.jumlah.dpp)}</td>
-                      <td className="px-3 py-2 text-right tabular-nums">{rp(g.jumlah.ppn)}</td><td />
+                      <td className="px-3 py-2 text-right tabular-nums">{rp(g.jumlah.dpp)}</td><td className="px-3 py-2 text-right tabular-nums">{rp(g.jumlah.ppn)}</td>
+                      <td className="px-3 py-2 text-right tabular-nums">{rp(g.jumlah.total)}</td><td />
                     </tr>
                   </Fragment>
                 ))}

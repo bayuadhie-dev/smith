@@ -3,6 +3,8 @@
 
 export interface NumberFormatOptions {
   currency?: boolean
+  /** Awalan mata uang (bawaan 'Rp '). Akun dolar memakai 'USD '. */
+  prefix?: string
   maxDecimals?: number
   allowNegative?: boolean
 }
@@ -19,20 +21,21 @@ export function formatRawNumber(raw: string | number | null | undefined, opts: N
   if (negative) s = s.slice(1)
   const [intPartRaw, decPart] = s.split('.')
   // A lone '-' (user is about to type a negative number) stays '-' instead of becoming '-0'.
-  if (negative && !intPartRaw && decPart === undefined) return opts.currency ? 'Rp -' : '-'
+  const awalan = opts.prefix ?? 'Rp '
+  if (negative && !intPartRaw && decPart === undefined) return opts.currency ? awalan + '-' : '-'
   const intPart = (intPartRaw || '0').replace(/\D/g, '') || '0'
   const grouped = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, '.')
   let out = grouped
   if (decPart !== undefined) out += ',' + decPart.replace(/\D/g, '')
   if (negative) out = '-' + out
-  return opts.currency ? 'Rp ' + out : out
+  return opts.currency ? awalan + out : out
 }
 
 // Parse what the user typed (display text) into a raw string. Keeps a trailing decimal separator
 // so the user can keep typing ("12," -> raw "12.").
 export function parseDisplayNumber(text: string, opts: NumberFormatOptions = {}): string {
   const maxDecimals = opts.maxDecimals ?? 6
-  let t = (text || '').replace(/^\s*Rp\s*/i, '').replace(/\s/g, '')
+  let t = (text || '').replace(/^\s*(Rp|[A-Z]{3})\s*/i, '').replace(/\s/g, '')
   const negative = (opts.allowNegative ?? true) && t.startsWith('-')
   t = t.replace(/-/g, '')
   // The formatter inserts '.' as thousands separator; a '.' only counts as decimal when it is the last

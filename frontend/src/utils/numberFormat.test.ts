@@ -30,3 +30,12 @@ describe('lone minus', () => {
     expect(parseDisplayNumber('Rp -5', { currency: true })).toBe('-5')
   })
 })
+
+describe('awalan mata uang', () => {
+  it('akun dolar memakai USD, bukan Rp, dan tetap terbaca kembali', () => {
+    expect(formatRawNumber('7245.5', { currency: true, prefix: 'USD ' })).toBe('USD 7.245,5')
+    expect(formatRawNumber('7245.5', { currency: true })).toBe('Rp 7.245,5')
+    expect(parseDisplayNumber('USD 7.245,5')).toBe('7245.5')
+    expect(parseDisplayNumber('Rp 1.000')).toBe('1000')
+  })
+})

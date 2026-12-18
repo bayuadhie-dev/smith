@@ -9,6 +9,8 @@ export interface NumberInputProps extends NativeProps {
   onChange?: (e: React.ChangeEvent<HTMLInputElement>) => void
   /** Show "Rp " prefix (money fields). */
   currency?: boolean
+  /** Awalan mata uang, bawaan 'Rp '. */
+  prefix?: string
   /** Max digits after the decimal comma. Default: 2 for currency, 6 otherwise, 0 when step is an integer. */
   decimals?: number
 }
@@ -26,7 +28,7 @@ function decimalsFor(props: { currency?: boolean; decimals?: number; step?: stri
  * (e.target.value / e.target.name / e.target.valueAsNumber).
  */
 const NumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>(function NumberInput(
-  { value, defaultValue, onChange, currency, decimals, step, min, onKeyDown, onBlur, ...rest }, ref,
+  { value, defaultValue, onChange, currency, prefix, decimals, step, min, onKeyDown, onBlur, ...rest }, ref,
 ) {
   const controlled = value !== undefined
   const [inner, setInner] = useState<string>(() => (defaultValue === null || defaultValue === undefined ? '' : String(defaultValue)))
@@ -46,7 +48,7 @@ const NumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>(functio
     : incoming
   const maxDecimals = decimalsFor({ currency, decimals, step })
   const allowNegative = min === undefined || Number(min) < 0
-  const opts = { currency, maxDecimals, allowNegative }
+  const opts = { currency, prefix, maxDecimals, allowNegative }
 
   const inputRef = useRef<HTMLInputElement | null>(null)
   const caretDigits = useRef<number | null>(null)

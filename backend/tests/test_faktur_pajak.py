@@ -69,6 +69,8 @@ def test_laporan_dikelompokkan_dipecah_per_tarif_dan_diberi_keterangan(client, a
     assert any(b['status'] == 'Non PPN' and b['tarif'] == 0 for b in keluar['baris'])
     assert [(b['tarif'], b['dpp'], b['ppn']) for b in masuk['baris']] == [(11, 16000000, 1760000), (1.1, 16000000, 176000)]
     assert masuk['jumlah']['ppn'] == 1936000 and d['selisih'] == keluar['jumlah']['ppn'] - 1936000
+    assert all(b['total'] == round(b['dpp'] + b['ppn'], 2) for g in (keluar, masuk) for b in g['baris'])
+    assert masuk['jumlah']['total'] == masuk['jumlah']['dpp'] + masuk['jumlah']['ppn']
     assert keluar['belum_bernomor'] >= 1
 
     dp.status = 'cancelled'

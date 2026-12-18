@@ -106,6 +106,7 @@ def _baris_faktur(inv):
     hasil = []
     for tarif, nilai in bagian:
         nilai = {k: round(v * kurs, 2) for k, v in nilai.items()}
+        nilai['total'] = round(nilai['dpp'] + nilai['ppn'], 2)     # Pak Giwa: total = DPP + PPN
         status = 'Non PPN' if not nilai['ppn'] else ('' if inv.tax_invoice_number else 'Belum ada faktur pajak')
         hasil.append({
             'invoice_id': inv.id, 'jenis': inv.invoice_type, 'keterangan_pajak': KETERANGAN[inv.invoice_type],
@@ -131,7 +132,7 @@ def laporan_ppn(dari: date, sampai: date):
     for jenis in ('sales', 'purchase'):
         baris = [b for inv in faktur if inv.invoice_type == jenis for b in _baris_faktur(inv)]
         kelompok.append({'keterangan_pajak': KETERANGAN[jenis], 'baris': baris,
-                         'jumlah': {k: round(sum(b[k] for b in baris), 2) for k in ('subtotal', 'dpp', 'ppn')},
+                         'jumlah': {k: round(sum(b[k] for b in baris), 2) for k in ('subtotal', 'dpp', 'ppn', 'total')},
                          'belum_bernomor': sum(1 for b in baris if b['status'] == 'Belum ada faktur pajak')})
     keluar, masuk = kelompok[0]['jumlah']['ppn'], kelompok[1]['jumlah']['ppn']
     return {'dari': dari.isoformat(), 'sampai': sampai.isoformat(), 'kelompok': kelompok,
@@ -154,7 +155,7 @@ def excel_laporan_ppn(data):
     ws['A2'] = f"Periode {data['dari']} s/d {data['sampai']}. Nilai dalam Rupiah. Tanggal = tanggal faktur pajak, atau tanggal transaksi bila belum ada."
     ws['A2'].font = Font(name=F, size=9, color='555555')
     kolom = [('Keterangan Pajak', 16), ('Tanggal', 12), ('Nomor Transaksi', 20), ('Pelanggan / Pemasok', 34), ('NPWP', 22),
-             ('Nomor Faktur Pajak', 24), ('Tgl Faktur Pajak', 14), ('Tarif', 8), ('Sub Total', 17), ('DPP', 17), ('PPN', 16), ('Keterangan', 22)]
+             ('Nomor Faktur Pajak', 24), ('Tgl Faktur Pajak', 14), ('Tarif', 8), ('DPP', 17), ('PPN', 16), ('Total', 17), ('Keterangan', 22)]
     r = 4
     for i, (judul, lebar) in enumerate(kolom, 1):
         c = ws.cell(r, i, judul)
@@ -172,7 +173,7 @@ def excel_laporan_ppn(data):
         for b in g['baris']:
             r += 1
             isi = [b['keterangan_pajak'], b['tanggal'], b['nomor_transaksi'], b['pihak'], b['npwp'], b['nomor_faktur_pajak'],
-                   b['tanggal_faktur_pajak'] or '', b['tarif'] / 100, b['subtotal'], b['dpp'], b['ppn'], b['status']]
+                   b['tanggal_faktur_pajak'] or '', b['tarif'] / 100, b['dpp'], b['ppn'], b['total'], b['status']]
             for i, v in enumerate(isi, 1):
                 c = ws.cell(r, i, v)
                 c.font = Font(name=F, size=10)
@@ -193,7 +194,7 @@ def excel_laporan_ppn(data):
     r += 2
     k, m = (g['_baris_jumlah'] for g in data['kelompok'])
     ws.cell(r, 1, 'PPN Keluaran dikurangi PPN Masukan').font = Font(name=F, bold=True)
-    c = ws.cell(r, 11, f'=K{k}-K{m}')
+    c = ws.cell(r, 10, f'=J{k}-J{m}')
     c.font = Font(name=F, bold=True)
     c.number_format = angka
     buf = io.BytesIO()
