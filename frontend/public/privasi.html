@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kebijakan Privasi SMITH ERP</title>
+<meta name="description" content="Kebijakan privasi sistem ERP internal perusahaan, termasuk penggunaan Masuk dengan Google.">
+<style>
+  :root { --ink: #14232a; --muted: #4a5a61; --line: #d5dde0; --ground: #f6f8f8; --card: #ffffff; --accent: #1f4e5a; }
+  @media (prefers-color-scheme: dark) {
+    :root { --ink: #e6eef0; --muted: #a9b8bd; --line: #2c3c42; --ground: #0f191d; --card: #152227; --accent: #7fc0cf; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--ground); color: var(--ink); font: 16px/1.65 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 760px; margin: 0 auto; padding: 48px 20px 64px; }
+  .kartu { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 32px; }
+  .label { margin: 0 0 6px; font-size: 13px; font-weight: 600; letter-spacing: .06em; color: var(--accent); }
+  h1 { margin: 0 0 8px; font-size: 30px; line-height: 1.2; text-wrap: balance; }
+  h2 { margin: 32px 0 8px; font-size: 19px; }
+  p, li { color: var(--ink); }
+  .redup { color: var(--muted); font-size: 14px; }
+  ul { padding-left: 22px; }
+  li { margin: 4px 0; }
+  hr { border: 0; border-top: 1px solid var(--line); margin: 40px 0 0; }
+  a { color: var(--accent); }
+  address { font-style: normal; }
+</style>
+</head>
+<body>
+<main>
+<div class="kartu">
+  <p class="label">KEBIJAKAN PRIVASI</p>
+  <h1>Kebijakan Privasi SMITH ERP</h1>
+  <p class="redup">Berlaku sejak 18 Desember 2026</p>
+
+  <p>SMITH ERP adalah sistem internal yang dipakai karyawan <b data-isi="name">perusahaan pengelola situs ini</b> untuk mengelola produksi, gudang, penjualan, pembelian, dan keuangan. Sistem ini tidak terbuka untuk umum: hanya orang yang sudah dibuatkan akun oleh admin perusahaan yang bisa masuk.</p>
+
+  <h2>Data yang kami terima dari Google</h2>
+  <p>Kalau Anda memilih <b>Masuk dengan Google</b>, kami hanya menerima:</p>
+  <ul>
+    <li>alamat email Anda,</li>
+    <li>nama Anda,</li>
+    <li>nomor pengenal akun Google Anda.</li>
+  </ul>
+  <p>Kami tidak meminta dan tidak bisa membaca email, berkas Google Drive, kontak, kalender, atau data Google lain milik Anda.</p>
+
+  <h2>Untuk apa data itu dipakai</h2>
+  <p>Data tersebut hanya dipakai untuk mencocokkan Anda dengan akun karyawan yang sudah ada, lalu memasukkan Anda ke sistem. Email yang belum didaftarkan admin akan ditolak; sistem tidak membuat akun baru secara otomatis.</p>
+
+  <h2>Pembagian data</h2>
+  <p>Data Anda tidak dijual, tidak dipakai untuk iklan, dan tidak dibagikan kepada pihak lain, kecuali bila diwajibkan oleh hukum.</p>
+
+  <h2>Penyimpanan dan keamanan</h2>
+  <ul>
+    <li>Data disimpan di server milik perusahaan dan dikirim melalui koneksi terenkripsi (HTTPS).</li>
+    <li>Peramban Anda menyimpan tanda masuk (token) agar Anda tetap masuk selama bekerja. Tanda itu terhapus saat Anda keluar.</li>
+    <li>Kegiatan di dalam sistem dicatat untuk keperluan audit internal perusahaan.</li>
+    <li>Data akun disimpan selama Anda masih memiliki akun di sistem ini.</li>
+  </ul>
+
+  <h2>Hak Anda</h2>
+  <p>Anda dapat meminta data akun Anda diperlihatkan, diperbaiki, atau dihapus dengan menghubungi admin perusahaan. Anda juga dapat mencabut akses aplikasi ini kapan saja dari halaman keamanan akun Google Anda.</p>
+
+  <h2>Kontak</h2>
+  <address>
+    <b data-isi="name">Perusahaan pengelola situs ini</b><br>
+    <span data-isi="address"></span><br>
+    Email: <a data-isi="email" href="#">admin perusahaan</a>
+  </address>
+
+  <hr>
+  <p class="label" lang="en" style="margin-top:24px">PRIVACY POLICY (ENGLISH SUMMARY)</p>
+  <div lang="en">
+    <p>SMITH ERP is an internal business system used only by employees of <b data-isi="name">the company operating this site</b>. Access requires an account created by the company's administrator.</p>
+    <p>When you choose <b>Sign in with Google</b>, we receive only your email address, your name, and your Google account ID. We use them solely to match you to your existing employee account and sign you in. Unregistered emails are refused; no account is created automatically. We do not request or access your Gmail, Drive, contacts, calendar, or any other Google data.</p>
+    <p>Your data is not sold, not used for advertising, and not shared with third parties except where required by law. It is stored on company servers, transmitted over HTTPS, and kept while your account exists. You can ask the administrator to view, correct, or delete your account data, and you can revoke this app's access at any time from your Google Account security settings.</p>
+  </div>
+</div>
+</main>
+<script>
+  // Nama, alamat, dan email perusahaan dari Profil Perusahaan di ERP. Tanpa
+  // JavaScript halaman tetap terbaca dengan sebutan umum di atas.
+  (function () {
+    var h = location.hostname, api = h === 'erp.fsnindonesia.com' || /\.fsnindonesia\.com$/.test(h) ? 'https://api.fsnindonesia.com'
+      : h === 'erp.graterp.my.id' || /\.graterp\.my\.id$/.test(h) ? 'https://api.graterp.my.id' : location.protocol + '//' + h + ':5000';
+    fetch(api + '/api/settings/company-public').then(function (r) { return r.ok ? r.json() : null; }).then(function (d) {
+      if (!d) return;
+      document.querySelectorAll('[data-isi]').forEach(function (el) {
+        var v = d[el.getAttribute('data-isi')];
+        if (!v) return;
+        el.textContent = v;
+        if (el.tagName === 'A') el.href = 'mailto:' + v;
+      });
+    }).catch(function () {});
+  })();
+</script>
+</body>
+</html>
