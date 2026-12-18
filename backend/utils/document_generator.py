@@ -842,8 +842,10 @@ def build_purchase_invoice_document_data(inv, user_id, item_ids=None):
         'subtotal_text': money(dpp), 'discount_text': money(potongan), 'tax_text': money(tax), 'total_text': money(total),
         'terbilang': (_terbilang(total).strip().capitalize() + ' ' + words_name.get(ccy, ccy)) if total >= 1 else f'Nol {words_name.get(ccy, ccy)}',
         'line_items': line_items,
-        'prepared_by_name': _nama_user(inv.created_by_user or db.session.get(User, user_id)),
-        'prepared_by_title': ((inv.created_by_user or db.session.get(User, user_id)).position or '') if (inv.created_by_user or db.session.get(User, user_id)) else '',
+        # Kolom "Dibuat oleh" dikosongkan untuk ditulis tangan: yang menginput
+        # faktur sekarang bukan staf Finance (Pak Giwa membantu), 2026-12-18.
+        'prepared_by_name': '',
+        'prepared_by_title': '',
         'approved_by_name': _pi_penyetuju[0],
         'approved_by_title': _pi_penyetuju[1],
         'company': get_company_context(),

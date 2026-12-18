@@ -49,7 +49,8 @@ def test_purchase_invoice_prints_names(client, auth_headers, db_session, test_us
     from models.document_management import Document
     doc = Document.query.filter_by(reference_type='purchase_invoice', reference_id=inv.id).first()
     d = doc.document_data
-    assert d['prepared_by_name'] == (test_user.full_name or test_user.username)
+    # Dibuat oleh dikosongkan untuk tanda tangan tangan (2026-12-18).
+    assert d['prepared_by_name'] == '' and d['prepared_by_title'] == ''
     # tanpa setelan khusus dokumen keuangan, memakai nama penyetuju PO
     assert d['approved_by_name'] == 'Hizkia Wijaya'
     assert 'Hizkia Wijaya' in doc.html_content

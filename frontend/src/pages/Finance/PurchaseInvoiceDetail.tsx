@@ -115,7 +115,7 @@ const PurchaseInvoiceDetail: React.FC = () => {
       <div className="fn-label mb-1.5">FINANCE · FAKTUR PEMBELIAN</div>
       <h1 className="text-[28px] font-semibold text-gray-900 dark:text-white mb-1 tracking-tight leading-tight">{data.invoice_number}</h1>
       <p className="text-sm text-gray-500 dark:text-gray-400 mb-6">{data.supplier_name || '-'}</p>
-<div className="mb-4 flex flex-wrap items-center gap-2"><DocumentGenerateButton transactionType="purchase_invoice" transactionId={data.id} transactionNumber={data.invoice_number} label="Cetak Faktur" /><DocActions docType="purchase_invoice" docId={data.id} number={data.invoice_number} listPath="/app/purchasing/invoices" /></div>
+<div className="mb-4 flex flex-wrap items-center gap-2"><DocumentGenerateButton transactionType="purchase_invoice" transactionId={data.id} transactionNumber={data.invoice_number} label="Cetak Faktur" />{data.status !== 'cancelled' && !(Number(data.amount_paid) > 0) && (<button type="button" onClick={() => navigate(`/app/purchasing/invoices/new?edit=${data.id}`)} className="rounded-md bg-emerald-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-800">Ubah</button>)}<DocActions docType="purchase_invoice" docId={data.id} number={data.invoice_number} listPath="/app/purchasing/invoices" /></div>
 
       {data.on_hold && (
         <div className="mb-6 border border-red-300 bg-red-50 dark:bg-red-900/20 dark:border-red-800 rounded-lg p-4">

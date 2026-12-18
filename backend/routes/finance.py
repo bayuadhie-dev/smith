@@ -124,7 +124,10 @@ def get_invoices():
                 'is_down_payment': bool(i.is_down_payment),
                 'customer_name': i.customer.company_name if i.customer else None,
                 'supplier_name': i.supplier.company_name if i.supplier else None,
-                'status': i.status
+                'status': i.status,
+                # Faktur pembelian langsung dijurnal kecuali ditahan; yang sudah
+                # dijurnal tidak bisa dihapus, jadi tombol Hapus disembunyikan.
+                'on_hold': bool(getattr(i, 'on_hold', False)),
             } for i in invoices.items],
             'total': invoices.total
         }), 200
