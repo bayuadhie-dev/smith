@@ -522,6 +522,11 @@ export default function PurchaseInvoiceForm() {
                         <td className="py-2 pr-3 text-right tabular-nums">{l.extra ? '-' : l.invoiced.toLocaleString('id-ID')}</td>
                         <td className="py-2 pr-3">
                           <NumberInput className="input-field text-right" value={l.qty as any} onChange={(e: any) => update(i, { qty: e.target.value })} />
+                          {/* Baris PO tidak bisa dihapus, tapi bisa tidak ditagih (Qty 0) supaya bisa
+                              dipisah ke faktur lain (Giwa, 2026-12-18). */}
+                          {!l.extra && (Number(l.qty) > 0
+                            ? <button type="button" className="mt-1 text-xs text-gray-500 hover:text-red-600 hover:underline dark:text-gray-400" onClick={() => update(i, { qty: '0' })}>Jangan tagih di faktur ini</button>
+                            : <div className="mt-1 text-xs text-gray-500 dark:text-gray-400">Tidak ditagih di faktur ini</div>)}
                           {!l.extra && !l.fromGrn && Number(l.qty) > l.ordered - l.invoiced + 1e-9 && (
                             <div className="mt-1 text-xs text-amber-600 dark:text-amber-400">Melebihi sisa PO ({Math.max(0, l.ordered - l.invoiced).toLocaleString('id-ID')}); ditandai selisih saat pencocokan 3 arah.</div>
                           )}

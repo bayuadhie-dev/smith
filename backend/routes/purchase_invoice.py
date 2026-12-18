@@ -817,6 +817,11 @@ def create_purchase_invoice_core(data, user_id, commit=True):
                 g.receipt_date = datetime.combine(invoice_date_parsed, datetime.min.time())
                 for gi in g.items:
                     q = qty_by_poi.get(gi.po_item_id, 0.0)
+                    if q <= 0:
+                        # Baris yang tidak ditagih lagi di faktur ini (dipisah ke faktur
+                        # lain): penerimaannya tetap, supaya faktur berikutnya memakai
+                        # BPB yang sama, bukan membuat BPB baru (Giwa, 2026-12-18).
+                        continue
                     gi.quantity_received = q
                     gi.quantity_accepted = q
                     gi.notes = f'{AUTO_GRN_NOTE} {invoice_number}'
@@ -1246,8 +1251,15 @@ def _compute_three_way_match(invoice):
     for grn in grns:
         for gi in grn.items:
             key = gi.po_item_id
-            grn_received[key] = grn_received.get(key, 0.0) + float(gi.quantity_received or 0)
-            grn_accepted[key] = grn_accepted.get(key, 0.0) + float(gi.quantity_accepted or 0)
+            # GRN bisa mencatat satuan stok (240.000 PCS) untuk pesanan 30 ROL; bandingkan
+            # dalam satuan PO lewat jumlah sebagaimana diketik (Giwa, 2026-12-18).
+            faktor = 1.0
+            poi_gi = gi.po_item
+            if (poi_gi and (gi.uom or '').upper() != (poi_gi.uom or '').upper() and gi.entered_qty
+                    and (gi.entered_uom or '').upper() == (poi_gi.uom or '').upper() and float(gi.quantity_received or 0) > 0):
+                faktor = float(gi.entered_qty) / float(gi.quantity_received)
+            grn_received[key] = grn_received.get(key, 0.0) + float(gi.quantity_received or 0) * faktor
+            grn_accepted[key] = grn_accepted.get(key, 0.0) + float(gi.quantity_accepted or 0) * faktor
 
     # Build match lines
     lines = []
