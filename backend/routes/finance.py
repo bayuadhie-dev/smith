@@ -1622,6 +1622,9 @@ def _void_invoice_core(invoice, user_id, reason):
     # supaya baris itu bisa ditagih ulang dan 3-way match tidak terkunci
     # oleh faktur yang sudah dibatalkan.
     if invoice.invoice_type == 'purchase':
+        # Selisih kurs faktur yang sempat dipindah ke nilai penerimaan GRN dicabut lagi.
+        from utils import kurs_faktur_pembelian
+        kurs_faktur_pembelian.terapkan_ke_stok(invoice, -1)
         from models import PurchaseOrderItem
         for it in invoice.items:
             if it.po_item_id:

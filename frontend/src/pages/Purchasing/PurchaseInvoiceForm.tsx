@@ -91,6 +91,9 @@ export default function PurchaseInvoiceForm() {
   // dulu tabel barisnya tidak tampil sama sekali saat diubah.
   const tanpaPo = !poId && (tanpaPoPilih || Boolean(editInv && !editInv.po_id && !editInv.grn_id))
   const [po, setPo] = useState<any>(null)
+  // Kurs faktur valas: bawaan kurs PO, boleh diganti; selisihnya masuk ke nilai
+  // persediaan (Pak Giwa, 2026-12-18).
+  const [kurs, setKurs] = useState('')
   const [lines, setLines] = useDraftState<Line[]>('lines', [], !editId)
   const restoredLines = useRef(lines.length > 0)
   const [expenseAccounts, setExpenseAccounts] = useState<{ id: number; code: string; name: string }[]>([])
@@ -186,6 +189,7 @@ export default function PurchaseInvoiceForm() {
       const inv = r.data
       if (inv.status === 'cancelled') { showError('Faktur ini sudah dibatalkan, tidak bisa diubah.'); return }
       setEditInv(inv)
+      if ((inv.currency || 'IDR') !== 'IDR' && inv.exchange_rate) setKurs(String(inv.exchange_rate))
       setFakturPajak({ tax_invoice_number: inv.tax_invoice_number || '', tax_invoice_date: inv.tax_invoice_date || '' })
       setPoId(inv.po_id); setSupplierId(inv.supplier_id)
       setSupplierInvoiceNumber(inv.supplier_invoice_number || ''); setSupplierInvoiceDate(inv.supplier_invoice_date || todayISO())
@@ -228,6 +232,7 @@ export default function PurchaseInvoiceForm() {
       .then((r) => {
         const data = r.data
         setPo(data)
+        if ((data?.currency || 'IDR') !== 'IDR') setKurs((k) => k || String(data.exchange_rate || ''))
         if (!supplierId) setSupplierId(data.supplier_id)
         if (!editId && data.notes) setNotes((cur) => cur || data.notes)
         const rate = data.is_taxable ? (PPN_RATES[data.ppn_code || 'Y'] ?? 0) : 0
@@ -335,6 +340,7 @@ export default function PurchaseInvoiceForm() {
         payment_terms: termDays !== '' ? termLabel(termDays) : undefined,
         notes: notes || null,
         ...kirimFakturPajak(fakturPajak),
+        ...(currency !== 'IDR' && Number(kurs) > 0 ? { exchange_rate: Number(kurs) } : {}),
         items: items.map((l) => ({ po_item_id: l.extra ? undefined : l.po_item_id, material_id: l.fromGrn ? (l.material_id || undefined) : undefined, product_id: l.fromGrn ? (l.product_id || undefined) : undefined, uom: l.fromGrn ? l.uom : undefined, account_id: l.extra && l.account_id ? Number(l.account_id) : undefined, quantity: Number(l.qty), unit_price: Number(l.price), ppn_code: l.ppn_code || '', description: (l.description || '').trim() || undefined })),
       })
       showSuccess(editId ? 'Faktur diubah. Faktur lama dibatalkan dan diganti dengan nomor yang sama.' : (res.data?.message || 'Faktur pembelian dibuat'))
@@ -452,6 +458,15 @@ export default function PurchaseInvoiceForm() {
             <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-2">Jatuh Tempo</label>
             <input type="date" className="input-field" value={dueDate} onChange={(e) => { dueTouched.current = true; setDueDate(e.target.value) }} />
           </div>
+          {currency !== 'IDR' && (
+            <div>
+              <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-2">Kurs 1 {currency} = Rupiah</label>
+              <NumberInput className="input-field text-right" value={kurs} onChange={(e: any) => setKurs(e.target.value)} />
+              <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                Bawaan kurs PO ({Number(po?.exchange_rate || 0).toLocaleString('id-ID')}). Hutang dan nilai persediaan memakai kurs ini; selisihnya terhadap kurs PO masuk ke persediaan.
+              </p>
+            </div>
+          )}
           <IsianFakturPajakForm nilai={fakturPajak} onChange={setFakturPajak} />
           <div className="md:col-span-2">
             <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-2">Catatan</label>

@@ -572,10 +572,18 @@ def create_purchase_invoice_core(data, user_id, commit=True):
     po_currency = po.currency if po else 'IDR'
     if data.get('currency') and data['currency'].strip().upper() != po_currency:
         raise InvoiceInputError(f"Mata uang invoice harus mengikuti PO ({po_currency}), tidak bisa diubah ke '{data['currency']}'")
-    if po and data.get('exchange_rate') is not None and abs(float(data['exchange_rate']) - float(po.exchange_rate or 1)) > 1e-6:
-        raise InvoiceInputError(f"Kurs invoice mengikuti kurs PO yang sudah dikunci ({float(po.exchange_rate or 1)}), tidak bisa diisi manual")
+    # Kurs faktur valas boleh diisi sendiri (bawaan: kurs PO). Barang impor tiba
+    # ~30 hari setelah PO, kurs PO sudah jauh; selisihnya dipindah ke persediaan,
+    # lihat utils/kurs_faktur_pembelian.py (Pak Giwa, 2026-12-18).
     inv_currency = po_currency
     inv_rate = float(po.exchange_rate or 1) if po else 1.0
+    if po and po_currency != 'IDR' and data.get('exchange_rate') not in (None, ''):
+        try:
+            inv_rate = float(data['exchange_rate'])
+        except (TypeError, ValueError):
+            raise InvoiceInputError('Kurs faktur harus berupa angka')
+        if inv_rate <= 0:
+            raise InvoiceInputError('Kurs faktur harus lebih dari 0')
 
     invoice_date_parsed = datetime.strptime(data.get('invoice_date'), '%Y-%m-%d').date() if data.get('invoice_date') else get_local_today()
 
@@ -921,6 +929,10 @@ def create_purchase_invoice_core(data, user_id, commit=True):
         if data.get('total_amount') is None:
             invoice.total_amount = float(invoice.total_amount or 0) - pph_in
             invoice.balance_due = float(invoice.total_amount) - float(invoice.paid_amount or 0)
+    db.session.flush()
+    from utils import kurs_faktur_pembelian
+    journal_lines.extend(kurs_faktur_pembelian.baris_jurnal(invoice))
+    kurs_faktur_pembelian.terapkan_ke_stok(invoice, 1)
     if ppn_masukan_total > 0:
         journal_lines.append({
             'account_id': ppn_masukan_account_id,
@@ -1054,7 +1066,7 @@ def update_purchase_invoice(id):
             invoice.currency = data['currency']
         if 'exchange_rate' in data:
             if invoice.purchase_order_id and abs(float(data['exchange_rate']) - float(invoice.exchange_rate or 1)) > 1e-6:
-                return jsonify({'error': f"Kurs invoice mengikuti kurs PO ({float(invoice.exchange_rate or 1)}), tidak bisa diubah"}), 400
+                return jsonify({'error': 'Kurs faktur diubah lewat tombol Ubah, supaya jurnal dan nilai persediaannya ikut dihitung ulang'}), 400
             invoice.exchange_rate = data['exchange_rate']
         if 'payment_terms' in data:
             invoice.payment_terms = data['payment_terms']
@@ -1174,6 +1186,8 @@ def delete_purchase_invoice(id):
             return jsonify({'error': f'Periode {tanggal:%Y-%m} sudah ditutup, '
                                      'pembatalan fakturnya tidak bisa dijurnal'}), 409
 
+        from utils import kurs_faktur_pembelian
+        kurs_faktur_pembelian.terapkan_ke_stok(invoice, -1)
         dibalik = reverse_accounting_entries(
             'purchase_invoice', invoice.id, tanggal, int(get_jwt_identity()),
             description=f'Pembatalan faktur pembelian {invoice.invoice_number}')
