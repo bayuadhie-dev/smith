@@ -425,6 +425,84 @@ def buat_pemakaian_internal(baris, user_id, tanggal=None, work_order_id=None,
     return u.usage_number
 
 
+def stok_area_produksi(material_id=None, product_id=None):
+    """[(lokasi_id, jumlah tersedia)] barang ini di semua Area Produksi, terbanyak dulu."""
+    q = (db.session.query(Inventory.location_id, db.func.sum(Inventory.quantity_available))
+         .join(WarehouseLocation, WarehouseLocation.id == Inventory.location_id)
+         .join(WarehouseZone, WarehouseZone.id == WarehouseLocation.zone_id)
+         .filter(WarehouseZone.zone_type == 'production', WarehouseLocation.is_active.is_(True),
+                 Inventory.is_active.is_(True), Inventory.quantity_available > 0))
+    q = q.filter(Inventory.material_id == material_id) if material_id else q.filter(Inventory.product_id == product_id)
+    rows = q.group_by(Inventory.location_id).all()
+    return sorted(((lid, _d(n)) for lid, n in rows), key=lambda x: -x[1])
+
+
+def buat_pemakaian_area_produksi(baris, user_id, tanggal, work_order_id=None,
+                                 production_batch_id=None, catatan=None):
+    """Pemakaian dari Area Produksi saja (input produksi per batch, 2026-12-21).
+
+    `baris`: [{material_id | product_id, quantity, item_name, uom}]. Barang boleh
+    bahan maupun produk setengah jadi (kain gloves), diambil dari area yang
+    paling banyak isinya dulu, boleh lebih dari satu area. Semua kekurangan
+    dilaporkan sekaligus supaya gudang bisa mengirim dalam satu kali Kirim Barang.
+    Mengembalikan MaterialUsage, atau None kalau tidak ada yang dipakai.
+    """
+    rencana, kurang = [], []
+    for b in baris:
+        qty = _d(b.get('quantity'))
+        if qty <= 0:
+            continue
+        stok = stok_area_produksi(b.get('material_id'), b.get('product_id'))
+        ada = sum((n for _, n in stok), Decimal('0'))
+        if ada < qty:
+            kurang.append(f"{b.get('item_name')}: perlu {float(qty):g} {b.get('uom') or ''}".rstrip()
+                          + f", di Area Produksi ada {float(ada):g}")
+            continue
+        sisa, potong = qty, []
+        for lid, n in stok:
+            if sisa <= 0:
+                break
+            ambil = min(n, sisa)
+            potong.append((lid, ambil))
+            sisa -= ambil
+        rencana.append((b, potong))
+    if kurang:
+        raise PakaiError('Stok di Area Produksi belum cukup - gudang perlu Kirim Barang dulu. '
+                         + '; '.join(kurang))
+    if not rencana:
+        return None
+
+    u = MaterialUsage(
+        usage_number=generate_number_v2('material_usage', 'PB', MaterialUsage, 'usage_number',
+                                        style='slashed', tanggal=tanggal),
+        usage_date=tanggal, from_location_id=rencana[0][1][0][0],
+        work_order_id=work_order_id, production_batch_id=production_batch_id,
+        notes=catatan, status='posted', created_by=user_id)
+    db.session.add(u)
+    db.session.flush()
+    total, n = 0.0, 0
+    biaya_baris = []
+    for b, potong in rencana:
+        biaya_b = 0.0
+        for lid, qty in potong:
+            n += 1
+            item = MaterialUsageItem(
+                usage_id=u.id, line_number=n, material_id=b.get('material_id'), product_id=b.get('product_id'),
+                from_location_id=lid, item_name=(b.get('item_name') or '-')[:255], uom=b.get('uom'), quantity=qty)
+            db.session.add(item)
+            db.session.flush()
+            _, biaya = _potong_stok(lid, item, qty, u, user_id)
+            item.unit_cost, item.total_cost = (biaya / float(qty)) if qty else 0, biaya
+            biaya_b += biaya
+        biaya_baris.append(round(biaya_b, 2))
+        total += biaya_b
+    u.total_cost = round(total, 2)
+    _jurnal(u, user_id)
+    _tambah_biaya_wip(u)
+    u._biaya_baris = biaya_baris
+    return u
+
+
 @material_usage_bp.route('', methods=['POST'])
 @material_usage_bp.route('/', methods=['POST'])
 @jwt_required()
@@ -537,7 +615,22 @@ def batalkan(uid):
     alasan = ((request.get_json(silent=True) or {}).get('reason') or '').strip()
     if not alasan:
         raise PakaiError('Tulis alasan pembatalannya - bahannya sudah tercatat terpakai')
+    batalkan_pemakaian(u, user_id, alasan)
+    db.session.commit()
+    return jsonify(u.to_dict()), 200
 
+
+def batalkan_pemakaian(u, user_id, alasan):
+    """Inti pembatalan (tanpa commit): bahan kembali ke asalnya, jurnal dibalik.
+
+    Dipakai juga oleh pembatalan isian produksi per batch.
+    """
+    from utils.finance_helpers import is_period_locked, reverse_accounting_entries
+    if u.status == 'cancelled':
+        return
+    if is_period_locked(u.usage_date, transaction_type='journal_entry'):
+        raise PakaiError(f'Periode {u.usage_date:%Y-%m} sudah ditutup, jurnalnya tidak bisa '
+                         'dibalik', 409)
     reverse_accounting_entries('material_usage', u.id, u.usage_date, user_id,
                                description=f'Pembatalan Pemakaian Barang {u.usage_number}')
     for b in u.items:
@@ -568,5 +661,3 @@ def batalkan(uid):
     _tambah_biaya_wip(u, pengurang=True)
     u.status = 'cancelled'
     u.cancelled_by, u.cancelled_at, u.cancel_reason = user_id, datetime.utcnow(), alasan
-    db.session.commit()
-    return jsonify(u.to_dict()), 200

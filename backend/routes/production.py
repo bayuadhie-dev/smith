@@ -1823,7 +1823,7 @@ def get_work_order_production_records(id):
             return jsonify({'error': 'Work order not found'}), 404
         
         # Get this WO's records
-        records = ProductionRecord.query.filter_by(work_order_id=id).order_by(ProductionRecord.production_date.desc()).all()
+        records = ProductionRecord.query.filter(ProductionRecord.work_order_id == id, ProductionRecord.status != 'cancelled').order_by(ProductionRecord.production_date.desc()).all()
         
         # Also get ShiftProduction records from the same machine (for shift usage calculation)
         # ShiftProduction has planned_runtime, actual_runtime, idle_time that we need
@@ -1857,7 +1857,8 @@ def get_work_order_production_records(id):
                 'setting_packaging': float(r.setting_packaging) if hasattr(r, 'setting_packaging') and r.setting_packaging else 0,
                 'downtime_minutes': r.downtime_minutes or 0,
                 'operator_name': r.operator.full_name if r.operator else None,
-                'notes': r.notes
+                'notes': r.notes,
+                'production_batch_id': r.production_batch_id,
             }
         
         def format_shift_record(sp):
@@ -1983,6 +1984,14 @@ def create_work_order_production_record(id):
             production_batch = db.session.get(ProductionBatch, production_batch_id)
             if not production_batch or production_batch.work_order_id != id:
                 return jsonify({'error': 'production_batch_id tidak valid untuk work order ini'}), 400
+
+        # Input per batch (2026-12-21, utils/hasil_batch.py): isian yang membawa
+        # `pemakaian` memotong bahan aktual dari Area Produksi dan memasukkan Grade A
+        # ke karantina. Grade C tidak masuk gudang, tidak ada buffer stock/WIP stock.
+        pemakaian_in = data.get('pemakaian')
+        per_batch = pemakaian_in is not None
+        if per_batch and not production_batch:
+            return jsonify({'error': 'Pilih batch produksinya dulu - hasil produksi diinput per batch'}), 400
         
         # Create production record
         # Use product_id from request if provided (for multi-product per shift)
@@ -2127,6 +2136,9 @@ def create_work_order_production_record(id):
             )
         ).first()
         
+        if recent_dup and per_batch:
+            db.session.rollback()
+            return jsonify({'error': 'Isian yang sama baru saja tersimpan (kurang dari 1 menit lalu)'}), 409
         if recent_dup:
             print(f"[DEBUG] Skipped duplicate ShiftProduction (same data within 60s) ID={recent_dup.id}")
             shift_production = recent_dup
@@ -2201,7 +2213,7 @@ def create_work_order_production_record(id):
         # for a QC decision (existing /quarantine/<id>/destroy endpoint)
         # instead of just vanishing into a summary number. Validated above
         # (waste_reason required, <=2% of this call's own output).
-        if quantity_reject_input > 0:
+        if quantity_reject_input > 0 and not per_batch:
             from models.warehouse import Inventory, WarehouseZone, WarehouseLocation
             from utils.inventory_helpers import record_inventory_transaction
             reject_location = WarehouseLocation.query.join(WarehouseZone).filter(
@@ -2242,7 +2254,7 @@ def create_work_order_production_record(id):
 
         # Calculate buffer stock (production exceeding target)
         buffer_stock_qty = 0
-        if wo.quantity_good > wo.quantity:
+        if wo.quantity_good > wo.quantity and not per_batch:
             buffer_stock_qty = float(wo.quantity_good) - float(wo.quantity)
         
         # Add buffer stock to inventory as finished goods
@@ -2372,17 +2384,21 @@ def create_work_order_production_record(id):
             wip_batch.qty_rejected = float(wo.quantity_scrap or 0)
             wip_batch.qty_in_process = float(wo.quantity) - wip_batch.qty_completed - wip_batch.qty_rejected
         
-        # Calculate labor cost (based on actual runtime and labor rate)
+        # Job costing tenaga kerja/overhead DINONAKTIFKAN (pemilik 2026-12-21): tarifnya
+        # bawaan karangan (25.000/50.000 per jam) dan akun bebannya belum benar.
+        # Nyalakan lewat pengaturan job_costing.aktif setelah Finance menetapkannya.
         from utils.helpers import get_setting_value
+        job_costing_aktif = str(get_setting_value('job_costing.aktif', 'false')).strip().lower() in ('1', 'true', 'ya', 'yes')
+        # Calculate labor cost (based on actual runtime and labor rate)
         db_labor_rate = get_setting_value('job_costing.labor_rate', 25000)
         labor_rate_per_hour = float(data.get('labor_rate') or db_labor_rate)
         labor_hours = actual_runtime / 60
-        labor_cost = labor_hours * labor_rate_per_hour
+        labor_cost = labor_hours * labor_rate_per_hour if job_costing_aktif else 0
         
         # Calculate overhead cost (machine cost per hour)
         db_overhead_rate = get_setting_value('job_costing.overhead_rate', 50000)
         overhead_rate_per_hour = float(data.get('overhead_rate') or db_overhead_rate)
-        overhead_cost = labor_hours * overhead_rate_per_hour
+        overhead_cost = labor_hours * overhead_rate_per_hour if job_costing_aktif else 0
         
         # Create job cost entry for labor
         if labor_cost > 0:
@@ -2450,7 +2466,7 @@ def create_work_order_production_record(id):
             wo.product.material_type == 'wip' or 
             (wo.product.name or '').startswith('WIP ')
         ))
-        if good_qty_produced > 0 and is_wip_product:
+        if good_qty_produced > 0 and is_wip_product and not per_batch:
             # Get pack_per_carton from products_new table (same as WorkOrder detail)
             pack_per_carton = 1
             product_code = wo.product.code if wo.product else None
@@ -2522,6 +2538,18 @@ def create_work_order_production_record(id):
                     created_by=user_id
                 )
                 db.session.add(wip_movement)
+        hasil_batch = None
+        if per_batch:
+            from utils.hasil_batch import HasilError, catat
+            db.session.flush()
+            record.shift_production_id = shift_production.id
+            try:
+                hasil_batch = catat(record, wo, production_batch, pemakaian_in, data.get('quantity_good', 0),
+                                    production_date, int(user_id))
+            except HasilError as e:
+                db.session.rollback()
+                return jsonify({'error': e.pesan}), e.status
+
         # capture IDs before commit to avoid expired-object reload issues
         record_id = record.id
         shift_production_id = shift_production.id
@@ -2597,6 +2625,7 @@ def create_work_order_production_record(id):
 
         return jsonify({
             'message': 'Production record created',
+            'hasil_batch': hasil_batch,
             'warnings': [high_reject_warning] if high_reject_warning else [],
             'record_id': record_id,
             'shift_production_id': shift_production_id,
@@ -2645,6 +2674,40 @@ def create_work_order_production_record(id):
         }
         print(f"[ERROR] Production record creation failed: {error_detail}")
         return jsonify({'error': str(e), 'debug_info': error_detail}), 500
+
+@production_bp.route('/production-batches/<int:bid>/acuan-input', methods=['GET'])
+@jwt_required()
+@require_permission('work_orders.view', 'work_orders.create')
+def acuan_input_batch(bid):
+    """BOM per pack, stok Area Produksi, dan isian sebelumnya untuk input hasil per batch."""
+    from models.batch_scheduling import ProductionBatch
+    from utils.hasil_batch import acuan
+    batch = db.session.get(ProductionBatch, bid)
+    if not batch:
+        return jsonify({'error': 'Batch tidak ditemukan'}), 404
+    return jsonify(acuan(batch)), 200
+
+
+@production_bp.route('/production-records/<int:rid>/batalkan', methods=['POST'])
+@jwt_required()
+@require_permission('work_orders.create')
+def batalkan_isian_produksi(rid):
+    """Batalkan satu isian per batch: bahan kembali ke Area Produksi, barang jadi karantina keluar."""
+    from routes.production_input import _recalc_batch_progress
+    from utils.hasil_batch import HasilError, batalkan
+    record = db.session.get(ProductionRecord, rid)
+    if not record or record.status == 'cancelled':
+        return jsonify({'error': 'Isian tidak ditemukan atau sudah dibatalkan'}), 404
+    alasan = ((request.get_json(silent=True) or {}).get('alasan') or '').strip()
+    try:
+        bid = batalkan(record, int(get_jwt_identity()), alasan)
+    except HasilError as e:
+        db.session.rollback()
+        return jsonify({'error': e.pesan}), e.status
+    db.session.commit()
+    _recalc_batch_progress(bid)
+    return jsonify({'message': 'Isian produksi dibatalkan'}), 200
+
 
 @production_bp.route('/work-orders/<int:id>/start', methods=['PUT'])
 @jwt_required()

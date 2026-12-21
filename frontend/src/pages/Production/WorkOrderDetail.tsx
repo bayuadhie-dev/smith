@@ -13,6 +13,7 @@ import { Skeleton } from '../../components/ui/Skeleton'
 interface ProductionRecord {
   id: number;
   production_date: string;
+  production_batch_id?: number | null;
   shift: string;
   product_id?: number;
   product_name?: string;
@@ -347,6 +348,12 @@ export default function WorkOrderDetail() {
                       Mesin: {b.machine_code || '-'} · Jadwal: {b.scheduled_date || '-'} shift {b.shift_number ?? '-'}
                     </div>
                     <div className="text-xs text-gray-500 dark:text-gray-400">Qty: {b.planned_qty ?? '-'}</div>
+                    {['approved', 'in_progress', 'completed'].includes(b.status) && !b.admin_closed && (
+                      <Link to={`/app/production/work-orders/${id}/input?batch=${b.id}`}
+                        className="mt-2 inline-block rounded bg-emerald-700 px-2.5 py-1 text-xs font-medium text-white hover:bg-emerald-800">
+                        Input hasil batch ini
+                      </Link>
+                    )}
                   </div>
                 ))}
               </div>
@@ -695,6 +702,9 @@ export default function WorkOrderDetail() {
                       <td className="px-4 py-3 text-sm">{record.operator_name || '-'}</td>
                       <td className="px-4 py-3 text-sm text-gray-500 dark:text-gray-400 max-w-xs truncate">{record.notes || '-'}</td>
                       <td className="px-4 py-3 text-center">
+                        {record.production_batch_id ? (
+                          <span className="text-xs text-gray-400" title="Isian per batch tidak diubah di sini; batalkan dari halaman input batch lalu isi ulang">per batch</span>
+                        ) : (
                         <Link
                           to={`/app/production/work-orders/${id}/records/${record.id}/edit`}
                           className="inline-flex items-center px-2 py-1 text-xs font-medium text-blue-600 hover:text-blue-800 hover:bg-blue-50 rounded dark:text-blue-400"
@@ -702,6 +712,7 @@ export default function WorkOrderDetail() {
                           <PencilIcon className="h-3 w-3 mr-1" />
                           Edit
                         </Link>
+                        )}
                       </td>
                     </tr>
                   );

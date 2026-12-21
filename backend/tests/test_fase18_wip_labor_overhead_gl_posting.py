@@ -33,8 +33,29 @@ def _setup_wo_and_accounts(db_session, test_product):
     return wo, wip, payroll, overhead
 
 
+def _job_costing_aktif(db_session):
+    # Sejak 2026-12-21 job costing tenaga kerja/overhead mati secara bawaan (tarif bawaan
+    # karangan, akun beban belum benar); tes ini memeriksa jalurnya saat dinyalakan.
+    from models.settings import SystemSetting
+    db_session.add(SystemSetting(setting_key='job_costing.aktif', setting_category='production', setting_name='Job costing aktif', setting_value='true', data_type='boolean'))
+    db_session.commit()
+
+
+def test_job_costing_mati_secara_bawaan(client, auth_headers, db_session, test_product):
+    from models.finance import AccountingEntry
+    from models.wip_job_costing import JobCostEntry
+    wo, *_ = _setup_wo_and_accounts(db_session, test_product)
+    resp = client.post(f'/api/production/work-orders/{wo.id}/production-records', json={
+        'quantity_produced': 10, 'quantity_good': 10, 'quantity_reject': 0, 'shift': '1', 'runtime': 60,
+    }, headers=auth_headers)
+    assert resp.status_code == 201, resp.get_json()
+    assert JobCostEntry.query.count() == 0
+    assert AccountingEntry.query.filter_by(reference_type='wip_cost_absorption').count() == 0
+
+
 def test_production_record_posts_labor_and_overhead_gl(client, auth_headers, db_session, test_product):
     wo, wip, payroll, overhead = _setup_wo_and_accounts(db_session, test_product)
+    _job_costing_aktif(db_session)
 
     resp = client.post(f'/api/production/work-orders/{wo.id}/production-records', json={
         'quantity_produced': 10, 'quantity_good': 10, 'quantity_reject': 0, 'shift': '1',

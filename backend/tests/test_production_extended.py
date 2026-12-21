@@ -3955,7 +3955,11 @@ class TestCreateWorkOrderProductionRecord:
 
     def test_wip_batch_and_job_costing_created(self, client, auth_headers, db_session, test_product):
         """Confirms the WIP job-costing integration creates a WIPBatch and a
-        labor cost entry alongside the production record."""
+        labor cost entry alongside the production record (when job costing is
+        switched on - it is off by default since 2026-12-21)."""
+        from models.settings import SystemSetting
+        db_session.add(SystemSetting(setting_key='job_costing.aktif', setting_category='production',
+                                     setting_name='Job costing aktif', setting_value='true', data_type='boolean'))
         machine = Machine(code='MC-CPR-004', name='Test Machine 4', machine_type='nonwoven_machine')
         db_session.add(machine)
         db_session.commit()

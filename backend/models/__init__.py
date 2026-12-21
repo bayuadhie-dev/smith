@@ -12,7 +12,7 @@ from .sales import Customer, SalesOrder, SalesOrderCustomerPO, SalesOrderItem, F
 from .purchasing import Supplier, PurchaseOrder, PurchaseOrderItem, PurchaseOrderItemSchedule, GoodsReceivedNote, GRNItem, PurchaseReturn, PurchaseReturnItem, PurchaseRequisition, PRItem
 from .ews import EWSPrediction
 from .production import (
-    Machine, WorkOrder, ProductionRecord, BillOfMaterials, BOMItem, 
+    Machine, WorkOrder, ProductionRecord, ProductionRecordMaterial, BillOfMaterials, BOMItem, 
     ProductionSchedule, ShiftProduction, DowntimeRecord, WeeklyProductionPlan, 
     WeeklyProductionPlanItem, ProductChangeover, PackingList, PackingListItem,
     WIPStock, WIPStockMovement,
@@ -127,7 +127,7 @@ __all__ = [
     # Purchasing models
     'Supplier', 'PurchaseOrder', 'PurchaseOrderItem', 'PurchaseOrderItemSchedule', 'GoodsReceivedNote', 'GRNItem',
     # Production models
-    'Machine', 'WorkOrder', 'ProductionRecord', 'BillOfMaterials', 'BOMItem', 'ProductionSchedule', 'ShiftProduction', 'DowntimeRecord', 'WeeklyProductionPlan', 'WeeklyProductionPlanItem', 'ProductChangeover',
+    'Machine', 'WorkOrder', 'ProductionRecord', 'ProductionRecordMaterial', 'BillOfMaterials', 'BOMItem', 'ProductionSchedule', 'ShiftProduction', 'DowntimeRecord', 'WeeklyProductionPlan', 'WeeklyProductionPlanItem', 'ProductChangeover',
     'PackingList', 'PackingListItem', 'WIPStock', 'WIPStockMovement', 'LiveMonitoringCheck',
     # Quality models
     'QualityTest', 'QualityInspection', 'CAPA', 'QualityStandard',

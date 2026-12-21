@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import axiosInstance from '../../utils/axiosConfig';
 import RefreshCw from 'lucide-react/dist/esm/icons/refresh-cw'
 import CheckCircle2 from 'lucide-react/dist/esm/icons/check-circle-2'
@@ -16,6 +16,7 @@ import { Skeleton } from '../../components/ui/Skeleton'
 interface Batch {
   id: number;
   batch_number: string;
+  admin_closed?: boolean;
   work_order_id: number;
   wo_number: string | null;
   machine_id: number;
@@ -804,6 +805,12 @@ const BatchPlanning: React.FC = () => {
                 <td className="px-3 py-2 align-top">
                   <div>{b.wo_number}</div>
                   <div className="text-gray-400 text-xs">{b.product_code} {b.product_name}</div>
+                  {['approved', 'in_progress', 'completed'].includes(b.status) && !b.admin_closed && (
+                    <Link to={`/app/production/work-orders/${b.work_order_id}/input?batch=${b.id}`}
+                      className="mt-1 inline-block rounded bg-emerald-700 px-2 py-0.5 text-xs font-medium text-white hover:bg-emerald-800">
+                      Input hasil
+                    </Link>
+                  )}
                 </td>
                 <td className="px-3 py-2 align-top">
                   {b.status === 'draft' ? (
