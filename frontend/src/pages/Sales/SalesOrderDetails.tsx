@@ -6,6 +6,7 @@ import { useLanguage } from '../../contexts/LanguageContext';
 import { useGetSalesOrderQuery } from '../../services/api';
 import axiosInstance from '../../utils/axiosConfig';
 import toast from 'react-hot-toast';
+import { labelHari, SYARAT_BAYAR } from '../../utils/syaratBayar';
 import { format } from 'date-fns/format'
 import DocumentGenerateButton from '../../components/DocumentGenerateButton';
 import JejakProduksiPanel from '../../components/JejakProduksiPanel';
@@ -282,7 +283,7 @@ const SalesOrderDetails: React.FC = () => {
           <div className="space-y-3">
             <div>
               <label className="text-sm font-medium text-gray-500 dark:text-gray-400">Payment Terms</label>
-              <p className="text-gray-900 dark:text-white">{order.payment_terms || '-'}</p>
+              <p className="text-gray-900 dark:text-white">{order.payment_terms ? (SYARAT_BAYAR[order.payment_terms]?.label || order.payment_terms) : `Ikut pelanggan (${labelHari((order.customer as any)?.payment_terms_days)})`}</p>
             </div>
             <div>
               <label className="text-sm font-medium text-gray-500 dark:text-gray-400">Payment Method</label>

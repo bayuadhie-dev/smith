@@ -23,6 +23,7 @@ import {
   ClipboardDocumentListIcon
 } from '@heroicons/react/24/outline';
 import NumberInput from '../../components/ui/NumberInput'
+import { labelHari, SYARAT_BAYAR, syaratDariHari } from '../../utils/syaratBayar'
 interface SalesOrderFormData {
   customer_id: number
   order_date: string
@@ -34,6 +35,7 @@ interface SalesOrderFormData {
   notes?: string
   shipping_cost?: number
   shipping_ppn_code?: string
+  payment_terms?: string
   items: {
     product_id: number
     quantity: number
@@ -126,6 +128,7 @@ const navigate = useNavigate()
       priority: 'normal',
       shipping_cost: 0,
       shipping_ppn_code: 'Y',
+      payment_terms: '',
       items: [{ product_id: 0, quantity: 1, unit_price: 0, discount_percent: 0, discount_tiers: '', uom: 'PCS', description: '' }]
     }
   })
@@ -144,6 +147,7 @@ const navigate = useNavigate()
         notes: existingOrder.notes || '',
         shipping_cost: existingOrder.shipping_cost || 0,
         shipping_ppn_code: existingOrder.shipping_ppn_code || 'Y',
+        payment_terms: existingOrder.payment_terms || '',
         items: (existingOrder.items || []).map((item: any) => ({
           product_id: item.product_id,
           quantity: item.quantity,
@@ -295,7 +299,8 @@ const navigate = useNavigate()
     return new Intl.NumberFormat('id-ID', {
       style: 'currency',
       currency: 'IDR',
-      minimumFractionDigits: 0
+      minimumFractionDigits: 0,
+      maximumFractionDigits: 2
     }).format(amount)
   }
 
@@ -309,6 +314,7 @@ const navigate = useNavigate()
 
   const watchedShippingCost = watch('shipping_cost')
   const watchedShippingPpnCode = watch('shipping_ppn_code')
+  const watchedTerms = watch('payment_terms')
 
   // Mirrors backend utils.tax_helpers.PPN_RATE_MAP - display-only, the
   // server recomputes authoritatively (SAP-equivalence plan item #3).
@@ -319,12 +325,23 @@ const navigate = useNavigate()
     return (Number(watchedShippingCost) || 0) * (rate / 100)
   }
 
-  const calculateGrandTotal = () => {
-    const itemsTotal = watchedItems.reduce((total, _, index) => {
-      return total + calculateItemTotal(index)
-    }, 0)
-    return itemsTotal + (Number(watchedShippingCost) || 0) + calculateShippingTax()
-  }
+  // Same split as the printed order: DPP after discount, PPN from each
+  // product's own code (as the server does on save), then the total.
+  const ringkasan = (() => {
+    let bruto = 0
+    let dppBarang = 0
+    let ppnBarang = 0
+    watchedItems.forEach((item, index) => {
+      const dpp = calculateItemTotal(index)
+      const kode = sellable.find((p: any) => p.id === Number(item?.product_id))?.ppn_code
+      bruto += (Number(item?.quantity) || 0) * (Number(item?.unit_price) || 0)
+      dppBarang += dpp
+      ppnBarang += dpp * ((SHIPPING_PPN_RATE_MAP[kode || ''] || 0) / 100)
+    })
+    const dpp = dppBarang + (Number(watchedShippingCost) || 0)
+    const ppn = ppnBarang + calculateShippingTax()
+    return { bruto, diskon: bruto - dppBarang, dpp, ppn, total: dpp + ppn }
+  })()
 
   const onSubmit = async (data: SalesOrderFormData) => {
     setIsLoading(true)
@@ -363,6 +380,7 @@ const navigate = useNavigate()
             notes: data.notes,
             shipping_cost: parseFloat((data.shipping_cost || 0).toString()),
             shipping_ppn_code: data.shipping_ppn_code || null,
+            payment_terms: data.payment_terms || '',
             items: normalizedItems
           }).unwrap()
           await uploadAttachments('sales_order', id, attFiles)
@@ -528,7 +546,11 @@ const navigate = useNavigate()
               <SearchableSelect
                 options={(customers?.customers || []).map((x: any) => ({ id: x.id, name: `${x.code} - ${x.company_name}` }))}
                 value={watch('customer_id') ? Number(watch('customer_id')) : null}
-                onChange={(v) => setValue('customer_id', (v ?? '') as any, { shouldValidate: true, shouldDirty: true })}
+                onChange={(v) => {
+                  setValue('customer_id', (v ?? '') as any, { shouldValidate: true, shouldDirty: true })
+                  const c = customers?.customers?.find((x: any) => x.id === Number(v))
+                  setValue('payment_terms', syaratDariHari(c?.payment_terms_days), { shouldDirty: true })
+                }}
                 placeholder="Select a customer"
                 className="w-full"
               />
@@ -595,6 +617,17 @@ const navigate = useNavigate()
               </select>
             </div>
 
+            <div>
+              <label htmlFor="so-top" className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-2">
+                Syarat Pembayaran (TOP)
+              </label>
+              <select id="so-top" {...register('payment_terms')} className="input-field">
+                <option value="">Ikut data pelanggan{selectedCustomer ? ` (${labelHari(selectedCustomer.payment_terms_days)})` : ''}</option>
+                {watchedTerms && !SYARAT_BAYAR[watchedTerms] && <option value={watchedTerms}>{watchedTerms}</option>}
+                {Object.entries(SYARAT_BAYAR).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
+              </select>
+            </div>
+
             <div className="md:col-span-2">
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-2">
               </label>
@@ -621,8 +654,8 @@ const navigate = useNavigate()
                   <p className="font-medium">Rp {selectedCustomer.credit_limit?.toLocaleString() || '0'}</p>
                 </div>
                 <div>
-                  <span className="text-blue-600 dark:text-blue-400">Payment Terms:</span>
-                  <p className="font-medium">{selectedCustomer.payment_terms_days || 30} days</p>
+                  <span className="text-blue-600 dark:text-blue-400">TOP pelanggan:</span>
+                  <p className="font-medium">{labelHari(selectedCustomer.payment_terms_days)}</p>
                 </div>
                 <div>
                   <span className="text-blue-600 dark:text-blue-400">Contact:</span>
@@ -978,7 +1011,17 @@ const navigate = useNavigate()
           {/* Order Summary */}
           <div className="mt-6 pt-4 border-t">
             <div className="flex justify-end">
-              <div className="w-64 space-y-2">
+              <div className="w-full max-w-sm space-y-2">
+                <div className="flex justify-between text-sm text-gray-600 dark:text-gray-300">
+                  <span>Subtotal</span>
+                  <span className="tabular-nums">{formatRupiah(ringkasan.bruto)}</span>
+                </div>
+                {ringkasan.diskon > 0.004 && (
+                  <div className="flex justify-between text-sm text-gray-600 dark:text-gray-300">
+                    <span>Diskon</span>
+                    <span className="tabular-nums">-{formatRupiah(ringkasan.diskon)}</span>
+                  </div>
+                )}
                 <div className="flex justify-between items-center gap-3">
                   <label className="text-sm font-medium text-gray-700 dark:text-gray-200">
                     Biaya Kirim (Rp)
@@ -1003,15 +1046,17 @@ const navigate = useNavigate()
                     <option value="L">L - 12%</option>
                   </select>
                 </div>
-                {Number(watchedShippingCost) > 0 && (
-                  <div className="flex justify-between items-center text-sm text-gray-600 dark:text-gray-300">
-                    <span>PPN Ongkir:</span>
-                    <span>Rp {calculateShippingTax().toLocaleString()}</span>
-                  </div>
-                )}
+                <div className="flex justify-between text-sm text-gray-900 dark:text-white border-t pt-2">
+                  <span>DPP</span>
+                  <span className="tabular-nums">{formatRupiah(ringkasan.dpp)}</span>
+                </div>
+                <div className="flex justify-between text-sm text-gray-900 dark:text-white">
+                  <span>PPN</span>
+                  <span className="tabular-nums">{formatRupiah(ringkasan.ppn)}</span>
+                </div>
                 <div className="flex justify-between items-center text-lg font-semibold">
-                  <span>Grand Total:</span>
-                  <span>Rp {calculateGrandTotal().toLocaleString()}</span>
+                  <span>Total</span>
+                  <span className="tabular-nums">{formatRupiah(ringkasan.total)}</span>
                 </div>
               </div>
             </div>

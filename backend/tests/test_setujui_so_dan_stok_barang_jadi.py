@@ -136,3 +136,23 @@ def test_nilai_penyesuaian_jadi_harga_pokok_sampai_setelah_rilis_qc(db_session, 
     rilis = Inventory.query.filter_by(product_id=barang_jadi.id, stock_status='released').one()
     assert float(rilis.quantity_on_hand) == 1530
     assert _get_inventory_unit_cost(rilis) == pytest.approx(50081.3974)
+
+
+def test_top_so_bisa_diisi_dan_diubah(client, auth_headers, db_session, test_customer, test_product):
+    test_customer.payment_terms_days = 0
+    test_product.ppn_code = 'Y'
+    db_session.commit()
+    r = client.post('/api/sales/orders', headers=auth_headers, json={
+        'customer_id': test_customer.id, 'order_date': '2026-12-22', 'payment_terms': 'due_on_receipt',
+        'items': [{'product_id': test_product.id, 'quantity': 10, 'unit_price': 1000, 'uom': 'ROL'}]})
+    assert r.status_code == 201, r.get_json()
+    oid = r.get_json()['order_id']
+    d = client.get(f'/api/sales/orders/{oid}', headers=auth_headers).get_json()
+    assert d['payment_terms'] == 'due_on_receipt' and d['customer']['payment_terms_days'] == 0
+    assert d['tax_amount'] == 1100 and d['total_amount'] == 11100
+
+    for kirim, simpan in (('net_45', 'net_45'), ('', None)):
+        assert client.put(f'/api/sales/orders/{oid}', headers=auth_headers,
+                          json={'payment_terms': kirim}).status_code == 200
+        d = client.get(f'/api/sales/orders/{oid}', headers=auth_headers).get_json()
+        assert d['payment_terms'] == simpan and d['total_amount'] == 11100

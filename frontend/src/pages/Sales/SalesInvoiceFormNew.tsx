@@ -6,7 +6,7 @@ import axiosInstance from '../../utils/axiosConfig'
 import SearchableSelect from '../../components/SearchableSelect'
 import NumberInput from '../../components/ui/NumberInput'
 import { IsianFakturPajakForm, fakturPajakKosong, kirimFakturPajak } from '../../components/Finance/FakturPajak'
-import { jatuhTempoDari, SYARAT_BAYAR } from '../../utils/syaratBayar'
+import { jatuhTempoDari, SYARAT_BAYAR, syaratDariHari } from '../../utils/syaratBayar'
 import { MATA_UANG, ppnTerpakai, uang, UangMuka } from '../../utils/uangMuka'
 
 interface Line {
@@ -112,7 +112,8 @@ export default function SalesInvoiceFormNew() {
       const o = r.data
       setSo(o)
       setCustomerId(o.customer_id)
-      if (o.payment_terms && SYARAT_BAYAR[o.payment_terms]) setTerms(o.payment_terms)
+      // TOP di SO menang; kalau kosong ikut master pelanggan (0 hari = COD).
+      setTerms(SYARAT_BAYAR[o.payment_terms] ? o.payment_terms : syaratDariHari(o.customer?.payment_terms_days) || 'net_30')
       setLines((o.items || []).map((i: any) => {
         const p = products.find((x) => x.id === i.product_id)
         const opts = uomsOf(p)
@@ -329,7 +330,7 @@ export default function SalesInvoiceFormNew() {
         <div className="card p-6 grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
             <label className="block text-sm font-medium mb-2">Ditagihkan Kepada (Pelanggan) *</label>
-            <SearchableSelect options={customers.map((c) => ({ id: c.id, code: c.code, name: c.company_name }))} value={customerId} onChange={(v) => { setCustomerId(v); setSoId(null) }} placeholder="Pilih pelanggan" required />
+            <SearchableSelect options={customers.map((c) => ({ id: c.id, code: c.code, name: c.company_name }))} value={customerId} onChange={(v) => { setCustomerId(v); setSoId(null); const s = syaratDariHari(customers.find((c) => c.id === Number(v))?.payment_terms_days); if (s) setTerms(s) }} placeholder="Pilih pelanggan" required />
           </div>
           <div>
             <label className="block text-sm font-medium mb-2">Pesanan penjualan (opsional)</label>

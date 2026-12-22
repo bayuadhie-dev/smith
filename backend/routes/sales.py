@@ -847,7 +847,8 @@ def get_order(id):
             'customer': {
                 'id': order.customer.id,
                 'code': order.customer.code,
-                'company_name': order.customer.company_name
+                'company_name': order.customer.company_name,
+                'payment_terms_days': order.customer.payment_terms_days,
             },
             'order_date': order.order_date.isoformat(),
             'required_date': order.required_date.isoformat() if order.required_date else None,
@@ -1431,6 +1432,8 @@ def update_order(id):
             order.shipping_cost = data['shipping_cost'] or 0
         if 'shipping_ppn_code' in data:
             order.shipping_ppn_code = data['shipping_ppn_code']
+        if 'payment_terms' in data:
+            order.payment_terms = (data['payment_terms'] or '').strip() or None
         # fix_report_3.md Fase 15 (2026-10-02): filled in MANUALLY by
         # purchasing admin once they've processed the PR/PO auto-created
         # for this SO's raw-material shortage (see

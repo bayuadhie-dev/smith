@@ -1,6 +1,6 @@
 /** Syarat pembayaran faktur penjualan dan jumlah harinya. */
 export const SYARAT_BAYAR: Record<string, { label: string; hari: number }> = {
-  due_on_receipt: { label: 'Tunai / Saat diterima', hari: 0 },
+  due_on_receipt: { label: 'COD / Tunai saat diterima', hari: 0 },
   net_7: { label: 'NET 7', hari: 7 },
   net_15: { label: 'NET 15', hari: 15 },
   net_30: { label: 'NET 30', hari: 30 },
@@ -19,3 +19,11 @@ export const tambahHari = (tanggal: string, hari: number) => {
 
 export const jatuhTempoDari = (tanggal: string, syarat: string) =>
   tanggal && SYARAT_BAYAR[syarat] ? tambahHari(tanggal, SYARAT_BAYAR[syarat].hari) : ''
+
+/** Kode syarat dari jumlah hari di master pelanggan; '' kalau harinya tidak ada di daftar. 0 hari = COD. */
+export const syaratDariHari = (hari?: number | null) =>
+  hari == null ? '' : Object.keys(SYARAT_BAYAR).find((k) => SYARAT_BAYAR[k].hari === Number(hari)) || ''
+
+/** Tulisan TOP pelanggan. 0 hari adalah COD, bukan "belum diisi". */
+export const labelHari = (hari?: number | null) =>
+  hari == null ? 'Belum diisi' : Number(hari) === 0 ? 'COD' : `${hari} hari`

@@ -1,3 +1,4 @@
+import { labelHari } from '../../utils/syaratBayar'
 import React, { useState, useEffect } from 'react'
 import SearchableSelect from '../../components/SearchableSelect'
 import { useNavigate, useParams, useSearchParams, Link } from 'react-router-dom'
@@ -144,6 +145,7 @@ const navigate = useNavigate()
     { value: 'net_7', label: 'NET 7' },
     { value: 'net_15', label: 'NET 15' },
     { value: 'net_30', label: 'NET 30' },
+    { value: 'net_45', label: 'NET 45' },
     { value: 'net_60', label: 'NET 60' },
     { value: 'net_90', label: 'NET 90' }
   ]
@@ -570,7 +572,7 @@ const navigate = useNavigate()
                 <div>
                   <span className="text-blue-600 dark:text-blue-400">Payment Terms:</span>
                   <p className="font-medium">
-                    {selectedCustomer?.payment_terms_days || selectedSupplier?.payment_terms_days || 30} days
+                    {labelHari(selectedCustomer?.payment_terms_days ?? selectedSupplier?.payment_terms_days)}
                   </p>
                 </div>
               </div>
