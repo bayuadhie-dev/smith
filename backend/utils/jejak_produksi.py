@@ -156,11 +156,10 @@ def _sebab_belum_spk(order, product_id):
         return 'SO ini belum dikonfirmasi — produksi baru turun setelah SO dikonfirmasi.'
 
     if not BillOfMaterials.query.filter_by(product_id=product_id, is_active=True).count():
-        return ('Produk ini belum punya BOM aktif — tanpa BOM, SPK tidak bisa dibuat dari SO '
-                'sama sekali.')
+        return ('Produk ini belum punya BOM aktif — tanpa BOM, SPK tidak bisa diterbitkan.')
 
-    return ('SO sudah dikonfirmasi tapi produksinya belum dijalankan untuk barang ini — '
-            'pakai tombol "Mulai Produksi" di halaman SO ini.')
+    return ('SO sudah dikonfirmasi tapi SPK untuk barang ini belum terbit — '
+            'PPIC menerbitkannya dari menu Produksi > SPK per Batch.')
 
 
 def jejak_so(order):

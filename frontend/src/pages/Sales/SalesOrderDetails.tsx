@@ -6,11 +6,10 @@ import { useLanguage } from '../../contexts/LanguageContext';
 import { useGetSalesOrderQuery } from '../../services/api';
 import axiosInstance from '../../utils/axiosConfig';
 import toast from 'react-hot-toast';
-import { confirmDialog } from '../../components/ui';
 import { format } from 'date-fns/format'
 import DocumentGenerateButton from '../../components/DocumentGenerateButton';
 import JejakProduksiPanel from '../../components/JejakProduksiPanel';
-import ConfirmAndStartProductionModal from '../../components/Sales/ConfirmAndStartProductionModal';
+import ApproveSalesOrderModal from '../../components/Sales/ApproveSalesOrderModal';
 import {
   CalendarIcon,
   ClipboardDocumentListIcon,
@@ -23,42 +22,12 @@ import {
   UserIcon
 } from '@heroicons/react/24/outline';
 
-interface ConfirmWarning {
-  product_name: string;
-  shortage: number;
-}
-interface ConfirmResult {
-  message: string;
-  created: { product_id: number; wo_number: string }[];
-  failed_items: { product_name: string; reason: string }[];
-  warnings?: ConfirmWarning[];
-}
-
 const SalesOrderDetails: React.FC = () => {
   const { t } = useLanguage();
 
   const { id } = useParams<{ id: string }>();
   const { data: order, isLoading, error, refetch } = useGetSalesOrderQuery(id!);
-  const [isTriggeringProduction, setIsTriggeringProduction] = useState(false);
   const [showConfirmModal, setShowConfirmModal] = useState(false);
-
-  // Fallback pemulihan untuk kasus langka: SO nyangkut di status 'confirmed' tanpa
-  // produksi jalan (mis. endpoint confirm lama dipanggil terpisah dari luar UI ini).
-  // confirm-and-start-production tidak bisa dipakai di sini karena butuh status
-  // 'draft' - jadi panggil langsung trigger-complete (cuma bagian produksinya saja).
-  const handleTriggerProductionOnly = async () => {
-    if (!(await confirmDialog('SO ini sudah confirmed tapi belum ada SPK. Mulai produksi sekarang?'))) return;
-    setIsTriggeringProduction(true);
-    try {
-      const res = await axiosInstance.post(`/api/workflow-complete/sales-order/${id}/trigger-complete`);
-      toast.success(res.data?.message || 'Produksi dimulai');
-      refetch();
-    } catch (err: any) {
-      toast.error(err.response?.data?.error || 'Gagal memulai produksi');
-    } finally {
-      setIsTriggeringProduction(false);
-    }
-  };
 
   if (isLoading) {
     return (
@@ -539,12 +508,7 @@ const SalesOrderDetails: React.FC = () => {
         <div className="flex flex-wrap gap-3">
           {order.status === 'draft' && (
             <button className="btn-primary" onClick={() => setShowConfirmModal(true)}>
-              Confirm & Mulai Produksi
-            </button>
-          )}
-          {order.status === 'confirmed' && (
-            <button className="btn-primary" onClick={handleTriggerProductionOnly} disabled={isTriggeringProduction}>
-              {isTriggeringProduction ? 'Memproses...' : 'Mulai Produksi (SO sudah confirmed, belum jalan produksinya)'}
+              Setujui
             </button>
           )}
           {order.status !== 'draft' && (
@@ -562,7 +526,7 @@ const SalesOrderDetails: React.FC = () => {
       </div>
 
       {showConfirmModal && (
-        <ConfirmAndStartProductionModal
+        <ApproveSalesOrderModal
           orderId={id!}
           orderNumber={order.order_number}
           itemCount={order.items?.length || 0}

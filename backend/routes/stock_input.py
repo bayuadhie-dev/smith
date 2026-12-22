@@ -15,6 +15,40 @@ from utils.finance_helpers import manual_stock_unit_cost, post_manual_stock_infl
 
 stock_input_bp = Blueprint('stock_input', __name__)
 
+
+def _product_lot(product_id, location_id, batch_number, expiry_date, user_id):
+    """Stock row for one product batch at one location, created when missing.
+
+    Products used to share a single row per location whatever batch was typed,
+    so the number never reached the delivery note or the invoice and different
+    batches were mixed. The QC status is part of the key: newly entered goods
+    must not be added to a row that QC has already released."""
+    from utils.inventory_helpers import resolve_initial_stock_status
+    product = db.session.get(Product, product_id)
+    if not product:
+        raise ValueError('Produk tidak ditemukan')
+    batch = (batch_number or '').strip() or None
+    expiry = date.fromisoformat(str(expiry_date)[:10]) if expiry_date else None
+    status = resolve_initial_stock_status('available', product=product)
+    query = Inventory.query.filter_by(product_id=product_id, location_id=location_id,
+                                      stock_status=status, is_active=True)
+    query = (query.filter(Inventory.batch_number == batch) if batch
+             else query.filter(func.coalesce(Inventory.batch_number, '') == ''))
+    lot = query.with_for_update().first()
+    if not lot:
+        lot = Inventory(product_id=product_id, location_id=location_id, batch_number=batch,
+                        stock_status=status, expiry_date=expiry, quantity_on_hand=0,
+                        quantity_reserved=0, quantity_available=0, min_stock_level=0,
+                        max_stock_level=0, is_active=True, created_by=user_id)
+        db.session.add(lot)
+        db.session.flush()
+    elif expiry and lot.expiry_date and lot.expiry_date != expiry:
+        raise ValueError(f'Batch {batch or "tanpa nomor"} sudah tercatat dengan kedaluwarsa '
+                         f'{lot.expiry_date:%d-%m-%Y}, berbeda dengan yang diisi')
+    elif expiry:
+        lot.expiry_date = expiry
+    return lot
+
 @stock_input_bp.route('/stock-input', methods=['POST'])
 @jwt_required()
 @require_permission('inventory.create')
@@ -56,26 +90,8 @@ def create_stock_input():
             # Get or create inventory record
             inventory = None
             if product_id:
-                inventory = Inventory.query.filter_by(
-                    product_id=product_id,
-                    location_id=item_data['location_id']
-                ).first()
-                
-                if not inventory:
-                    # Create new inventory record for product
-                    inventory = Inventory(
-                        product_id=product_id,
-                        location_id=item_data['location_id'],
-                        quantity_on_hand=0,
-                        quantity_reserved=0,
-                        quantity_available=0,
-                        min_stock_level=0,
-                        max_stock_level=0,
-                        is_active=True,
-                        created_by=user_id
-                    )
-                    db.session.add(inventory)
-                    db.session.flush()
+                inventory = _product_lot(product_id, item_data['location_id'], item_data.get('batch_number'),
+                                         item_data.get('expiry_date'), user_id)
             
             elif material_id:
                 inventory = Inventory.query.filter_by(
@@ -120,7 +136,7 @@ def create_stock_input():
                 to_location_id=item_data['location_id'],
                 reference_number=reference_number,
                 reference_type='manual_input',
-                batch_number=item_data.get('batch_number', ''),
+                batch_number=inventory.batch_number if product_id else item_data.get('batch_number', ''),
                 notes=item_data.get('notes', ''),
                 unit_cost=manual_stock_unit_cost(product_id, material_id) or None,
                 created_by=user_id
@@ -143,6 +159,9 @@ def create_stock_input():
             'movement_date': movement_date.isoformat()
         }), 201
         
+    except ValueError as e:
+        db.session.rollback()
+        return error_response(str(e)), 400
     except Exception as e:
         db.session.rollback()
         return error_response(str(e)), 500
@@ -289,23 +308,8 @@ def quick_stock_add():
         # Get or create inventory record
         inventory = None
         if product_id:
-            inventory = Inventory.query.filter_by(
-                product_id=product_id,
-                location_id=data['location_id']
-            ).first()
-            
-            if not inventory:
-                inventory = Inventory(
-                    product_id=product_id,
-                    location_id=data['location_id'],
-                    quantity_on_hand=0,
-                    quantity_reserved=0,
-                    quantity_available=0,
-                    is_active=True,
-                    created_by=user_id
-                )
-                db.session.add(inventory)
-                db.session.flush()
+            inventory = _product_lot(product_id, data['location_id'], data.get('batch_number'),
+                                     data.get('expiry_date'), user_id)
         
         elif material_id:
             inventory = Inventory.query.filter_by(
@@ -342,7 +346,7 @@ def quick_stock_add():
             to_location_id=data['location_id'],
             reference_number=reference_number,
             reference_type='quick_add',
-            batch_number=data.get('batch_number', ''),
+            batch_number=inventory.batch_number if product_id else data.get('batch_number', ''),
             notes=data.get('notes', 'Quick add via API'),
             unit_cost=manual_stock_unit_cost(product_id, material_id) or None,
             created_by=user_id
@@ -356,6 +360,9 @@ def quick_stock_add():
             'new_stock_level': float(inventory.quantity_on_hand)
         }), 201
         
+    except ValueError as e:
+        db.session.rollback()
+        return error_response(str(e)), 400
     except Exception as e:
         db.session.rollback()
         return error_response(str(e)), 500

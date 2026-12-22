@@ -83,6 +83,13 @@ def apply_workflow_side_effect(workflow, action, user_id):
 
                         adj_qty = float(adj.adjustment_quantity)
                         adj_direction = 'in' if adj_qty >= 0 else 'out'  # TODO: verify direction
+                        # The journal posts this value; the ledger has to carry it too, because
+                        # shipments read their COGS from the last incoming movement of the batch.
+                        if adj.total_cost_impact is not None:
+                            adj_total = abs(float(adj.total_cost_impact))
+                        else:
+                            adj_total = abs(adj_qty) * float(adj.unit_cost or 0)
+                        adj_unit = adj_total / abs(adj_qty) if adj_qty else 0
                         movement = record_inventory_transaction(
                             transaction_type='adjustment',
                             direction=adj_direction,
@@ -95,6 +102,8 @@ def apply_workflow_side_effect(workflow, action, user_id):
                             reference_type='inventory_adjustment',
                             reference_id=adj.id,
                             batch_number=adj.batch_number,
+                            unit_cost=round(adj_unit, 4) or None,
+                            total_cost=round(adj_total, 2) or None,
                             notes=f'Penyesuaian stok - {adj.adjustment_number}',
                             created_by=user_id
                         )

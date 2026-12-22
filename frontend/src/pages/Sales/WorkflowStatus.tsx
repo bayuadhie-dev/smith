@@ -198,7 +198,7 @@ const WorkflowStatus: React.FC = () => {
         <div className="bg-white dark:bg-gray-800 shadow rounded-lg p-6 text-center text-gray-500 dark:text-gray-400">
           Belum ada SPK/QC/Pengiriman/Invoice untuk SO ini.
           {workflowData.sales_order.status === 'draft' && (
-            <> SO ini masih draft — buka <Link to={`/app/sales/orders/${id}`} className="text-blue-600 dark:text-blue-400 underline">halaman Sales Order</Link> untuk Confirm &amp; Mulai Produksi.</>
+            <> SO ini masih draft — buka <Link to={`/app/sales/orders/${id}`} className="text-blue-600 dark:text-blue-400 underline">halaman Sales Order</Link> untuk menyetujuinya.</>
           )}
         </div>
       )}

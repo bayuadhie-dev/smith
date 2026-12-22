@@ -21,7 +21,7 @@ import LoadingSpinner from '../../components/Common/LoadingSpinner';
 import axiosInstance from '../../utils/axiosConfig';
 import toast from 'react-hot-toast';
 import { confirmDialog } from '../../components/ui';
-import ConfirmAndStartProductionModal from '../../components/Sales/ConfirmAndStartProductionModal';
+import ApproveSalesOrderModal from '../../components/Sales/ApproveSalesOrderModal';
 import ImportCustomerPOModal from '../../components/Sales/ImportCustomerPOModal';
 import { useListTools, type ListColumn } from '../../hooks/useListTools';
 import { ListToolbar, SortTh } from '../../components/ui/ListTools';
@@ -325,7 +325,7 @@ const SalesOrderListUpgraded: React.FC = () => {
                         {order.status === 'draft' && (
                           <button
                             onClick={() => setApprovingOrder(order)}
-                            title="Setujui dan mulai produksi"
+                            title="Setujui, tanpa membuat SPK"
                             className="inline-flex items-center gap-1 px-2 py-1 text-xs font-medium text-white bg-emerald-600 rounded-lg hover:bg-emerald-700"
                           >
                             <CheckCircleIcon className="h-4 w-4" />
@@ -411,7 +411,7 @@ const SalesOrderListUpgraded: React.FC = () => {
       {showPoImport && <ImportCustomerPOModal onClose={() => { setShowPoImport(false); refetch() }} />}
 
       {approvingOrder && (
-        <ConfirmAndStartProductionModal
+        <ApproveSalesOrderModal
           orderId={approvingOrder.id}
           orderNumber={approvingOrder.order_number}
           itemCount={approvingOrder.item_count}

@@ -217,5 +217,5 @@ def test_spk_dibatalkan_tidak_dianggap_menutupi_qty_pesanan(client, auth_headers
     j = client.get(f'/api/production/jejak-so/{o.id}', headers=auth_headers).get_json()
 
     assert j['belum_jadi_spk'][0]['qty_belum_spk'] == 200.0
-    assert 'Mulai Produksi' in j['belum_jadi_spk'][0]['sebab'] \
+    assert 'SPK per Batch' in j['belum_jadi_spk'][0]['sebab'] \
         or 'BOM aktif' in j['belum_jadi_spk'][0]['sebab']
