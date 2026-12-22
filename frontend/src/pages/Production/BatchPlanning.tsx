@@ -17,6 +17,8 @@ interface Batch {
   id: number;
   batch_number: string;
   admin_closed?: boolean;
+  nomor_spk?: string | null;
+  jenis_spk?: string | null;
   work_order_id: number;
   wo_number: string | null;
   machine_id: number;
@@ -790,6 +792,7 @@ const BatchPlanning: React.FC = () => {
                     </div>
                   ) : (
                     <div className="flex items-center gap-1">
+                      {b.nomor_spk && <span className="mr-1 text-xs font-medium text-gray-600 dark:text-gray-300">{b.nomor_spk}</span>}
                       <span className="font-mono">{b.batch_number}</span>
                       <button onClick={() => startEditNumber(b)} title="Edit nomor batch" className="text-gray-400 hover:text-blue-600">
                         <Pencil className="w-3 h-3" />
@@ -806,7 +809,7 @@ const BatchPlanning: React.FC = () => {
                   <div>{b.wo_number}</div>
                   <div className="text-gray-400 text-xs">{b.product_code} {b.product_name}</div>
                   {['approved', 'in_progress', 'completed'].includes(b.status) && !b.admin_closed && (
-                    <Link to={`/app/production/work-orders/${b.work_order_id}/input?batch=${b.id}`}
+                    <Link to={b.jenis_spk ? `/app/production/spk/${b.id}/hasil` : `/app/production/work-orders/${b.work_order_id}/input?batch=${b.id}`}
                       className="mt-1 inline-block rounded bg-emerald-700 px-2 py-0.5 text-xs font-medium text-white hover:bg-emerald-800">
                       Input hasil
                     </Link>

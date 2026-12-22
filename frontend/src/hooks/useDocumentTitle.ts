@@ -5,6 +5,12 @@ import { useGetCompanyPublicQuery } from '../services/api'
 const ROUTE_TITLES: Record<string, string> = {
   '/app/dashboard': 'Dashboard',
   '/app/production/work-orders': 'SPK',
+  '/app/production/spk/terbitkan': 'Terbitkan SPK',
+  '/app/production/spk/setelan': 'Setelan Produksi',
+  '/app/production/spk/laporan': 'Laporan Konfirmasi SPK',
+  '/app/production/spk': 'SPK dan Batch',
+  '/app/warehouse/terima-barang-jadi': 'Terima Barang Jadi',
+  '/app/quality/release-batch': 'Release Barang Jadi',
   '/app/production/input': 'Input Produksi',
   '/app/production/daily-controller': 'Daily Controller',
   '/app/production/live-monitoring': 'Live Monitoring',
@@ -121,6 +127,8 @@ export const getPageTitle = (pathname: string): string => {
     if (pathname.startsWith(route + '/')) {
       // Extract ID or action from path
       const suffix = pathname.replace(route + '/', '')
+      if (/^\d+\/hasil$/.test(suffix)) return 'Isi Hasil SPK'
+      if (/^\d+\/tutup$/.test(suffix)) return 'Tutup Batch'
       if (suffix.match(/^\d+$/)) {
         return `${title} #${suffix}`
       }

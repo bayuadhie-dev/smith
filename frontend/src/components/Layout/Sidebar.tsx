@@ -279,6 +279,7 @@ function SidebarContent({ collapsed = false, onToggleCollapse }: { collapsed?: b
               name: 'Transaksi', icon: ArrowsRightLeftIcon, isSubMenu: true, subChildren: [
                 { name: 'Permintaan Barang', href: '/app/warehouse/material-issues' },
                 { name: 'Pemindahan & Penerimaan Barang', href: '/app/warehouse/transfers' },
+                { name: 'Terima Barang Jadi', href: '/app/warehouse/terima-barang-jadi' },
                 { name: 'Pemakaian Barang', href: '/app/production/material-usages' },
                 { name: 'Pengembalian Barang ke Gudang', href: '/app/production/material-returns/new' },
               ]
@@ -323,6 +324,14 @@ function SidebarContent({ collapsed = false, onToggleCollapse }: { collapsed?: b
           permission: 'production',
           children: [
             { name: 'Dashboard', href: '/app/production', icon: PresentationChartLineIcon },
+            {
+              name: 'SPK per Batch', icon: ClipboardDocumentListIcon, isSubMenu: true, subChildren: [
+                { name: 'SPK dan Batch', href: '/app/production/spk' },
+                { name: 'Terbitkan SPK', href: '/app/production/spk/terbitkan' },
+                { name: 'Laporan Konfirmasi SPK', href: '/app/production/spk/laporan' },
+                { name: 'Setelan Produksi', href: '/app/production/spk/setelan' },
+              ]
+            },
             { name: 'SPK', description: 'Surat Perintah Kerja (Work Order)', href: '/app/production/work-orders', icon: ClipboardDocumentListIcon, permission: 'work_orders' },
             { name: 'Roll Spunlace', href: '/app/production/rolls', icon: ArrowPathIcon },
             // Tutup Batch dulu hanya bisa dicapai dari tautan di halaman Tutup
@@ -422,6 +431,7 @@ function SidebarContent({ collapsed = false, onToggleCollapse }: { collapsed?: b
             { name: 'QC Barang Masuk', href: '/app/quality/incoming', icon: ArrowDownTrayIcon },
             { name: 'QC Dalam Proses', href: '/app/quality/in-process', icon: CogIcon },
             { name: 'QC Barang Jadi', href: '/app/quality/finish-good', icon: ClipboardDocumentCheckIcon },
+            { name: 'Release Barang Jadi', href: '/app/quality/release-batch', icon: ClipboardDocumentCheckIcon },
             { name: 'Ubah Status Batch', href: '/app/quality/batch-status', icon: ArrowPathIcon },
             { name: 'Analisa Mutu', href: '/app/quality/analytics', icon: ChartPieIcon },
             { name: 'SPC (Kendali Proses)', description: 'Statistical Process Control', href: '/app/quality/spc', icon: ChartBarIcon },

@@ -59,6 +59,13 @@ const routeLabels: Record<string, string> = {
   // Production
   'production': 'Production',
   'work-orders': 'SPK',
+  spk: 'SPK dan Batch',
+  terbitkan: 'Terbitkan SPK',
+  setelan: 'Setelan Produksi',
+  hasil: 'Isi Hasil',
+  tutup: 'Tutup Batch',
+  'terima-barang-jadi': 'Terima Barang Jadi',
+  'release-batch': 'Release Barang Jadi',
   'scheduling': 'Jadwal Mingguan',
   'mrp': 'MRP',
   'demand-planning': 'Demand Planning',

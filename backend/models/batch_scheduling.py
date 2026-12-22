@@ -109,6 +109,19 @@ class ProductionBatch(db.Model):
 
     id = db.Column(db.Integer, primary_key=True)
     batch_number = db.Column(db.String(50), unique=True, nullable=False, index=True)  # R8 format, auto-generated, editable anytime (R11)
+    # 1 SPK = 1 batch (WO/EPD/2612001-1). Until production fills in the real batch
+    # number, batch_number holds nomor_spk as a placeholder.
+    nomor_spk = db.Column(db.String(120), nullable=True, index=True)
+    # produksi / trial / validasi / development. NULL = batch from the legacy
+    # batch planning flow; everything per-batch (utils/hasil_batch.py) keys off this.
+    jenis_spk = db.Column(db.String(20), nullable=True, index=True)
+    sales_order_id = db.Column(db.Integer, db.ForeignKey('sales_orders.id'), nullable=True)
+    isi_karton = db.Column(db.Integer, nullable=True)  # packs per carton at issue time
+    karton = db.Column(db.Integer, nullable=True)  # target cartons
+    larutan = db.Column(db.Numeric(15, 4), nullable=True)  # solution made: always one full tank
+    larutan_per_karton = db.Column(db.Numeric(15, 6), nullable=True)
+    expiry_date = db.Column(db.Date, nullable=True)
+    draft_konsumsi = db.Column(db.JSON, nullable=True)  # "Simpan sementara" on the closing screen
     work_order_id = db.Column(db.Integer, db.ForeignKey('work_orders.id'), nullable=False)
     machine_id = db.Column(db.Integer, db.ForeignKey('machines.id'), nullable=False)
     recipe_id = db.Column(db.Integer, db.ForeignKey('production_recipes.id'), nullable=False)
@@ -146,6 +159,7 @@ class ProductionBatch(db.Model):
     work_order = db.relationship('WorkOrder')
     machine = db.relationship('Machine')
     recipe = db.relationship('ProductionRecipe')
+    sales_order = db.relationship('SalesOrder')
     spk_document = db.relationship('Document', foreign_keys=[spk_document_id])
     approved_by_user = db.relationship('User', foreign_keys=[approved_by])
     created_by_user = db.relationship('User', foreign_keys=[created_by])

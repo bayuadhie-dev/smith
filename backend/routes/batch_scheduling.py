@@ -637,7 +637,7 @@ def buat_batch_spk(id):
         db.session.commit()
         return jsonify({
             'message': f'{len(dibuat)} batch dibuat.',
-            'batches': [{'id': b.id, 'batch_number': b.batch_number,
+            'batches': [{'id': b.id, 'batch_number': b.batch_number, 'nomor_spk': b.nomor_spk,
                          'scheduled_date': b.scheduled_date.isoformat(),
                          'shift_number': b.shift_number,
                          'planned_qty': float(b.planned_qty)} for b in dibuat],
@@ -671,6 +671,9 @@ def get_batches():
             query = query.filter_by(machine_id=machine_id)
         if work_order_id:
             query = query.filter_by(work_order_id=work_order_id)
+        else:
+            # SPK per batch punya layarnya sendiri (SPK dan Batch).
+            query = query.filter(ProductionBatch.jenis_spk.is_(None))
         batches = query.order_by(ProductionBatch.scheduled_date, ProductionBatch.machine_id, ProductionBatch.shift_number, ProductionBatch.sequence_in_shift).all()
         # ?bahan=1: kecukupan bahan tiap batch draft, sudah memperhitungkan batch
         # draft lain yang antre di depannya (lihat utils/batch_material_outlook.py).
@@ -683,6 +686,8 @@ def get_batches():
             'batches': [{
                 'id': b.id,
                 'batch_number': b.batch_number,
+                'nomor_spk': b.nomor_spk,
+                'jenis_spk': b.jenis_spk,
                 'work_order_id': b.work_order_id,
                 'wo_number': b.work_order.wo_number if b.work_order else None,
                 'machine_id': b.machine_id,
@@ -748,6 +753,7 @@ def get_batches_available_for_shift():
             ProductionBatch.machine_id == machine_id,
             ProductionBatch.scheduled_date <= target_date,
             ProductionBatch.scheduled_date >= target_date - timedelta(days=30),
+            ProductionBatch.jenis_spk.is_(None),
             ProductionBatch.status.in_(['approved', 'in_progress']),
         ).order_by(ProductionBatch.scheduled_date, ProductionBatch.shift_number,
                    ProductionBatch.sequence_in_shift).all()
@@ -775,6 +781,8 @@ def get_batches_available_for_shift():
                 'scheduled_date': b.scheduled_date.isoformat() if b.scheduled_date else None,
                 'shift_number': b.shift_number,
                 'batch_number': b.batch_number,
+                'nomor_spk': b.nomor_spk,
+                'jenis_spk': b.jenis_spk,
                 'work_order_id': b.work_order_id,
                 'wo_number': b.work_order.wo_number if b.work_order else None,
                 'product_id': b.recipe.product_id if b.recipe else None,
@@ -802,6 +810,9 @@ def reschedule_batch(id):
         batch = ProductionBatch.query.get(id)
         if not batch:
             return jsonify({'error': 'Batch tidak ditemukan'}), 404
+        if batch.jenis_spk:
+            from utils.hasil_batch import PESAN_LAYAR_SPK
+            return jsonify({'error': PESAN_LAYAR_SPK}), 409
         if batch.status != 'draft':
             return jsonify({'error': f'Batch berstatus "{batch.status}" tidak bisa digeser jadwalnya. Cuma batch draft yang boleh.'}), 400
 
@@ -870,7 +881,7 @@ def approve_batches():
             if not batch:
                 errors.append({'batch_id': batch_id, 'error': 'Batch tidak ditemukan'})
                 continue
-            if batch.status != 'draft':
+            if batch.jenis_spk or batch.status != 'draft':
                 errors.append({'batch_id': batch_id, 'error': f'Status batch sudah "{batch.status}", tidak bisa di-approve lagi'})
                 continue
 
@@ -889,6 +900,7 @@ def approve_batches():
             approved.append({
                 'batch_id': batch.id,
                 'batch_number': batch.batch_number,
+                'nomor_spk': batch.nomor_spk,
                 'spk_document_id': document.id,
                 'staging_material_issue_id': staging_material_issue_id,
                 'staging_skipped_reason': staging_skipped_reason,
@@ -913,6 +925,9 @@ def edit_batch_number(id):
         batch = ProductionBatch.query.get(id)
         if not batch:
             return jsonify({'error': 'Batch tidak ditemukan'}), 404
+        if batch.jenis_spk:
+            from utils.hasil_batch import PESAN_LAYAR_SPK
+            return jsonify({'error': PESAN_LAYAR_SPK}), 409
 
         data = request.get_json() or {}
         new_number = (data.get('batch_number') or '').strip()
@@ -964,6 +979,9 @@ def reprint_spk(id):
         batch = ProductionBatch.query.get(id)
         if not batch:
             return jsonify({'error': 'Batch tidak ditemukan'}), 404
+        if batch.jenis_spk:
+            from utils.hasil_batch import PESAN_LAYAR_SPK
+            return jsonify({'error': PESAN_LAYAR_SPK}), 409
         if batch.status not in ('approved', 'in_progress', 'completed'):
             return jsonify({'error': 'Batch ini belum di-approve, belum ada SPK untuk dicetak ulang.'}), 400
 

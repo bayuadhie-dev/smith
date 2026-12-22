@@ -10,7 +10,7 @@ import { useUrlFilter } from '../../hooks/useUrlState'
 
 interface Row {
   id: number; usage_number: string; usage_date: string; wo_number: string | null
-  from_label: string | null; total_cost: number; status: string
+  from_label: string | null; total_cost: number; status: string; tujuan?: string
   created_by_name: string | null; journal_number: string | null
 }
 
@@ -91,6 +91,7 @@ export default function MaterialUsageList() {
                 <tr key={r.id} className="hover:bg-gray-50 dark:hover:bg-gray-700/40">
                   <td className="whitespace-nowrap px-4 py-2.5 text-sm font-medium">
                     <Link to={`/app/production/material-usages/${r.id}`} className="text-emerald-700 hover:underline dark:text-emerald-400">{r.usage_number}</Link>
+                    {r.tujuan === 'development' && <span className="ml-2 rounded bg-violet-100 px-1.5 py-0.5 text-xs text-violet-800 dark:bg-violet-900/40 dark:text-violet-300">development</span>}
                   </td>
                   <td className="whitespace-nowrap px-4 py-2.5 text-sm text-gray-600 dark:text-gray-300">{fmtDate(r.usage_date)}</td>
                   <td className="px-4 py-2.5 text-sm text-gray-700 dark:text-gray-200">{r.wo_number || '-'}</td>

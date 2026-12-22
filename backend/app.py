@@ -918,6 +918,8 @@ def create_app(config_class=Config):
     # Pemakaian Barang: produksi mencatat bahan yang benar-benar dipakai dari
     # Area Produksi - di sinilah jurnal Dr BDP / Cr Persediaan (2026-12-10).
     app.register_blueprint(material_usage_bp, url_prefix='/api/material-usages')
+    from routes.spk_batch import spk_batch_bp
+    app.register_blueprint(spk_batch_bp, url_prefix='/api/spk-batch')
     from routes.bank_transfer import bank_transfer_bp
     app.register_blueprint(bank_transfer_bp, url_prefix='/api/finance/bank-transfers')
 

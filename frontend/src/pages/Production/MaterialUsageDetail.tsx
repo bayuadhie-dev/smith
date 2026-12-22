@@ -45,7 +45,8 @@ export default function MaterialUsageDetail() {
         eyebrow="PRODUKSI · PEMAKAIAN BAHAN"
         title={u.usage_number}
         subtitle={`${tgl(u.usage_date)} · dipakai dari ${u.from_label || '-'}`
-          + (u.wo_number ? ` · SPK ${u.wo_number}` : '')}
+          + (u.wo_number ? ` · SPK ${u.wo_number}` : '')
+          + (u.tujuan === 'development' ? ' · Development (beban R&D)' : '')}
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${st.cls}`}>{st.label}</span>

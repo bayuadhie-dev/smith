@@ -53,9 +53,10 @@ class Inventory(db.Model):
     product_id = db.Column(db.Integer, db.ForeignKey('products.id', ondelete='CASCADE'), nullable=True)
     material_id = db.Column(db.Integer, db.ForeignKey('materials.id', ondelete='CASCADE'), nullable=True)
     location_id = db.Column(db.Integer, db.ForeignKey('warehouse_locations.id', ondelete='CASCADE'), nullable=False)
-    quantity_on_hand = db.Column(db.Numeric(15, 2), nullable=False, default=0)
-    quantity_reserved = db.Column(db.Numeric(15, 2), nullable=False, default=0)
-    quantity_available = db.Column(db.Numeric(15, 2), nullable=False, default=0)
+    # 4 decimals: chemicals are weighed in grams while stocked in KG (0.085 KG per batch).
+    quantity_on_hand = db.Column(db.Numeric(18, 4), nullable=False, default=0)
+    quantity_reserved = db.Column(db.Numeric(18, 4), nullable=False, default=0)
+    quantity_available = db.Column(db.Numeric(18, 4), nullable=False, default=0)
     min_stock_level = db.Column(db.Numeric(15, 2), nullable=False, default=0)
     max_stock_level = db.Column(db.Numeric(15, 2), nullable=False, default=0)
     batch_number = db.Column(db.String(100), nullable=True, index=True)

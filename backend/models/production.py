@@ -347,6 +347,8 @@ class WorkOrder(db.Model):
     sales_order_id = db.Column(db.Integer, db.ForeignKey('sales_orders.id'), nullable=True)
     parent_wo_id = db.Column(db.Integer, db.ForeignKey('work_orders.id'), nullable=True)  # SPK FG induk (paket Ingredient/WIP/WASTE)
     package_role = db.Column(db.String(20), nullable=True)  # ingredient, wip, wipc, wipp, waste
+    kode_bagian = db.Column(db.String(10), nullable=True)  # EPD/CVT - nomor SPK WO/<bagian>/<YYMM><urut>
+    jenis_spk = db.Column(db.String(20), nullable=True)  # lihat ProductionBatch.jenis_spk
     
     # Quantity & UOM
     quantity = db.Column(db.Numeric(15, 2), nullable=False)
@@ -409,18 +411,27 @@ class ProductionRecord(db.Model):
     uom = db.Column(db.String(20), nullable=False)
     downtime_minutes = db.Column(db.Integer, default=0)
     notes = db.Column(db.Text, nullable=True)
-    # Input per batch (2026-12-21): batch, Pemakaian Barang yang memotong Area Produksi,
-    # nilai barang jadi karantina; status 'cancelled' kalau isiannya dibatalkan.
+    # Isian per batch; status 'cancelled' kalau isiannya dibatalkan.
     production_batch_id = db.Column(db.Integer, db.ForeignKey('production_batches.id'), nullable=True, index=True)
     shift_production_id = db.Column(db.Integer, nullable=True)
-    material_usage_id = db.Column(db.Integer, db.ForeignKey('material_usages.id'), nullable=True)
-    nilai_barang_jadi = db.Column(db.Numeric(18, 2), nullable=True)
     status = db.Column(db.String(20), nullable=False, default='posted', server_default='posted')
+    # Per-shift output of a batch SPK (utils/hasil_batch.py). Machine output only
+    # drives efficiency; cartons x packs per carton is what enters stock.
+    karton = db.Column(db.Integer, nullable=True)
+    output_mesin = db.Column(db.Numeric(15, 2), nullable=True)
+    speed = db.Column(db.Numeric(15, 2), nullable=True)
+    jam_shift = db.Column(db.Numeric(5, 2), nullable=True)
+    kapasitas_per_jam = db.Column(db.Numeric(15, 2), nullable=True)
+    efisiensi = db.Column(db.Numeric(7, 2), nullable=True)
+    shift_leader = db.Column(db.String(150), nullable=True)
+    operator_nama = db.Column(db.String(300), nullable=True)
+    jumlah_orang = db.Column(db.Integer, nullable=True)
+    downtime_rinci = db.Column(db.JSON, nullable=True)  # [{kategori, keterangan, frekuensi, menit, no_wo}]
+    created_by = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
     created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
     
     # Relationships
-    materials = db.relationship('ProductionRecordMaterial', cascade='all, delete-orphan', lazy='selectin')
     work_order = db.relationship('WorkOrder', back_populates='production_records')
     product = db.relationship('Product')
     machine = db.relationship('Machine', back_populates='production_records')
@@ -429,32 +440,6 @@ class ProductionRecord(db.Model):
     __table_args__ = (
         db.Index('idx_production_date', 'production_date'),
     )
-
-class ProductionRecordMaterial(db.Model):
-    """Pemakaian satu bahan BOM pada satu isian produksi per batch.
-
-    teoritis = Grade A x BOM per pack; aktual = yang diisi admin (dan yang
-    dipotong dari Area Produksi); waste = aktual - teoritis.
-    """
-    __tablename__ = 'production_record_materials'
-
-    id = db.Column(db.Integer, primary_key=True)
-    production_record_id = db.Column(db.Integer, db.ForeignKey('production_records.id', ondelete='CASCADE'),
-                                     nullable=False, index=True)
-    material_id = db.Column(db.Integer, db.ForeignKey('materials.id'), nullable=True)
-    product_id = db.Column(db.Integer, db.ForeignKey('products.id'), nullable=True)
-    nama = db.Column(db.String(255), nullable=False)
-    uom = db.Column(db.String(20), nullable=True)
-    per_pack = db.Column(db.Numeric(20, 10), nullable=False, default=0)
-    teoritis = db.Column(db.Numeric(18, 4), nullable=False, default=0)
-    aktual = db.Column(db.Numeric(18, 4), nullable=False, default=0)
-    waste = db.Column(db.Numeric(18, 4), nullable=False, default=0)
-    biaya = db.Column(db.Numeric(18, 2), nullable=False, default=0)
-
-    def to_dict(self):
-        return {'material_id': self.material_id, 'product_id': self.product_id, 'nama': self.nama, 'uom': self.uom,
-                'per_pack': float(self.per_pack or 0), 'teoritis': float(self.teoritis or 0),
-                'aktual': float(self.aktual or 0), 'waste': float(self.waste or 0), 'biaya': float(self.biaya or 0)}
 
 
 class ProductionSchedule(db.Model):

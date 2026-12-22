@@ -107,6 +107,11 @@ def update_batch_status(inventory_id):
     old_status = inv.stock_status
     if old_status == new_status:
         return jsonify({'error': 'Status baru sama dengan status saat ini'}), 400
+    if new_status not in ('quarantine', 'reject', 'rejected'):
+        from utils.hasil_batch import alasan_tolak_release
+        tolak = alasan_tolak_release(inv)
+        if tolak:
+            return jsonify({'error': tolak}), 409
 
     user_id = get_jwt_identity()
     inv.stock_status = new_status

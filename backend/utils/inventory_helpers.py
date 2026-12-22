@@ -262,6 +262,12 @@ def apply_qc_disposition_splits(inventory_id, splits, user_id, reference_type=No
     if not splits:
         raise ValueError('No disposition splits provided')
 
+    if any(s.get('status') not in ('quarantine', 'reject', 'rejected') for s in splits):
+        from utils.hasil_batch import alasan_tolak_release
+        tolak = alasan_tolak_release(source)
+        if tolak:
+            raise ValueError(tolak)
+
     total_requested = 0.0
     for split in splits:
         status = split.get('status')

@@ -24,7 +24,11 @@ export default function MaterialUsageForm() {
   // Kimia dipakai langsung dari gudangnya, tidak lewat staging - jadi isiannya
   // bukan cuma area produksi (keputusan pemilik 2026-12-11).
   const [gudangKimia, setGudangKimia] = useState<Area[]>([])
-  const [sumber, setSumber] = useState<'area' | 'kimia'>('area')
+  // Development (sampel stabilitas, trial): langsung ke beban R&D, boleh dari stok
+  // barang jadi, terpisah dari biaya produksi (pemilik 2026-12-21).
+  const [gudangDev, setGudangDev] = useState<Area[]>([])
+  const [sumber, setSumber] = useState<'area' | 'kimia' | 'development'>(params.get('tujuan') === 'development' ? 'development' : 'area')
+  const development = sumber === 'development'
   const [spks, setSpks] = useState<Spk[]>([])
   const [memuatPilihan, setMemuatPilihan] = useState(true)
 
@@ -45,10 +49,11 @@ export default function MaterialUsageForm() {
         const a: Area[] = r.data.area_produksi || []
         setAreas(a)
         setGudangKimia(r.data.gudang_kimia || [])
+        setGudangDev(r.data.gudang_development || [])
         setSpks(r.data.work_orders || [])
         // Satu area saja: langsung dipilih, tidak ada gunanya menyuruh memilih
         // dari daftar berisi satu baris.
-        if (a.length === 1) setArea(String(a[0].id))
+        if (a.length === 1 && params.get('tujuan') !== 'development') setArea(String(a[0].id))
       })
       .catch(() => showError('Daftar area produksi gagal dimuat'))
       .finally(() => setMemuatPilihan(false))
@@ -58,11 +63,11 @@ export default function MaterialUsageForm() {
   useEffect(() => {
     if (!area) { setStok([]); setQty({}); return }
     setMemuatStok(true)
-    axiosInstance.get(`/api/material-usages/stok/${area}`)
+    axiosInstance.get(`/api/material-usages/stok/${area}`, { params: development ? { tujuan: 'development' } : {} })
       .then((r) => { setStok(r.data.lines || []); setQty({}) })
       .catch((e: any) => showError(e?.response?.data?.error || 'Isi area produksi gagal dimuat'))
       .finally(() => setMemuatStok(false))
-  }, [area])
+  }, [area, development])
 
   const spkDipilih = useMemo(() => spks.find((s) => String(s.id) === spk) || null, [spks, spk])
   useEffect(() => { setBatch('') }, [spk])
@@ -74,7 +79,7 @@ export default function MaterialUsageForm() {
     () => terpakai.reduce((t, x) => t + x.q * (x.l.unit_cost || 0), 0), [terpakai])
 
   const submit = async () => {
-    if (!area) return showError('Pilih area produksi tempat bahannya dipakai')
+    if (!area) return showError(development ? 'Pilih gudang asal barangnya' : 'Pilih area produksi tempat bahannya dipakai')
     if (!terpakai.length) return showError('Isi jumlah pada bahan yang dipakai')
     const lebih = terpakai.find((x) => x.q > x.l.quantity + 0.0001)
     if (lebih) return showError(`${lebih.l.item_name}: di area ini hanya ada ${angka(lebih.l.quantity)} ${lebih.l.uom || ''}`)
@@ -82,6 +87,7 @@ export default function MaterialUsageForm() {
     try {
       const r = await axiosInstance.post('/api/material-usages', {
         from_location_id: Number(area), usage_date: tanggal,
+        tujuan: development ? 'development' : 'produksi',
         work_order_id: spk ? Number(spk) : undefined,
         production_batch_id: batch ? Number(batch) : undefined,
         notes,
@@ -125,7 +131,7 @@ export default function MaterialUsageForm() {
           <div>
             <label className={lbl}>Bahan diambil dari</label>
             <div className="mb-2 flex gap-2">
-              {([['area', 'Area Produksi'], ['kimia', 'Gudang Chemical']] as const).map(([k, t]) => (
+              {([['area', 'Area Produksi'], ['kimia', 'Gudang Chemical'], ['development', 'Development / sampel']] as const).map(([k, t]) => (
                 <button key={k} type="button"
                         onClick={() => { setSumber(k); setArea('') }}
                         className={`rounded-md border px-3 py-1.5 text-sm ${sumber === k
@@ -135,14 +141,16 @@ export default function MaterialUsageForm() {
             </div>
             <select className={sel} value={area} onChange={(e) => setArea(e.target.value)}>
               <option value="">Pilih...</option>
-              {(sumber === 'area' ? areas : gudangKimia).map((a) => (
+              {(sumber === 'area' ? areas : sumber === 'kimia' ? gudangKimia : gudangDev).map((a) => (
                 <option key={a.id} value={a.id}>
                   {a.label}{a.item_count > 0 ? ` — ${a.item_count} barang` : ' — kosong'}
                 </option>
               ))}
             </select>
             <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-              {sumber === 'kimia'
+              {development
+                ? 'Untuk sampel stabilitas, trial, validasi: boleh dari gudang mana pun termasuk barang jadi yang sudah dilepas QC. Biayanya langsung ke Biaya Research & Development, bukan ke produksi.'
+                : sumber === 'kimia'
                 ? 'Hanya bahan kimia yang boleh dipakai langsung dari gudang — kain dan kemasan diserahkan gudang dulu lewat Kirim Barang.'
                 : 'Kain dan kemasan dipakai dari area produksi, sesudah diterima dari gudang.'}
             </p>
@@ -247,9 +255,10 @@ export default function MaterialUsageForm() {
           <textarea className={sel} rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} />
         </div>
         <p className="text-xs text-gray-500 dark:text-gray-400">
-          Begitu disimpan, stoknya langsung berkurang di area produksi dan jurnalnya terbentuk
-          (Barang Dalam Proses bertambah, Persediaan berkurang). Salah catat dibetulkan dengan
-          membatalkan dokumennya, bukan dengan mengubah angkanya.
+          {development
+            ? 'Begitu disimpan, stoknya langsung berkurang dan jurnalnya terbentuk (Biaya Research & Development bertambah, Persediaan berkurang).'
+            : 'Begitu disimpan, stoknya langsung berkurang di area produksi dan jurnalnya terbentuk (Barang Dalam Proses bertambah, Persediaan berkurang).'}
+          {' '}Salah catat dibetulkan dengan membatalkan dokumennya, bukan dengan mengubah angkanya.
         </p>
         <div className="flex flex-wrap justify-end gap-2">
           <button type="button" onClick={() => navigate('/app/production/material-usages')}

@@ -12,7 +12,7 @@ from .sales import Customer, SalesOrder, SalesOrderCustomerPO, SalesOrderItem, F
 from .purchasing import Supplier, PurchaseOrder, PurchaseOrderItem, PurchaseOrderItemSchedule, GoodsReceivedNote, GRNItem, PurchaseReturn, PurchaseReturnItem, PurchaseRequisition, PRItem
 from .ews import EWSPrediction
 from .production import (
-    Machine, WorkOrder, ProductionRecord, ProductionRecordMaterial, BillOfMaterials, BOMItem, 
+    Machine, WorkOrder, ProductionRecord, BillOfMaterials, BOMItem, 
     ProductionSchedule, ShiftProduction, DowntimeRecord, WeeklyProductionPlan, 
     WeeklyProductionPlanItem, ProductChangeover, PackingList, PackingListItem,
     WIPStock, WIPStockMovement,
@@ -96,6 +96,7 @@ from .bank_transfer import BankTransfer
 from .production_roll import ProductionRoll
 from .petty_cash import PettyCashFund, PettyCashTransaction, PettyCashReplenishment, PettyCashCategoryAccount
 from .material_usage import MaterialUsage, MaterialUsageItem
+from .spk_batch import BatchClosing, BatchClosingItem, FGTransferOrder, MixingTank, ProductProductionSetting
 from .purchase_voucher import PurchaseVoucher, PurchaseVoucherAttachment, PurchaseVoucherItem
 from .spc import SPCParameter, SPCProductSpec, SPCSample, SPCMeasurement, SPCControlLimitHistory
 from .accurate import AccurateConfig, AccurateItemMapping, AccurateSyncLog
@@ -127,7 +128,7 @@ __all__ = [
     # Purchasing models
     'Supplier', 'PurchaseOrder', 'PurchaseOrderItem', 'PurchaseOrderItemSchedule', 'GoodsReceivedNote', 'GRNItem',
     # Production models
-    'Machine', 'WorkOrder', 'ProductionRecord', 'ProductionRecordMaterial', 'BillOfMaterials', 'BOMItem', 'ProductionSchedule', 'ShiftProduction', 'DowntimeRecord', 'WeeklyProductionPlan', 'WeeklyProductionPlanItem', 'ProductChangeover',
+    'Machine', 'WorkOrder', 'ProductionRecord', 'BillOfMaterials', 'BOMItem', 'ProductionSchedule', 'ShiftProduction', 'DowntimeRecord', 'WeeklyProductionPlan', 'WeeklyProductionPlanItem', 'ProductChangeover',
     'PackingList', 'PackingListItem', 'WIPStock', 'WIPStockMovement', 'LiveMonitoringCheck',
     # Quality models
     'QualityTest', 'QualityInspection', 'CAPA', 'QualityStandard',
@@ -210,6 +211,7 @@ __all__ = [
     'PettyCashFund', 'PettyCashTransaction', 'PettyCashReplenishment', 'PettyCashCategoryAccount',
     'PurchaseVoucher', 'PurchaseVoucherItem', 'PurchaseVoucherAttachment',
     'MaterialUsage', 'MaterialUsageItem',
+    'BatchClosing', 'BatchClosingItem', 'FGTransferOrder', 'MixingTank', 'ProductProductionSetting',
     'BankTransfer', 'ProductionRoll',
     'StockTransfer', 'StockTransferLine', 'StockTransferReceipt', 'StockTransferReceiptLine',
     # Accurate models

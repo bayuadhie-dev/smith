@@ -73,6 +73,19 @@ def get_product_name_from_new(product_code):
 
 production_bp = Blueprint('production', __name__)
 
+def bukan_spk_batch(f):
+    """SPK per batch hanya diubah lewat layar SPK dan Batch (utils/hasil_batch.py)."""
+    from functools import wraps
+
+    @wraps(f)
+    def bungkus(id, *args, **kwargs):
+        from utils.hasil_batch import PESAN_LAYAR_SPK, wo_per_batch
+        if wo_per_batch(id):
+            return jsonify({'error': PESAN_LAYAR_SPK}), 409
+        return f(id, *args, **kwargs)
+    return bungkus
+
+
 # ============= MACHINES =============
 @production_bp.route('/machines', methods=['GET'])
 @jwt_required()
@@ -1152,6 +1165,7 @@ def get_work_order(id):
         response_data = {
             'id': wo.id,
             'wo_number': wo.wo_number,
+            'jenis_spk': wo.jenis_spk,
                 'product_id': wo.product_id,
             'product_id': wo.product_id,
             'product_name': get_product_name_from_new(wo.product.code if wo.product else None) or (wo.product.name if wo.product else 'Unknown Product'),
@@ -1446,6 +1460,7 @@ def create_work_order():
 @production_bp.route('/work-orders/<int:id>', methods=['PUT'])
 @jwt_required()
 @require_permission('work_orders.edit')
+@bukan_spk_batch
 def update_work_order(id):
     """Update work order"""
     try:
@@ -1514,6 +1529,7 @@ def update_work_order(id):
 @production_bp.route('/work-orders/<int:id>', methods=['DELETE'])
 @jwt_required()
 @require_permission('work_orders.delete')
+@bukan_spk_batch
 def delete_work_order(id):
     """Delete work order"""
     try:
@@ -1641,6 +1657,7 @@ def delete_work_order(id):
 @production_bp.route('/work-orders/<int:id>/status', methods=['PUT'])
 @jwt_required()
 @require_permission('work_orders.edit')
+@bukan_spk_batch
 def update_work_order_status(id):
     """Update work order status with auto warehouse integration"""
     try:
@@ -1887,6 +1904,7 @@ def get_work_order_production_records(id):
 @production_bp.route('/work-orders/<int:id>/production-records', methods=['POST'])
 @jwt_required()
 @require_permission('work_orders.create')
+@bukan_spk_batch
 def create_work_order_production_record(id):
     """Create production record for a work order and ShiftProduction for OEE tracking"""
     try:
@@ -1985,14 +2003,6 @@ def create_work_order_production_record(id):
             if not production_batch or production_batch.work_order_id != id:
                 return jsonify({'error': 'production_batch_id tidak valid untuk work order ini'}), 400
 
-        # Input per batch (2026-12-21, utils/hasil_batch.py): isian yang membawa
-        # `pemakaian` memotong bahan aktual dari Area Produksi dan memasukkan Grade A
-        # ke karantina. Grade C tidak masuk gudang, tidak ada buffer stock/WIP stock.
-        pemakaian_in = data.get('pemakaian')
-        per_batch = pemakaian_in is not None
-        if per_batch and not production_batch:
-            return jsonify({'error': 'Pilih batch produksinya dulu - hasil produksi diinput per batch'}), 400
-        
         # Create production record
         # Use product_id from request if provided (for multi-product per shift)
         record_product_id = data.get('product_id') or wo.product_id
@@ -2136,9 +2146,6 @@ def create_work_order_production_record(id):
             )
         ).first()
         
-        if recent_dup and per_batch:
-            db.session.rollback()
-            return jsonify({'error': 'Isian yang sama baru saja tersimpan (kurang dari 1 menit lalu)'}), 409
         if recent_dup:
             print(f"[DEBUG] Skipped duplicate ShiftProduction (same data within 60s) ID={recent_dup.id}")
             shift_production = recent_dup
@@ -2213,7 +2220,7 @@ def create_work_order_production_record(id):
         # for a QC decision (existing /quarantine/<id>/destroy endpoint)
         # instead of just vanishing into a summary number. Validated above
         # (waste_reason required, <=2% of this call's own output).
-        if quantity_reject_input > 0 and not per_batch:
+        if quantity_reject_input > 0:
             from models.warehouse import Inventory, WarehouseZone, WarehouseLocation
             from utils.inventory_helpers import record_inventory_transaction
             reject_location = WarehouseLocation.query.join(WarehouseZone).filter(
@@ -2254,7 +2261,7 @@ def create_work_order_production_record(id):
 
         # Calculate buffer stock (production exceeding target)
         buffer_stock_qty = 0
-        if wo.quantity_good > wo.quantity and not per_batch:
+        if wo.quantity_good > wo.quantity:
             buffer_stock_qty = float(wo.quantity_good) - float(wo.quantity)
         
         # Add buffer stock to inventory as finished goods
@@ -2466,7 +2473,7 @@ def create_work_order_production_record(id):
             wo.product.material_type == 'wip' or 
             (wo.product.name or '').startswith('WIP ')
         ))
-        if good_qty_produced > 0 and is_wip_product and not per_batch:
+        if good_qty_produced > 0 and is_wip_product:
             # Get pack_per_carton from products_new table (same as WorkOrder detail)
             pack_per_carton = 1
             product_code = wo.product.code if wo.product else None
@@ -2538,18 +2545,6 @@ def create_work_order_production_record(id):
                     created_by=user_id
                 )
                 db.session.add(wip_movement)
-        hasil_batch = None
-        if per_batch:
-            from utils.hasil_batch import HasilError, catat
-            db.session.flush()
-            record.shift_production_id = shift_production.id
-            try:
-                hasil_batch = catat(record, wo, production_batch, pemakaian_in, data.get('quantity_good', 0),
-                                    production_date, int(user_id))
-            except HasilError as e:
-                db.session.rollback()
-                return jsonify({'error': e.pesan}), e.status
-
         # capture IDs before commit to avoid expired-object reload issues
         record_id = record.id
         shift_production_id = shift_production.id
@@ -2625,7 +2620,6 @@ def create_work_order_production_record(id):
 
         return jsonify({
             'message': 'Production record created',
-            'hasil_batch': hasil_batch,
             'warnings': [high_reject_warning] if high_reject_warning else [],
             'record_id': record_id,
             'shift_production_id': shift_production_id,
@@ -2674,40 +2668,6 @@ def create_work_order_production_record(id):
         }
         print(f"[ERROR] Production record creation failed: {error_detail}")
         return jsonify({'error': str(e), 'debug_info': error_detail}), 500
-
-@production_bp.route('/production-batches/<int:bid>/acuan-input', methods=['GET'])
-@jwt_required()
-@require_permission('work_orders.view', 'work_orders.create')
-def acuan_input_batch(bid):
-    """BOM per pack, stok Area Produksi, dan isian sebelumnya untuk input hasil per batch."""
-    from models.batch_scheduling import ProductionBatch
-    from utils.hasil_batch import acuan
-    batch = db.session.get(ProductionBatch, bid)
-    if not batch:
-        return jsonify({'error': 'Batch tidak ditemukan'}), 404
-    return jsonify(acuan(batch)), 200
-
-
-@production_bp.route('/production-records/<int:rid>/batalkan', methods=['POST'])
-@jwt_required()
-@require_permission('work_orders.create')
-def batalkan_isian_produksi(rid):
-    """Batalkan satu isian per batch: bahan kembali ke Area Produksi, barang jadi karantina keluar."""
-    from routes.production_input import _recalc_batch_progress
-    from utils.hasil_batch import HasilError, batalkan
-    record = db.session.get(ProductionRecord, rid)
-    if not record or record.status == 'cancelled':
-        return jsonify({'error': 'Isian tidak ditemukan atau sudah dibatalkan'}), 404
-    alasan = ((request.get_json(silent=True) or {}).get('alasan') or '').strip()
-    try:
-        bid = batalkan(record, int(get_jwt_identity()), alasan)
-    except HasilError as e:
-        db.session.rollback()
-        return jsonify({'error': e.pesan}), e.status
-    db.session.commit()
-    _recalc_batch_progress(bid)
-    return jsonify({'message': 'Isian produksi dibatalkan'}), 200
-
 
 @production_bp.route('/work-orders/<int:id>/start', methods=['PUT'])
 @jwt_required()
@@ -2948,6 +2908,9 @@ def close_batch(batch_id):
         batch = db.session.get(ProductionBatch, batch_id)
         if not batch:
             return jsonify({'error': 'Batch not found'}), 404
+        if batch.jenis_spk:
+            from utils.hasil_batch import PESAN_LAYAR_SPK
+            return jsonify({'error': PESAN_LAYAR_SPK}), 409
         if batch.admin_closed:
             return jsonify({'error': f'Batch {batch.batch_number} sudah ditutup sebelumnya.'}), 400
 
@@ -3391,6 +3354,7 @@ def get_work_order_qc_warnings(wo_id):
 @production_bp.route('/work-orders/<int:id>/complete', methods=['PUT'])
 @jwt_required()
 @require_permission('work_orders.complete')
+@bukan_spk_batch
 def complete_work_order(id):
     try:
         from routes.production_integration import auto_receive_finished_goods
@@ -3525,6 +3489,7 @@ def complete_work_order(id):
 @production_bp.route('/work-orders/<int:id>/revert-to-released', methods=['PUT'])
 @jwt_required()
 @require_permission('work_orders.complete')
+@bukan_spk_batch
 def revert_completed_work_order(id):
     """'Cancel SPK' for an already-completed WO - per user design (2026-09-11):
     this is NOT a blanket status flip. It reverses the exact chain
@@ -5406,7 +5371,7 @@ def list_batch_records():
         search = request.args.get('search', '').strip()
         admin_closed = request.args.get('admin_closed')
 
-        query = ProductionBatch.query.join(WorkOrder, ProductionBatch.work_order_id == WorkOrder.id).join(Product, WorkOrder.product_id == Product.id)
+        query = ProductionBatch.query.join(WorkOrder, ProductionBatch.work_order_id == WorkOrder.id).join(Product, WorkOrder.product_id == Product.id).filter(ProductionBatch.jenis_spk.is_(None))
 
         if search:
             like = f'%{search}%'

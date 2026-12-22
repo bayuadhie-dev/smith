@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { useParams, useNavigate, Link, useSearchParams } from 'react-router-dom';
+import { useParams, useNavigate, Link, Navigate } from 'react-router-dom';
 import { ArrowLeftIcon, CheckCircleIcon, ClockIcon, CogIcon, UserIcon, CubeIcon, PaintBrushIcon, EllipsisHorizontalCircleIcon, PlusIcon, TrashIcon, ExclamationTriangleIcon, WrenchScrewdriverIcon } from '@heroicons/react/24/outline';
 import axiosInstance from '../../utils/axiosConfig';
 import { toast } from 'react-hot-toast';
@@ -381,25 +381,6 @@ export default function WorkOrderProductionInput() {
     production_batch_id: '', // optional link to Batch Scheduling's ProductionBatch (2026-09-12)
   });
   const [productionBatches, setProductionBatches] = useState<any[]>([]);
-  // Input per batch (2026-12-21): batch wajib; ?batch=<id> dari daftar batch menguncinya.
-  const [searchParams] = useSearchParams();
-  const batchDariUrl = searchParams.get('batch') || '';
-  const [acuan, setAcuan] = useState<any>(null);
-  const [aktual, setAktual] = useState<Record<string, string>>({});
-  const [alasanBatal, setAlasanBatal] = useState<Record<number, string>>({});
-  const [membatalkan, setMembatalkan] = useState<number | null>(null);
-  const kunciBahan = (b: any) => (b.material_id ? `m${b.material_id}` : `p${b.product_id}`);
-  useEffect(() => { muatAcuan(formData.production_batch_id); }, [formData.production_batch_id]); // eslint-disable-line react-hooks/exhaustive-deps
-  const muatAcuan = useCallback(async (bid: string) => {
-    if (!bid) { setAcuan(null); return; }
-    try {
-      const r = await axiosInstance.get(`/api/production/production-batches/${bid}/acuan-input`);
-      setAcuan(r.data);
-    } catch (e: any) {
-      setAcuan(null);
-      toast.error(e.response?.data?.error || 'Gagal memuat BOM batch');
-    }
-  }, []);
 
   // Downtime entries list
   const [downtimeEntries, setDowntimeEntries] = useState<DowntimeEntry[]>([]);
@@ -807,7 +788,6 @@ export default function WorkOrderProductionInput() {
         axiosInstance.get(`/api/batch-scheduling/batches?work_order_id=${id}`).catch(() => ({ data: { batches: [] } }))
       ]);
       setProductionBatches(batchesRes.data.batches || batchesRes.data || []);
-      if (batchDariUrl) setFormData(prev => ({ ...prev, production_batch_id: batchDariUrl }));
 
       const workOrderData = woRes.data.work_order;
       const recordsData = recordsRes.data.records || [];
@@ -1177,15 +1157,6 @@ export default function WorkOrderProductionInput() {
       toast.error('Grade A (Good) harus lebih dari 0');
       return;
     }
-    if (!formData.production_batch_id || !acuan) {
-      toast.error('Pilih batch produksinya dulu');
-      return;
-    }
-    const belumDiisi = acuan.bahan.filter((b: any) => (aktual[kunciBahan(b)] ?? '') === '').map((b: any) => b.nama);
-    if (belumDiisi.length) {
-      toast.error(`Pemakaian aktual belum diisi: ${belumDiisi.join(', ')}. Isi 0 kalau tidak terpakai.`, { duration: 7000 });
-      return;
-    }
 
     try {
       setSubmitting(true);
@@ -1239,10 +1210,9 @@ export default function WorkOrderProductionInput() {
         batch_number: formData.batch_number
           ? (formData.batch_number_2 ? `${formData.batch_number} / ${formData.batch_number_2}` : formData.batch_number)
           : null,
-        pemakaian: acuan.bahan.map((b: any) => ({
-          material_id: b.material_id || undefined, product_id: b.product_id || undefined,
-          aktual: parseFloat(aktual[kunciBahan(b)]) || 0,
-        })),
+        material_actuals: bomItems
+          .filter(item => item.actual_input !== '')
+          .map(item => ({ item_id: item.id, quantity_actual: parseFloat(item.actual_input) || 0 })),
         notes: formData.notes,
         // Early Stop / Shift Interruption
         early_stop: formData.early_stop,
@@ -1271,9 +1241,13 @@ export default function WorkOrderProductionInput() {
         successMessage += ` | Biaya: Rp ${totalCost.toLocaleString('id-ID')}`;
       }
 
-      if (data.hasil_batch) {
-        const hb = data.hasil_batch;
-        successMessage = `Tersimpan. ${hb.pemakaian ? `Pemakaian ${hb.pemakaian} memotong Area Produksi. ` : ''}Grade A masuk karantina${hb.lokasi_barang_jadi ? ` (${hb.lokasi_barang_jadi})` : ''}.`;
+      // Save material actual quantities (fire-and-forget, don't block navigation)
+      const materialActuals = bomItems
+        .filter(item => item.actual_input !== '')
+        .map(item => ({ item_id: item.id, quantity_actual: parseFloat(item.actual_input) || 0 }));
+      if (materialActuals.length > 0) {
+        axiosInstance.put(`/api/production/work-orders/${id}/bom/actual`, { items: materialActuals })
+          .catch(err => console.warn('Material actual save failed (non-blocking):', err));
       }
 
       toast.success(successMessage);
@@ -1312,6 +1286,9 @@ export default function WorkOrderProductionInput() {
       </div>
     );
   }
+
+  // SPK per batch punya layarnya sendiri.
+  if ((workOrder as any).jenis_spk) return <Navigate to="/app/production/spk" replace />;
 
   const remaining = workOrder.quantity - (workOrder.quantity_produced || 0);
   const qualityRate = formData.quantity_produced && parseFloat(formData.quantity_produced) > 0
@@ -1657,23 +1634,17 @@ export default function WorkOrderProductionInput() {
               </p>
             )}
           </div>
-          {productionBatches.length === 0 ? (
-            <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-800 dark:border-amber-700 dark:bg-amber-900/20 dark:text-amber-300">
-              SPK ini belum punya batch. Hasil produksi diinput per batch - minta PPIC membuat batch dulu.
-            </div>
-          ) : (
+          {productionBatches.length > 0 && (
             <div>
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-1">
-                Batch produksi <span className="text-red-500">*</span>
+                Batch (Batch Scheduling)
               </label>
               <select
                 value={formData.production_batch_id}
                 onChange={(e) => handleChange('production_batch_id', e.target.value)}
-                disabled={!!batchDariUrl}
-                required
-                className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500 disabled:bg-gray-100 dark:disabled:bg-gray-800"
+                className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
               >
-                <option value="">Pilih batch...</option>
+                <option value="">Tidak terikat batch tertentu</option>
                 {productionBatches.map((b) => (
                   <option key={b.id} value={b.id}>
                     {b.batch_number} — {b.machine_code || `Mesin #${b.machine_id}`}, {b.scheduled_date} shift {b.shift_number}
@@ -1681,7 +1652,7 @@ export default function WorkOrderProductionInput() {
                 ))}
               </select>
               <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                Grade A masuk Gudang Barang Jadi berstatus karantina dengan nomor batch ini, dilepas QC lewat Ubah Status Batch.
+                Opsional — kalau dipilih, hasil shift ini masuk ke batch ini (biaya &amp; progress batch ter-update otomatis).
               </p>
             </div>
           )}
@@ -1881,6 +1852,63 @@ export default function WorkOrderProductionInput() {
                 placeholder="0"
                 min="0"
               />
+            </div>
+          </div>
+
+          {/* Waste Material - Auto-calculated from waste pack */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4 mt-4 p-3 bg-orange-50 rounded-lg border border-orange-200 dark:bg-orange-900/20 dark:border-orange-800">
+            <div className="col-span-4 mb-2">
+              <p className="text-sm font-medium text-orange-700 dark:text-orange-300">
+                Waste Material (Auto) - dari {formData.quantity_waste} pack waste
+              </p>
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-1">
+                Waste Kain <span className="text-blue-500">(kg)</span>
+              </label>
+              <input
+                type="text"
+                value={formData.waste_kain_kg}
+                readOnly
+                className="w-full px-3 py-2 bg-blue-50 border border-blue-200 rounded-lg text-blue-800 font-medium cursor-not-allowed dark:bg-blue-900/20 dark:text-blue-300 dark:border-blue-800"
+              />
+              <p className="text-xs text-gray-400 mt-1">= berat_kering × waste_pack</p>
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-1">
+                Waste Ingredient <span className="text-green-500">(kg)</span>
+              </label>
+              <input
+                type="text"
+                value={formData.waste_ingredient_kg}
+                readOnly
+                className="w-full px-3 py-2 bg-green-50 border border-green-200 rounded-lg text-green-800 font-medium cursor-not-allowed dark:bg-green-900/20 dark:text-green-300 dark:border-green-800"
+              />
+              <p className="text-xs text-gray-400 mt-1">= ingredient × waste_pack</p>
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-1">
+                Waste Packaging <span className="text-purple-500">(pcs)</span>
+              </label>
+              <input
+                type="text"
+                value={formData.waste_packaging_pcs}
+                readOnly
+                className="w-full px-3 py-2 bg-purple-50 border border-purple-200 rounded-lg text-purple-800 font-medium cursor-not-allowed dark:bg-purple-900/20 dark:text-purple-300 dark:border-purple-800"
+              />
+              <p className="text-xs text-gray-400 mt-1">= waste_pack</p>
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-1">
+                Waste Stiker <span className="text-orange-500">(pcs)</span>
+              </label>
+              <input
+                type="text"
+                value={formData.waste_stiker_pcs}
+                readOnly
+                className="w-full px-3 py-2 bg-orange-50 border border-orange-200 rounded-lg text-orange-800 font-medium cursor-not-allowed dark:bg-orange-900/20 dark:text-orange-300 dark:border-orange-800"
+              />
+              <p className="text-xs text-gray-400 mt-1">= waste_pack</p>
             </div>
           </div>
 
@@ -2336,122 +2364,112 @@ export default function WorkOrderProductionInput() {
           </div>
         </div>
 
-        {/* Pemakaian bahan per batch (2026-12-21): teoritis = Grade A x BOM per pack,
-            aktual diisi per bahan (chemical satu per satu), waste = aktual - teoritis.
-            Aktual dipotong dari stok Area Produksi saat disimpan. */}
-        {acuan && (
+        {/* BOM Material Usage Section */}
+        {bomItems.length > 0 && (
           <div className="border-t pt-6">
-            <div className="mb-3 flex flex-wrap items-start justify-between gap-2">
+            <div className="flex items-center justify-between mb-3">
               <div>
-                <h3 className="text-base font-semibold text-gray-900 dark:text-white">Pemakaian bahan - batch {acuan.batch.batch_number}</h3>
-                <p className="mt-0.5 text-xs text-gray-500 dark:text-gray-400">
-                  Teoritis = Grade A ({(parseFloat(formData.quantity_good || '0') || 0).toLocaleString('id-ID')} pack) × kebutuhan BOM per pack
-                  {acuan.bom_number ? ` (${acuan.bom_number})` : ''}. Isi pemakaian aktual tiap bahan; waste = aktual − teoritis.
-                  Aktual dipotong dari stok Area Produksi.
+                <h3 className="text-base font-semibold text-gray-900 dark:text-white">📦 Pemakaian Material Shift Ini</h3>
+                <p className="text-xs text-gray-500 mt-0.5 dark:text-gray-400">
+                  Rencana dihitung dari <strong>{parseFloat(formData.quantity_good || '0').toLocaleString()} pack</strong> produksi baik
+                  ÷ {bomPackPerCarton} pack/karton. Input aktual setelah shift selesai.
                 </p>
               </div>
-              <button type="button" className="rounded-md border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-700"
-                onClick={() => {
-                  const ga = parseFloat(formData.quantity_good || '0') || 0;
-                  setAktual(Object.fromEntries(acuan.bahan.map((b: any) => [kunciBahan(b), String(Number((ga * b.per_pack).toFixed(4)))])));
-                }}>
-                Isi semua sesuai teoritis
-              </button>
+              {bomSource === 'master_bom' && (
+                <span className="text-xs bg-orange-50 text-orange-600 border border-orange-200 px-2 py-1 rounded-lg dark:bg-orange-900/20 dark:text-orange-400 dark:border-orange-800">
+                  ⚠️ Dari BOM Master (belum di-copy ke WO)
+                </span>
+              )}
             </div>
-            {acuan.bahan.length === 0 ? (
-              <p className="text-sm text-amber-700 dark:text-amber-400">Produk SPK ini belum punya BOM aktif - pemakaian tidak bisa dihitung.</p>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="min-w-[860px] w-full text-sm">
-                  <thead>
-                    <tr className="text-left text-xs uppercase tracking-wide text-gray-500 dark:text-gray-400">
-                      <th className="py-2 pr-3">Bahan</th>
-                      <th className="py-2 pr-3 text-right">Per pack</th>
-                      <th className="py-2 pr-3 text-right">Teoritis (rekomendasi)</th>
-                      <th className="py-2 pr-3 w-44">Aktual</th>
-                      <th className="py-2 pr-3 text-right">Waste</th>
-                      <th className="py-2 pr-3 text-right">Stok Area Produksi</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
-                    {acuan.bahan.map((b: any) => {
-                      const k = kunciBahan(b);
-                      const ga = parseFloat(formData.quantity_good || '0') || 0;
-                      const teo = ga * b.per_pack;
-                      const isi = aktual[k] ?? '';
-                      const akt = isi === '' ? null : (parseFloat(isi) || 0);
-                      const waste = akt === null ? null : akt - teo;
-                      const pct = waste !== null && teo > 0 ? (waste / teo) * 100 : null;
-                      const kurang = akt !== null && akt > b.stok_area + 1e-9;
-                      const f = (n: number) => n.toLocaleString('id-ID', { maximumFractionDigits: 4 });
-                      return (
-                        <tr key={k}>
-                          <td className="py-2 pr-3">
-                            <div className="font-medium text-gray-900 dark:text-white">{b.nama}</div>
-                            <div className="text-xs text-gray-400">{b.kode}{b.jenis ? ` · ${b.jenis.replace('_materials', '')}` : ''}</div>
-                          </td>
-                          <td className="py-2 pr-3 text-right tabular-nums text-gray-500 dark:text-gray-400">{f(b.per_pack)} {b.uom}</td>
-                          <td className="py-2 pr-3 text-right tabular-nums">
-                            <span className="font-medium">{f(teo)}</span> <span className="text-xs text-gray-400">{b.uom}</span>
-                            {ga > 0 && isi === '' && (
-                              <button type="button" className="ml-2 text-xs text-blue-600 hover:underline dark:text-blue-400"
-                                onClick={() => setAktual(a => ({ ...a, [k]: String(Number(teo.toFixed(4))) }))}>pakai</button>
-                            )}
-                          </td>
-                          <td className="py-2 pr-3">
-                            <div className="flex items-center gap-1">
-                              <NumberInput value={isi} placeholder={ga > 0 ? f(teo) : '0'}
-                                onChange={(e: any) => setAktual(a => ({ ...a, [k]: e.target.value }))}
-                                className={`w-full rounded border px-2 py-1 text-right text-sm dark:bg-gray-800 dark:text-white ${kurang ? 'border-red-400' : 'border-gray-300 dark:border-gray-600'}`} />
-                              <span className="text-xs text-gray-400">{b.uom}</span>
-                            </div>
-                          </td>
-                          <td className={`py-2 pr-3 text-right tabular-nums ${waste === null ? 'text-gray-300' : waste > 0 ? 'text-red-600 dark:text-red-400' : 'text-green-700 dark:text-green-400'}`}>
-                            {waste === null ? '-' : <>{waste > 0 ? '+' : ''}{f(waste)}{pct !== null && <span className="ml-1 text-xs">({pct > 0 ? '+' : ''}{pct.toFixed(1)}%)</span>}</>}
-                          </td>
-                          <td className={`py-2 pr-3 text-right tabular-nums ${kurang ? 'font-semibold text-red-600 dark:text-red-400' : 'text-gray-500 dark:text-gray-400'}`}>
-                            {f(b.stok_area)} {b.uom}
-                            {kurang && <div className="text-xs font-normal">kurang - minta gudang Kirim Barang</div>}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
 
-            {acuan.isian.length > 0 && (
-              <div className="mt-5 rounded-lg border border-gray-200 p-3 dark:border-gray-700">
-                <div className="mb-2 text-sm font-semibold text-gray-900 dark:text-white">
-                  Isian batch ini: Grade A {acuan.total_grade_a.toLocaleString('id-ID')} dari target {acuan.batch.planned_qty.toLocaleString('id-ID')} pack
-                </div>
-                <div className="space-y-2">
-                  {acuan.isian.map((it: any) => (
-                    <div key={it.id} className="flex flex-wrap items-center gap-2 text-sm">
-                      <span className="text-gray-700 dark:text-gray-200">{it.tanggal} · shift {it.shift} · A {it.grade_a.toLocaleString('id-ID')} · B {it.grade_b.toLocaleString('id-ID')} · C {it.grade_c.toLocaleString('id-ID')} · nilai Rp {Math.round(it.nilai_barang_jadi).toLocaleString('id-ID')}</span>
-                      <input className="w-56 rounded border border-gray-300 px-2 py-1 text-xs dark:border-gray-600 dark:bg-gray-800 dark:text-white" placeholder="Alasan pembatalan"
-                        value={alasanBatal[it.id] || ''} onChange={(e) => setAlasanBatal(a => ({ ...a, [it.id]: e.target.value }))} />
-                      <button type="button" disabled={membatalkan === it.id || !(alasanBatal[it.id] || '').trim()}
-                        className="rounded border border-red-300 px-2 py-1 text-xs text-red-700 hover:bg-red-50 disabled:opacity-40 dark:text-red-300"
-                        onClick={async () => {
-                          if (!(await confirmDialog('Batalkan isian ini? Bahannya kembali ke Area Produksi dan barang jadinya dikeluarkan dari karantina.', { confirmText: 'Batalkan isian' }))) return;
-                          setMembatalkan(it.id);
-                          try {
-                            await axiosInstance.post(`/api/production/production-records/${it.id}/batalkan`, { alasan: alasanBatal[it.id] });
-                            toast.success('Isian dibatalkan');
-                            muatAcuan(formData.production_batch_id);
-                          } catch (err: any) {
-                            toast.error(err.response?.data?.error || 'Gagal membatalkan');
-                          } finally { setMembatalkan(null); }
-                        }}>
-                        Batalkan
-                      </button>
-                    </div>
-                  ))}
-                </div>
+            {/* Header row */}
+            <div className="overflow-x-auto">
+              <div className="grid min-w-[760px] grid-cols-12 gap-2 px-2 mb-1 text-xs font-medium text-gray-500 uppercase tracking-wide dark:text-gray-400">
+                <div className="col-span-4">Material</div>
+                <div className="col-span-2 text-center">Tipe</div>
+                <div className="col-span-2 text-right">Rencana</div>
+                <div className="col-span-3">Aktual</div>
+                <div className="col-span-1 text-right">Selisih</div>
               </div>
-            )}
+  
+              <div className="space-y-1.5">
+                {bomItems.map((item, idx) => {
+                  const qtyGood = parseFloat(formData.quantity_good || '0') || 0;
+                  const qtyPerCtn = bomSource === 'work_order'
+                    ? (item.quantity_per_unit || 0)
+                    : (item.quantity || 0);
+                  const plannedQty = bomPackPerCarton > 0
+                    ? qtyPerCtn * (qtyGood / bomPackPerCarton)
+                    : 0;
+                  const actualQty = parseFloat(item.actual_input || '') || 0;
+                  const variance = actualQty > 0 ? actualQty - plannedQty : null;
+                  const variancePct = variance !== null && plannedQty > 0
+                    ? (variance / plannedQty * 100)
+                    : null;
+  
+                  return (
+                    <div key={item.id} className="grid min-w-[760px] grid-cols-12 gap-2 items-center px-3 py-2 bg-gray-50 dark:bg-gray-700 rounded-lg text-sm">
+                      {/* Material name */}
+                      <div className="col-span-4">
+                        <span className="font-medium text-gray-800 dark:text-gray-200">
+                          {item.item_name || item.material_name || `Material #${item.material_id}`}
+                        </span>
+                        {item.item_code && (
+                          <span className="block text-xs text-gray-400">{item.item_code}</span>
+                        )}
+                      </div>
+                      {/* Item type badge */}
+                      <div className="col-span-2 text-center">
+                        {item.item_type && (
+                          <span className="px-1.5 py-0.5 bg-blue-100 text-blue-700 rounded text-xs dark:bg-blue-900/30 dark:text-blue-300">
+                            {item.item_type}
+                          </span>
+                        )}
+                      </div>
+                      {/* Planned qty */}
+                      <div className="col-span-2 text-right text-gray-600 dark:text-gray-300">
+                        {qtyGood > 0
+                          ? <><span className="font-medium">{plannedQty.toLocaleString('id-ID', { maximumFractionDigits: 4 })}</span> <span className="text-xs text-gray-400">{item.uom}</span></>
+                          : <span className="text-gray-300">—</span>
+                        }
+                      </div>
+                      {/* Actual input */}
+                      <div className="col-span-3">
+                        <div className="flex items-center gap-1">
+                          <NumberInput
+                            placeholder="Aktual..."
+                            value={item.actual_input || ''}
+                            onChange={(e) => {
+                              setBomItems(prev => prev.map((bi, i) =>
+                                i === idx ? { ...bi, actual_input: e.target.value } : bi
+                              ));
+                            }}
+                            className="w-full px-2 py-1 border border-gray-300 dark:border-gray-600 rounded text-sm focus:ring-1 focus:ring-blue-500 dark:bg-gray-800 dark:text-white"
+                            step="any"
+                            min="0"
+                          />
+                          <span className="text-xs text-gray-400 whitespace-nowrap">{item.uom}</span>
+                        </div>
+                      </div>
+                      {/* Variance */}
+                      <div className="col-span-1 text-right text-xs">
+                        {variance !== null && (
+                          <span className={`font-semibold ${
+                            variance > 0 ? 'text-red-600 dark:text-red-400' : variance < 0 ? 'text-green-600 dark:text-green-400' : 'text-gray-500 dark:text-gray-400'
+                          }`}>
+                            {variance > 0 ? '+' : ''}{variancePct !== null ? `${variancePct.toFixed(1)}%` : '0%'}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <p className="text-xs text-gray-400 mt-2">
+              💡 Merah = over-consume, Hijau = under-consume. Data disimpan saat submit.
+            </p>
           </div>
         )}
 

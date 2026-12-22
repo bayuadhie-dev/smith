@@ -41,6 +41,9 @@ class MaterialUsage(db.Model):
     from_location_id = db.Column(db.Integer, db.ForeignKey('warehouse_locations.id'), nullable=False)
 
     notes = db.Column(db.Text, nullable=True)
+    # produksi: Dr BDP. development: Dr beban R&D (sampel stabilitas, trial) - biaya
+    # development terpisah dari HPP, boleh mengambil barang jadi (pemilik 2026-12-21).
+    tujuan = db.Column(db.String(20), nullable=False, default='produksi', server_default='produksi')
     total_cost = db.Column(db.Numeric(18, 2), nullable=False, default=0)
     status = db.Column(db.String(20), nullable=False, default='posted', index=True)
     journal_number = db.Column(db.String(50), nullable=True)
@@ -70,6 +73,7 @@ class MaterialUsage(db.Model):
                            if self.from_location and getattr(self.from_location, 'zone', None)
                            else getattr(self.from_location, 'location_code', None)),
             'notes': self.notes, 'total_cost': float(self.total_cost or 0),
+            'tujuan': self.tujuan or 'produksi',
             'status': self.status, 'journal_number': self.journal_number,
             'created_by_name': getattr(self.creator, 'full_name', None) if self.creator else None,
             'created_at': self.created_at.isoformat() if self.created_at else None,

@@ -112,7 +112,7 @@ class InventoryTransaction(db.Model):
     material_id = db.Column(db.Integer, db.ForeignKey('materials.id'), nullable=True)
 
     # Quantity
-    quantity = db.Column(db.Numeric(15, 3), nullable=False)
+    quantity = db.Column(db.Numeric(18, 4), nullable=False)
     uom = db.Column(db.String(20), nullable=True)
     direction = db.Column(db.String(3), nullable=False)  # 'in' or 'out'
 

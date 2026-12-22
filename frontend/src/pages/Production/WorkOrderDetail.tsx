@@ -341,7 +341,10 @@ export default function WorkOrderDetail() {
                 {relatedBatches.map((b: any) => (
                   <div key={b.id} className="border border-gray-200 dark:border-gray-700 rounded-lg p-3">
                     <div className="flex items-center justify-between">
-                      <span className="font-mono text-sm">{b.batch_number}</span>
+                      <span className="text-sm">
+                        {b.nomor_spk && <span className="mr-2 font-medium">{b.nomor_spk}</span>}
+                        <span className="font-mono">{b.batch_number}</span>
+                      </span>
                       <span className="text-xs px-2 py-0.5 rounded-full bg-gray-100 dark:bg-gray-700 text-gray-600 dark:text-gray-300">{b.status}</span>
                     </div>
                     <div className="text-xs text-gray-500 mt-1 dark:text-gray-400">
@@ -349,7 +352,7 @@ export default function WorkOrderDetail() {
                     </div>
                     <div className="text-xs text-gray-500 dark:text-gray-400">Qty: {b.planned_qty ?? '-'}</div>
                     {['approved', 'in_progress', 'completed'].includes(b.status) && !b.admin_closed && (
-                      <Link to={`/app/production/work-orders/${id}/input?batch=${b.id}`}
+                      <Link to={b.jenis_spk ? `/app/production/spk/${b.id}/hasil` : `/app/production/work-orders/${id}/input?batch=${b.id}`}
                         className="mt-2 inline-block rounded bg-emerald-700 px-2.5 py-1 text-xs font-medium text-white hover:bg-emerald-800">
                         Input hasil batch ini
                       </Link>
@@ -637,7 +640,7 @@ export default function WorkOrderDetail() {
           </h2>
           {(workOrder.status === 'in_progress' || workOrder.status === 'released') && (
             <Link
-              to={`/app/production/work-orders/${id}/input`}
+              to={workOrder.jenis_spk ? '/app/production/spk' : `/app/production/work-orders/${id}/input`}
               className="inline-flex items-center px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700"
             >
               <PlusIcon className="h-4 w-4 mr-2" />
@@ -726,7 +729,7 @@ export default function WorkOrderDetail() {
             <p>Belum ada data produksi</p>
             {(workOrder.status === 'in_progress' || workOrder.status === 'released') && (
               <Link
-                to={`/app/production/work-orders/${id}/input`}
+                to={workOrder.jenis_spk ? '/app/production/spk' : `/app/production/work-orders/${id}/input`}
                 className="inline-flex items-center mt-3 text-blue-600 hover:text-blue-800 dark:text-blue-400"
               >
                 <PlusIcon className="h-4 w-4 mr-1" />
@@ -1066,7 +1069,7 @@ export default function WorkOrderDetail() {
           {(workOrder.status === 'in_progress' || workOrder.status === 'released') && (
             <>
               <Link
-                to={`/app/production/work-orders/${id}/input`}
+                to={workOrder.jenis_spk ? '/app/production/spk' : `/app/production/work-orders/${id}/input`}
                 className="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 inline-flex items-center"
               >
                 <PlusIcon className="h-4 w-4 mr-2" />

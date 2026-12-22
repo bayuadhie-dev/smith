@@ -9,7 +9,7 @@ from datetime import date, datetime
 
 def generate_number(prefix, model=None, field_name='number', style='compact', tanggal=None):
     """Generate sequential number for entities.
-    style='compact': PREFIX-YYYYMM-00001 (bawaan). style='dashed': PREFIX-YYYY-MM-0001 (PI-2026-11-001); style='slash': PREFIX-YY/MM/0001 (BPB-26/11/001).
+    style='compact': PREFIX-YYYYMM-00001 (bawaan). style='spk': PREFIX/YYMM001 (WO/EPD/2612001). style='ringkas': PREFIX-YYMM-001 (TO-FG-2612-001). style='dashed': PREFIX-YYYY-MM-0001 (PI-2026-11-001); style='slash': PREFIX-YY/MM/0001 (BPB-26/11/001).
 
     `tanggal` = tanggal dokumennya. Dulu periode nomor SELALU diambil dari
     datetime.now(), jadi transaksi yang dibackdate ke bulan lalu tetap mendapat
@@ -67,13 +67,16 @@ def generate_number(prefix, model=None, field_name='number', style='compact', ta
     # constraint on the very first insert.
     if counter.last_seq == 0:
         field = getattr(model, field_name)
-        like_pattern = (f"{prefix}/{year[2:]}/{month}/%" if style == 'slashed' else
+        like_pattern = (f"{prefix}/{year[2:]}{month}%" if style == 'spk' else
+                        f"{prefix}-{year[2:]}{month}-%" if style == 'ringkas' else
+                        f"{prefix}/{year[2:]}/{month}/%" if style == 'slashed' else
                         f"{prefix}-{year[2:]}/{month}/%" if style == 'slash' else
                         f"{prefix}-{year}-{month}-%" if style == 'dashed' else f"{prefix}-{period}-%")
         existing_numbers = db.session.query(field).filter(field.like(like_pattern)).all()
         for (value,) in existing_numbers:
             try:
-                seq = int(re.split(r'[-/]', value)[-1])
+                seq = (int(value.rsplit('/', 1)[-1][4:]) if style == 'spk'
+                       else int(re.split(r'[-/]', value)[-1]))
                 if seq > counter.last_seq:
                     counter.last_seq = seq
             except (ValueError, AttributeError):
@@ -83,6 +86,11 @@ def generate_number(prefix, model=None, field_name='number', style='compact', ta
     new_seq = counter.last_seq
     db.session.flush()
 
+    if style == 'spk':
+        # Nomor SPK lapangan: WO/EPD/2612001 (urut per bagian per bulan).
+        return f"{prefix}/{year[2:]}{month}{new_seq:03d}"
+    if style == 'ringkas':
+        return f"{prefix}-{year[2:]}{month}-{new_seq:03d}"
     if style == 'slashed':
         return f"{prefix}/{year[2:]}/{month}/{new_seq:03d}"
     if style == 'slash':

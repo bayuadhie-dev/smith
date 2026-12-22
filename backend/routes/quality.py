@@ -741,6 +741,14 @@ def transfer_qc_to_warehouse(inspection_id):
         
         if inspection.disposition == 'reject':
             return jsonify({'error': 'Rejected items cannot be transferred to warehouse. Needs rework.'}), 400
+
+        if inspection.disposition not in ('quarantine',) and inspection.batch_number and inspection.product_id:
+            from types import SimpleNamespace
+            from utils.hasil_batch import alasan_tolak_release
+            tolak = alasan_tolak_release(SimpleNamespace(product_id=inspection.product_id,
+                                                         batch_number=inspection.batch_number))
+            if tolak:
+                return jsonify({'error': tolak}), 409
         
         # Get warehouse location
         location_id = data.get('location_id')
