@@ -452,7 +452,7 @@ const navigate = useNavigate()
       }
       
       await uploadAttachments('sales_order', (result as any).order_id, attFiles)
-      toast.success(`Sales Order ${result.order_number || ''} berhasil dibuat`)
+      toast.success(`Sales Order ${result.order_number || ''} ${(result as any).auto_approved ? 'dibuat dan dikonfirmasi' : 'berhasil dibuat'}`)
       discardDraft()
       navigate('/app/sales/orders')
     } catch (error: any) {

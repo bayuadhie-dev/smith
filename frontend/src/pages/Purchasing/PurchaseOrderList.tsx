@@ -118,8 +118,8 @@ const [status, setStatus] = useUrlFilter<string>('status', '')
 
   const handleSubmitApproval = async (po: any) => {
     try {
-      await submitForApproval({ poId: po.id }).unwrap()
-      toast.success('PO diajukan untuk persetujuan')
+      const r: any = await submitForApproval({ poId: po.id }).unwrap()
+      toast.success(r?.data?.auto_approved ? 'PO disetujui otomatis' : 'PO diajukan untuk persetujuan')
       refetch()
     } catch (error: any) {
       if (error?.data?.error_code === 'EXCHANGE_RATE_UNAVAILABLE') {
@@ -144,12 +144,12 @@ const [status, setStatus] = useUrlFilter<string>('status', '')
     if (!parsedRate || parsedRate <= 0 || !manualRateModal.confirmed) return
     setManualRateModal(m => ({ ...m, submitting: true }))
     try {
-      await submitForApproval({
+      const r: any = await submitForApproval({
         poId: manualRateModal.poId,
         manual_exchange_rate: parsedRate,
         manual_rate_confirmed: true
       }).unwrap()
-      toast.success('PO diajukan dengan kurs manual')
+      toast.success(r?.data?.auto_approved ? 'PO disetujui otomatis dengan kurs manual' : 'PO diajukan dengan kurs manual')
       setManualRateModal(m => ({ ...m, open: false, submitting: false }))
       refetch()
     } catch (error: any) {

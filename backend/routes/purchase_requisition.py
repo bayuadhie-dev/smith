@@ -31,6 +31,14 @@ def _create_pr_approval_levels(pr):
     amount, and set pr.status accordingly. Does not commit - caller does."""
     total = _pr_total_estimated(pr)
 
+    from utils.saklar_persetujuan import persetujuan_aktif
+    if not persetujuan_aktif():
+        pr.status = 'approved'
+        pr.approved_by = None
+        pr.approved_at = datetime.utcnow()
+        pr.rejection_reason = None
+        return []
+
     # Rantai penyetuju per orang (mis. Finance mengetahui, Hizkia menyetujui): selalu butuh persetujuan, tanpa batas otomatis.
     from utils.pr_approval import get_chain
     chain = get_chain()
@@ -394,7 +402,7 @@ def submit_pr(pr_id):
         from utils.pr_approval import after_change_async
         after_change_async(pr.id)
 
-        msg = 'PR otomatis disetujui (di bawah batas approval)' if pr.status == 'approved' else 'PR berhasil diajukan untuk approval'
+        msg = 'PR otomatis disetujui' if pr.status == 'approved' else 'PR berhasil diajukan untuk approval'
         return jsonify({'message': msg, 'pr': format_pr(pr)}), 200
 
     except Exception as e:

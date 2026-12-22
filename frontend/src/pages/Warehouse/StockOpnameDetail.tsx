@@ -206,6 +206,12 @@ export default function StockOpnameDetail() {
 
     try {
       const response = await axiosInstance.post(`/api/stock-opname/orders/${id}/submit-approval`);
+      if (response.data?.auto_approved) {
+        toast.success('Opname disetujui otomatis, stok sudah disesuaikan');
+        fetchOrder();
+        fetchItems();
+        return;
+      }
       toast.success('Opname diajukan untuk persetujuan');
       setPendingWorkflowId(response.data?.workflow_id || null);
       setPendingWorkflowStep('review');

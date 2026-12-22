@@ -14,6 +14,7 @@
  * dokumennya sendiri tidak punya saklar dan tidak muncul di sini: itu berlaku
  * di mana saja, admin sekalipun.
  */
+import SaklarPersetujuan from './SaklarPersetujuan'
 import { useEffect, useMemo, useState } from 'react'
 import { ShieldCheckIcon } from '@heroicons/react/24/outline'
 import axiosInstance from '../../utils/axiosConfig'
@@ -143,10 +144,12 @@ export default function ApprovalConfigPage() {
         actions={<button type="button" onClick={baru} className="btn-primary">Jenis baru</button>}
       />
 
+      <SaklarPersetujuan />
+
       <div className="fn-card flex items-start gap-3 border-l-4 border-l-emerald-600 p-4">
         <ShieldCheckIcon className="mt-0.5 h-5 w-5 flex-shrink-0 text-emerald-700 dark:text-emerald-400" />
         <p className="text-sm text-gray-600 dark:text-gray-300">
-          <strong>Pemisahan tugas selalu berlaku dan tidak ada di sini:</strong> yang mengajukan
+          <strong>Selama persetujuan aktif, pemisahan tugas selalu berlaku:</strong> yang mengajukan
           dokumen tidak bisa me-review atau menyetujui dokumennya sendiri — admin sekalipun.
           Yang bisa diatur di bawah hanya aturan keduanya: apakah orang yang me-review boleh
           melanjutkan menyetujui.

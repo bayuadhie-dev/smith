@@ -78,7 +78,7 @@ const TransferOrderPage: React.FC = () => {
   const handleSubmitApproval = async (id: number) => {
     try {
       const res = await axiosInstance.post(`/api/wms/transfers/${id}/submit-approval`);
-      toast.success('Transfer diajukan untuk persetujuan');
+      toast.success(res.data?.auto_approved ? 'Transfer disetujui otomatis' : 'Transfer diajukan untuk persetujuan');
       fetchData();
       const workflowId = res.data?.workflow_id;
       if (workflowId && (await confirmDialog('Transfer diajukan untuk persetujuan. Lihat alur approval sekarang?'))) {

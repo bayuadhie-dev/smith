@@ -505,8 +505,9 @@ def approve_opname(id):
         # penyesuaian stoknya sendiri - ini satu-satunya jalur di sistem yang
         # mengubah kuantitas stok tanpa dokumen pergerakan barang. Berlaku
         # juga untuk admin.
-        pelanggaran = langgar_sendiri(user_id, order.created_by,
-                                      f'Opname {order.opname_number}')
+        from utils.saklar_persetujuan import persetujuan_aktif
+        pelanggaran = persetujuan_aktif() and langgar_sendiri(
+            user_id, order.created_by, f'Opname {order.opname_number}')
         if pelanggaran:
             return jsonify({'error': pelanggaran}), 403
 
@@ -564,7 +565,16 @@ def submit_opname_for_approval(id):
         )
         db.session.add(history)
 
+        from utils.saklar_persetujuan import setujui_otomatis
+        otomatis = setujui_otomatis(workflow, user_id)
         db.session.commit()
+        if otomatis:
+            try:
+                from utils.auto_reserve import requeue_insufficient_items
+                requeue_insufficient_items()
+            except Exception:
+                pass
+            return jsonify({'message': 'Opname disetujui otomatis', 'auto_approved': True}), 200
 
         try:
             from utils.notify_events import notify_pending_async

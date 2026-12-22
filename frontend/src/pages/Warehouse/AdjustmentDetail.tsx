@@ -97,7 +97,7 @@ export default function AdjustmentDetail() {
     try {
       setSubmitting(true);
       const res = await axiosInstance.post(`/api/wms/adjustments/${id}/submit-approval`);
-      toast.success('Penyesuaian diajukan untuk persetujuan');
+      toast.success(res.data?.auto_approved ? 'Penyesuaian disetujui otomatis, stok sudah berubah' : 'Penyesuaian diajukan untuk persetujuan');
       const workflowId = res.data?.workflow_id;
       fetchAdjustment();
       setPendingWorkflowId(workflowId || null);

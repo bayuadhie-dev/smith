@@ -221,8 +221,8 @@ export default function PRForm() {
 
   const handleSubmit = async () => {
     try {
-      await axiosInstance.post(`/api/purchasing/purchase-requisitions/${id}/submit`);
-      toast.success('PR berhasil diajukan untuk approval');
+      const r = await axiosInstance.post(`/api/purchasing/purchase-requisitions/${id}/submit`);
+      toast.success(r.data?.message || 'PR berhasil diajukan untuk approval');
       navigate(0);
     } catch (err: any) {
       toast.error(err?.response?.data?.error || 'Gagal mengajukan PR');

@@ -1,4 +1,4 @@
-from flask import Blueprint, request, jsonify, abort
+from flask import Blueprint, request, jsonify, abort, current_app
 from flask_jwt_extended import jwt_required, get_jwt_identity
 from models import db, Customer, SalesOrder, SalesOrderItem, ForecastHeader, ForecastLine, ForecastLineConversion, ForecastLineMonth, Product, Notification
 from utils.i18n import success_response, error_response, get_message
@@ -610,6 +610,26 @@ def _rincian_po(item_data):
     return None, rincian
 
 
+def _konfirmasi_otomatis(order, user_id):
+    """Confirm a freshly saved order when document approvals are switched off.
+
+    Does not commit. A failure leaves the order as a draft with its Approve
+    button instead of losing what was typed. Returns True when confirmed."""
+    from utils.saklar_persetujuan import persetujuan_aktif
+    if persetujuan_aktif():
+        return False
+    from utils.sales_order_workflow import confirm_order_core
+    try:
+        with db.session.begin_nested():
+            db.session.flush()
+            db.session.expire(order, ['items'])
+            confirm_order_core(order, user_id)
+        return True
+    except Exception as e:
+        current_app.logger.warning('Automatic confirmation of %s failed: %s', order.order_number, e)
+        return False
+
+
 def create_sales_order_core(data, user_id, order_number=None):
     """Buat SalesOrder draft + item + total, TANPA commit (dipakai endpoint dan Pusat Impor). Return order."""
     # Nomor mengikuti tanggal pesanannya, bukan bulan berjalan (Giwa, 2026-12-02).
@@ -732,6 +752,7 @@ def create_order():
         
         order = create_sales_order_core(data, user_id)
         order_number = order.order_number
+        otomatis = _konfirmasi_otomatis(order, user_id)
 
         db.session.commit()
 
@@ -772,6 +793,7 @@ def create_order():
             'message': 'Order created successfully',
             'order_id': order.id,
             'order_number': order_number,
+            'auto_approved': otomatis,
         }), 201
     except Exception as e:
         db.session.rollback()
@@ -2489,8 +2511,10 @@ def convert_quotation_to_order(id):
 
         quotation.status = 'converted'
         quotation.converted_to_order_id = order.id
+        otomatis = _konfirmasi_otomatis(order, get_jwt_identity())
         db.session.commit()
-        return jsonify({'message': 'SO draft dibuat dari penawaran', 'order_id': order.id,
+        return jsonify({'message': 'SO dibuat dari penawaran dan dikonfirmasi' if otomatis else 'SO draft dibuat dari penawaran',
+                        'order_id': order.id, 'auto_approved': otomatis,
                         'order_number': order.order_number, 'quotation_id': quotation.id}), 201
     except ValueError as e:
         db.session.rollback()
@@ -4468,8 +4492,10 @@ def import_po_create():
             if plu and not CustomerMaterialInfo.query.filter_by(customer_id=cid, product_id=i['product_id']).first():
                 db.session.add(CustomerMaterialInfo(customer_id=cid, product_id=i['product_id'], customer_material_code=plu, created_by=user_id,
                                                     notes='Dari impor PO pelanggan'))
+        otomatis = _konfirmasi_otomatis(order, user_id)
         db.session.commit()
-        return jsonify({'message': 'Sales Order draf dibuat', 'order_id': order.id,
+        return jsonify({'message': 'Sales Order dibuat dan dikonfirmasi' if otomatis else 'Sales Order draf dibuat',
+                        'order_id': order.id, 'auto_approved': otomatis,
                         'order_number': order.order_number,
                         'po_numbers': [po['po_number'] for po in daftar_po]}), 201
     except Exception as e:

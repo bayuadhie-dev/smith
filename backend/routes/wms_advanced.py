@@ -1555,7 +1555,11 @@ def submit_transfer_for_approval(sto_id):
         db.session.add(history)
 
         sto.status = 'pending_approval'
+        from utils.saklar_persetujuan import setujui_otomatis
+        otomatis = setujui_otomatis(workflow, user_id)
         db.session.commit()
+        if otomatis:
+            return jsonify({'message': 'Transfer disetujui otomatis', 'auto_approved': True}), 200
 
         try:
             from utils.notify_events import notify_pending_async
@@ -2156,7 +2160,16 @@ def submit_adjustment_for_approval(id):
         db.session.add(history)
 
         adj.status = 'pending_approval'
+        from utils.saklar_persetujuan import setujui_otomatis
+        otomatis = setujui_otomatis(workflow, user_id)
         db.session.commit()
+        if otomatis:
+            try:
+                from utils.auto_reserve import requeue_insufficient_items
+                requeue_insufficient_items()
+            except Exception:
+                pass
+            return jsonify({'message': 'Penyesuaian disetujui otomatis', 'auto_approved': True}), 200
 
         try:
             from utils.notify_events import notify_pending_async

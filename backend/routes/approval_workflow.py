@@ -17,6 +17,9 @@ from utils.sod import langgar_workflow
 
 approval_bp = Blueprint('approval', __name__, url_prefix='/api/approval')
 
+# Document types the approval switch covers (utils/saklar_persetujuan.py).
+JENIS_IKUT_SAKLAR = ('purchase_order', 'stock_transfer', 'stock_opname', 'inventory_adjustment')
+
 
 def apply_workflow_side_effect(workflow, action, user_id):
     """Dispatch the source-document status/side-effect update for a workflow
@@ -443,7 +446,12 @@ def submit_for_review(workflow_id):
             notes='Submitted for review'
         )
         db.session.add(history)
-        
+
+        from utils.saklar_persetujuan import setujui_otomatis
+        if workflow.transaction_type in JENIS_IKUT_SAKLAR and setujui_otomatis(workflow, current_user_id):
+            db.session.commit()
+            return jsonify({'message': 'Disetujui otomatis', 'auto_approved': True}), 200
+
         db.session.commit()
         
         try:
@@ -548,6 +556,83 @@ def review_core(workflow_id, current_user_id, data):
         return jsonify({'error': str(e)}), 500
 
 
+class PeriodeDitutup(ValueError):
+    """The journal of the document falls in a closed accounting period."""
+
+
+def selesaikan_persetujuan(workflow, current_user_id, notes=None, otomatis=False):
+    """Mark a workflow approved and apply everything approval entails.
+
+    Shared by the Approve button and the automatic approval used while the
+    approval switch is off. Permission checks belong to the caller. Does not
+    commit; raises PeriodeDitutup (after a rollback) for a closed period.
+    """
+    # Update workflow
+    old_status = workflow.status
+    workflow.approver_id = None if otomatis else current_user_id
+    workflow.approved_at = get_local_now()
+    workflow.approval_notes = notes
+    workflow.status = 'approved'
+    workflow.current_step = 'completed'
+
+    # Apply the side effect on the source document (PO/SO status flip,
+    # stock transfer approval, stock opname inventory adjustment, etc.)
+    apply_workflow_side_effect(workflow, 'approve', current_user_id)
+
+    # Create journal entries from pending (one AccountingEntry row per line).
+    # Locked + posted_at-guarded (2026-10-17): the workflow row lock above
+    # already blocks a concurrent duplicate from reaching here, but this
+    # is a second, independent guard specifically for the GL side effect -
+    # if this PendingJournalEntry was somehow already posted (e.g. a
+    # future code path posts it through a different route), skip rather
+    # than double-post.
+    pending_journal = PendingJournalEntry.query.filter_by(workflow_id=workflow.id).with_for_update().first()
+    if pending_journal and pending_journal.posted_at:
+        pending_journal = None  # already posted elsewhere - do not re-post
+    if pending_journal:
+        # Closing Period backstop (2026-09-28, gap ditemukan saat
+        # verifikasi fitur Closing Period): post_pending_journal() TIDAK
+        # PERNAH cek is_period_locked() sendiri - tanggung jawab ada di
+        # tiap caller. Kebanyakan modul lain yang lewat generic workflow
+        # approval INI (bukan posting langsung) memberi entry_date yang
+        # sudah ditentukan saat pending journal dibuat, bisa saja tanggal
+        # bisnis asli (bukan hari ini) - dicek di sini sebagai satu titik
+        # backstop untuk SEMUA flow yang lewat generic approval workflow,
+        # bukan di-duplikasi ke tiap route pemanggil workflow ini.
+        from utils.finance_helpers import is_period_locked
+        if is_period_locked(pending_journal.entry_date, transaction_type=workflow.transaction_type):
+            # workflow.status/approver_id di atas + apply_workflow_side_effect()
+            # sudah mengubah session ini tapi belum di-commit - rollback
+            # eksplisit di sini (bukan cuma andalkan teardown) supaya
+            # approve yang ditolak benar-benar tidak meninggalkan efek
+            # samping separuh jalan (mis. stok sudah disesuaikan tapi
+            # jurnal tidak pernah dibuat).
+            pesan = (f'Periode akuntansi untuk {pending_journal.entry_date.strftime("%B %Y")} sudah ditutup (Closing Period). '
+                     'Tidak bisa approve transaksi yang jurnalnya bertanggal periode tersebut.')
+            db.session.rollback()
+            raise PeriodeDitutup(pesan)
+        created_entries = post_pending_journal(pending_journal.id, posted_by_user_id=current_user_id)
+        pending_journal.posted_at = get_local_now()
+        db.session.flush()
+
+        # journal_entry_id historically pointed at a single AccountingEntry;
+        # keep it pointing at the first line's row so existing readers of
+        # workflow.journal_entry_id still resolve to a real row.
+        if created_entries:
+            workflow.journal_entry_id = created_entries[0].id
+
+    # Create history
+    history = ApprovalHistory(
+        workflow_id=workflow.id,
+        action='approve',
+        action_by=current_user_id,
+        old_status=old_status,
+        new_status='approved',
+        notes=notes
+    )
+    db.session.add(history)
+
+
 @approval_bp.route('/workflows/<int:workflow_id>/approve', methods=['POST'])
 @jwt_required()
 @require_permission('approval.approve')
@@ -586,72 +671,11 @@ def approve_core(workflow_id, current_user_id, data):
         if workflow.status != 'pending_approval':
             return jsonify({'error': 'Workflow is not pending approval'}), 400
         
-        # Update workflow
-        old_status = workflow.status
-        workflow.approver_id = current_user_id
-        workflow.approved_at = get_local_now()
-        workflow.approval_notes = data.get('notes')
-        workflow.status = 'approved'
-        workflow.current_step = 'completed'
+        try:
+            selesaikan_persetujuan(workflow, current_user_id, data.get('notes'))
+        except PeriodeDitutup as e:
+            return jsonify({'error': str(e)}), 400
 
-        # Apply the side effect on the source document (PO/SO status flip,
-        # stock transfer approval, stock opname inventory adjustment, etc.)
-        apply_workflow_side_effect(workflow, 'approve', current_user_id)
-
-        # Create journal entries from pending (one AccountingEntry row per line).
-        # Locked + posted_at-guarded (2026-10-17): the workflow row lock above
-        # already blocks a concurrent duplicate from reaching here, but this
-        # is a second, independent guard specifically for the GL side effect -
-        # if this PendingJournalEntry was somehow already posted (e.g. a
-        # future code path posts it through a different route), skip rather
-        # than double-post.
-        pending_journal = PendingJournalEntry.query.filter_by(workflow_id=workflow_id).with_for_update().first()
-        if pending_journal and pending_journal.posted_at:
-            pending_journal = None  # already posted elsewhere - do not re-post
-        if pending_journal:
-            # Closing Period backstop (2026-09-28, gap ditemukan saat
-            # verifikasi fitur Closing Period): post_pending_journal() TIDAK
-            # PERNAH cek is_period_locked() sendiri - tanggung jawab ada di
-            # tiap caller. Kebanyakan modul lain yang lewat generic workflow
-            # approval INI (bukan posting langsung) memberi entry_date yang
-            # sudah ditentukan saat pending journal dibuat, bisa saja tanggal
-            # bisnis asli (bukan hari ini) - dicek di sini sebagai satu titik
-            # backstop untuk SEMUA flow yang lewat generic approval workflow,
-            # bukan di-duplikasi ke tiap route pemanggil workflow ini.
-            from utils.finance_helpers import is_period_locked
-            if is_period_locked(pending_journal.entry_date, transaction_type=workflow.transaction_type):
-                # workflow.status/approver_id di atas + apply_workflow_side_effect()
-                # sudah mengubah session ini tapi belum di-commit - rollback
-                # eksplisit di sini (bukan cuma andalkan teardown) supaya
-                # approve yang ditolak benar-benar tidak meninggalkan efek
-                # samping separuh jalan (mis. stok sudah disesuaikan tapi
-                # jurnal tidak pernah dibuat).
-                db.session.rollback()
-                return jsonify({
-                    'error': f'Periode akuntansi untuk {pending_journal.entry_date.strftime("%B %Y")} sudah ditutup (Closing Period). '
-                             'Tidak bisa approve transaksi yang jurnalnya bertanggal periode tersebut.'
-                }), 400
-            created_entries = post_pending_journal(pending_journal.id, posted_by_user_id=current_user_id)
-            pending_journal.posted_at = get_local_now()
-            db.session.flush()
-
-            # journal_entry_id historically pointed at a single AccountingEntry;
-            # keep it pointing at the first line's row so existing readers of
-            # workflow.journal_entry_id still resolve to a real row.
-            if created_entries:
-                workflow.journal_entry_id = created_entries[0].id
-        
-        # Create history
-        history = ApprovalHistory(
-            workflow_id=workflow_id,
-            action='approve',
-            action_by=current_user_id,
-            old_status=old_status,
-            new_status='approved',
-            notes=data.get('notes')
-        )
-        db.session.add(history)
-        
         db.session.commit()
 
         # Stock actually increased for these two types (opname variance / adjustment
@@ -748,6 +772,33 @@ def reject_core(workflow_id, current_user_id, data):
 
         return jsonify({'message': 'Workflow rejected'}), 200
         
+    except Exception as e:
+        db.session.rollback()
+        return jsonify({'error': str(e)}), 500
+
+
+@approval_bp.route('/saklar', methods=['GET'])
+@jwt_required()
+def get_saklar():
+    from utils.saklar_persetujuan import status_saklar
+    return jsonify(status_saklar()), 200
+
+
+@approval_bp.route('/saklar', methods=['PUT'])
+@jwt_required()
+def put_saklar():
+    """Turn document approvals on or off - super admin only."""
+    from utils.saklar_persetujuan import status_saklar, ubah_saklar
+    user = db.session.get(User, int(get_jwt_identity()))
+    if not user or not user.is_super_admin:
+        return jsonify({'error': 'Hanya super admin yang boleh mengubah saklar persetujuan'}), 403
+    data = request.get_json(silent=True) or {}
+    if not isinstance(data.get('aktif'), bool):
+        return jsonify({'error': 'Isi aktif dengan true atau false'}), 400
+    try:
+        ubah_saklar(data['aktif'], user, (data.get('alasan') or '').strip())
+        db.session.commit()
+        return jsonify(status_saklar()), 200
     except Exception as e:
         db.session.rollback()
         return jsonify({'error': str(e)}), 500

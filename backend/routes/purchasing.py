@@ -2945,7 +2945,14 @@ def submit_for_approval(po_id):
         db.session.add(history)
 
         po.status = 'pending_approval'
+        from utils.saklar_persetujuan import setujui_otomatis
+        otomatis = setujui_otomatis(workflow, user_id)
         db.session.commit()
+        if otomatis:
+            return jsonify(success_response('api.success', data={
+                'auto_approved': True,
+                'reason': 'Persetujuan sedang dinonaktifkan, PO disetujui otomatis.',
+            })), 200
 
         from utils.approval_email import send_workflow_emails_async
         send_workflow_emails_async(workflow.id)
