@@ -1,6 +1,7 @@
 from flask import Blueprint, request, jsonify, abort
 from flask_jwt_extended import jwt_required, get_jwt_identity
-from utils.auth_decorators import require_permission
+from utils.auth_decorators import require_permission, has_permission
+from utils.finance_helpers import item_account_changes
 from models import db, Product, ProductCategory, ProductSpecification, ProductPackaging, Material, Inventory, SalesOrder
 from utils.i18n import success_response, error_response, get_message
 from sqlalchemy import or_, func
@@ -544,11 +545,12 @@ def update_product(id):
             product.self_life_days = data['self_life_days']
         if 'retest_period_days' in data:
             product.retest_period_days = data['retest_period_days']
-        for akun_field in ('akun_persediaan_id', 'akun_penjualan_id', 'akun_retur_penjualan_id',
-                           'akun_diskon_penjualan_id', 'akun_barang_terkirim_id', 'akun_hpp_id',
-                           'akun_retur_pembelian_id', 'akun_beban_id', 'akun_pembelian_belum_tertagih_id'):
-            if akun_field in data:
-                setattr(product, akun_field, data[akun_field])
+        account_changes = item_account_changes(product, data)
+        if account_changes and not has_permission('finance.view'):
+            db.session.rollback()
+            return jsonify({'error': 'Akun perkiraan barang hanya bisa diubah oleh yang punya izin keuangan (finance.view).'}), 403
+        for akun_field, account_id in account_changes.items():
+            setattr(product, akun_field, account_id)
 
         # Update specification if provided (handle both nested and flat structure)
         spec_fields = ['gsm', 'width_cm', 'length_m', 'thickness_mm', 'color', 

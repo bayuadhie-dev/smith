@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { PencilIcon, ArrowUpTrayIcon, ArrowDownTrayIcon } from '@heroicons/react/24/outline';
 import SearchableSelect from '../../components/SearchableSelect';
 import AccountSlotSelector from '../../components/Finance/AccountSlotSelector';
+import { usePermissions } from '../../contexts/PermissionContext';
 import axiosInstance from '../../utils/axiosConfig';
 import { useUrlMulti, useUrlState } from '../../hooks/useUrlState';
 import {
@@ -97,6 +98,8 @@ export default function MasterDataBarangTab() {
   const setPageSize = (v: number) => setUrl({ per: v === 50 ? null : String(v), hal: null });
   const [niOpen, setNiOpen] = useState(false);
   const [niSaving, setNiSaving] = useState(false);
+  const { isSuperAdmin, permissions } = usePermissions();
+  const akunTerkunci = !isSuperAdmin && !permissions.includes('finance.view');
   const [ni, setNi] = useState({ code: '', name: '', primary_uom: 'UNIT', akun_beban_id: null as number | null, ppn_code: '', description: '' });
   const saveNonInventory = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -630,6 +633,7 @@ export default function MasterDataBarangTab() {
 
                 <div className="border-t pt-4 dark:border-gray-700">
                   <h3 className="font-semibold mb-3">Akun Perkiraan (Chart of Accounts)</h3>
+                  {akunTerkunci && <p className="mb-3 text-sm text-gray-500 dark:text-gray-400">Hanya bisa dilihat. Akun barang diubah oleh pengguna yang punya izin keuangan.</p>}
                   <div className="grid grid-cols-2 gap-4">
                     {AKUN_FIELDS.map(({ key, label }) => (
                       <AccountSlotSelector

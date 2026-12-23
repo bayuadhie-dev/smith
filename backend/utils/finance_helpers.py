@@ -345,6 +345,23 @@ def non_inventory_expense_account(material_id):
     return m.akun_beban_id if m and m.akun_beban_id else resolve_account('akun_beban_id')
 
 
+ITEM_ACCOUNT_FIELDS = (
+    'akun_persediaan_id', 'akun_penjualan_id', 'akun_retur_penjualan_id',
+    'akun_diskon_penjualan_id', 'akun_barang_terkirim_id', 'akun_hpp_id',
+    'akun_retur_pembelian_id', 'akun_beban_id', 'akun_pembelian_belum_tertagih_id',
+)
+
+
+def item_account_changes(item, data):
+    """Item account fields in `data` whose value really differs from what `item` holds.
+
+    The item screens always send all nine fields back, so "the field is present"
+    does not mean the user touched it.
+    """
+    return {f: data[f] or None for f in ITEM_ACCOUNT_FIELDS
+            if f in data and str(data[f] or '') != str(getattr(item, f) or '')}
+
+
 def resolve_account(slot_name, product_id=None, category_id=None, material_id=None):
     """
     Resolve an account_id for a given "slot" (e.g. 'akun_hpp_id') using the

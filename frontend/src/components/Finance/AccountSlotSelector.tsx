@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import axios from '../../lib/axios';
 import SearchableSelect from '../SearchableSelect';
+import { usePermissions } from '../../contexts/PermissionContext';
 
 interface Account {
   id: number;
@@ -35,6 +36,9 @@ const SLOT_RULES: Record<string, { types: string[]; ancestor?: RegExp; hint: str
 };
 
 const AccountSlotSelector: React.FC<AccountSlotSelectorProps> = ({ label, value, onChange, required = false, helpText, slot }) => {
+  // Same rule as the server: is_admin alone does not open finance fields, so hasPermission() is not used.
+  const { isSuperAdmin, permissions } = usePermissions();
+  const locked = !isSuperAdmin && !permissions.includes('finance.view');
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -42,7 +46,7 @@ const AccountSlotSelector: React.FC<AccountSlotSelectorProps> = ({ label, value,
   useEffect(() => {
     let isMounted = true;
     axios
-      .get('/finance/accounts')
+      .get('/finance/accounts/names')
       .then((res) => {
         if (!isMounted) return;
         setAccounts(res.data?.accounts || []);
@@ -77,6 +81,23 @@ const AccountSlotSelector: React.FC<AccountSlotSelectorProps> = ({ label, value,
     const out = current && !picked.some((a) => a.id === current.id) ? [current, ...picked] : picked;
     return { options: out, narrowed: true, hint: strict.length ? rule.hint : `semua ${rule.types[0]}` };
   }, [accounts, slot, value]);
+
+  const current = value ? accounts.find((a) => a.id === Number(value)) : undefined;
+
+  if (locked) {
+    const isi = loading ? 'Memuat...'
+      : current ? `${current.code} - ${current.name}`
+      : value ? 'Sudah diisi, nama akun tidak bisa ditampilkan'
+      : 'Belum diisi, memakai akun bawaan';
+    return (
+      <div>
+        <p className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-1">{label}</p>
+        <p className={`rounded-lg border border-gray-200 bg-gray-100 px-3 py-2.5 text-sm break-words dark:border-gray-700 dark:bg-gray-700 ${current ? 'text-gray-900 dark:text-white' : 'text-gray-500 dark:text-gray-300'}`}>
+          {isi}
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div>

@@ -56,6 +56,14 @@ def _get_user_permissions(user):
     return perms
 
 
+def has_permission(name):
+    """Does the current JWT user hold this permission? Super admin always does."""
+    user = db.session.get(User, get_jwt_identity())
+    if not user:
+        return False
+    return bool(getattr(user, 'is_super_admin', False)) or name in _get_user_permissions(user)
+
+
 def require_permission(*permission_names):
     """Decorator to require one of the given 'module.action' permissions (e.g. 'finance.approve').
     Only Super Admin always passes. Must be used together with @jwt_required() above it.

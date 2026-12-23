@@ -2343,6 +2343,26 @@ def delete_manual_journal_entry(id):
 
 
 # ============ CHART OF ACCOUNTS ============
+@finance_bp.route('/accounts/names', methods=['GET'])
+@jwt_required()
+@require_permission('finance.view', 'products.view', 'materials.view')
+def get_account_names():
+    """Account codes and names only, no balances, for the account pickers.
+
+    The item screens are open to roles without finance access. They must still
+    see which account an item uses (R&D saw nine empty boxes, 2026-12-23), but
+    not balances or the company's bank accounts.
+    """
+    from utils.auth_decorators import has_permission
+    query = Account.query.filter_by(is_active=True)
+    if not has_permission('finance.view'):
+        query = query.filter(Account.is_cash_bank.isnot(True))
+    return jsonify({'accounts': [{
+        'id': a.id, 'code': a.account_code, 'name': a.account_name,
+        'account_type': a.account_type, 'parent_id': a.parent_id, 'is_header': bool(a.is_header),
+    } for a in query.order_by(Account.account_code)]}), 200
+
+
 @finance_bp.route('/accounts', methods=['GET'])
 @jwt_required()
 @require_permission('finance.view')

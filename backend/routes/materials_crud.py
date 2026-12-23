@@ -1,6 +1,7 @@
 from flask import Blueprint, request, jsonify, abort
 from flask_jwt_extended import jwt_required, get_jwt_identity
-from utils.auth_decorators import require_permission
+from utils.auth_decorators import require_permission, has_permission
+from utils.finance_helpers import item_account_changes
 from models import db, Material, Inventory, InventoryMovement
 from datetime import datetime
 from utils.timezone import get_local_now, get_local_today
@@ -194,11 +195,12 @@ def update_material(material_id):
                 setattr(material, _f, bool(data[_f]))
         if 'erp_approval' in data:
             material.erp_approval = data['erp_approval']
-        for akun_field in ('akun_persediaan_id', 'akun_penjualan_id', 'akun_retur_penjualan_id',
-                           'akun_diskon_penjualan_id', 'akun_barang_terkirim_id', 'akun_hpp_id',
-                           'akun_retur_pembelian_id', 'akun_beban_id', 'akun_pembelian_belum_tertagih_id'):
-            if akun_field in data:
-                setattr(material, akun_field, data[akun_field])
+        account_changes = item_account_changes(material, data)
+        if account_changes and not has_permission('finance.view'):
+            db.session.rollback()
+            return jsonify({'error': 'Akun perkiraan barang hanya bisa diubah oleh yang punya izin keuangan (finance.view).'}), 403
+        for akun_field, account_id in account_changes.items():
+            setattr(material, akun_field, account_id)
 
         material.updated_at = get_local_now()
         db.session.commit()
