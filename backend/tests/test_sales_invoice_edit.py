@@ -75,3 +75,28 @@ def test_faktur_yang_sudah_dibayar_tidak_bisa_diubah(client, auth_headers, db_se
     })
     assert r2.status_code == 400
     assert 'pembayaran' in r2.get_json()['error'].lower()
+
+
+def test_ubah_faktur_mempertahankan_surat_jalan_dan_lampiran(client, auth_headers, db_session):
+    """Layar Ubah tidak mengirim surat jalan; tautannya tidak boleh hilang diam-diam."""
+    from models.record_attachment import RecordAttachment
+    from models.shipping import ShippingOrder
+    cust = _customer(db_session)
+    lama_id = _buat(client, auth_headers, cust.id, 700_000, batch='B-3').get_json()['invoice_id']
+    sj = ShippingOrder(shipping_number='SHP-EDIT-1', customer_id=cust.id, shipping_date=date.today(),
+                       status='preparing', invoice_id=lama_id)
+    db_session.add(sj)
+    db_session.add(RecordAttachment(entity_type='sales_invoice', entity_id=lama_id, filename='po.pdf', stored_name='po-edit.pdf'))
+    db_session.commit()
+    sj_id = sj.id
+
+    r = client.post('/api/finance/invoices', headers=auth_headers, json={
+        'invoice_type': 'sales', 'customer_id': cust.id, 'sales_order_id': None, 'replace_invoice_id': lama_id,
+        'invoice_date': date.today().isoformat(), 'due_date': date.today().isoformat(),
+        'items': [{'description': 'Tisu basah', 'quantity': 2, 'unit_price': 700_000, 'batch_number': 'B-3'}],
+    })
+    assert r.status_code == 201, r.get_json()
+    baru_id = r.get_json()['invoice_id']
+    db_session.expire_all()
+    assert db_session.get(ShippingOrder, sj_id).invoice_id == baru_id
+    assert RecordAttachment.query.filter_by(entity_type='sales_invoice', entity_id=baru_id).count() == 1

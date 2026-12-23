@@ -18,6 +18,7 @@ import {
   XMarkIcon as X
 } from '@heroicons/react/24/outline';
 import NumberInput from '../../components/ui/NumberInput'
+import { jatuhTempoDari, SYARAT_BAYAR } from '../../utils/syaratBayar'
 interface Customer {
   id: number;
   company_name: string;
@@ -29,9 +30,7 @@ interface Customer {
 interface SalesOrder {
   id: number;
   so_number: string;
-  customer: {
-    company_name: string;
-  };
+  customer_name: string;
   total_amount: number;
   status: string;
 }
@@ -78,11 +77,11 @@ const InvoiceForm: React.FC = () => {
   const [formData, setFormData] = useState<InvoiceFormData>({
     invoice_type: 'sales',
     invoice_date: new Date().toISOString().split('T')[0],
-    due_date: '',
+    due_date: jatuhTempoDari(new Date().toISOString().split('T')[0], 'net_30'),
     sales_order_id: null,
     customer_id: 0,
     currency: 'IDR',
-    payment_terms: '30 days',
+    payment_terms: 'net_30',
     notes: '',
     items: [{
       line_number: 1,
@@ -103,7 +102,6 @@ const InvoiceForm: React.FC = () => {
   const [error, setError] = useState('');
 
   const currencies = ['IDR', 'USD', 'EUR', 'SGD'];
-  const paymentTerms = ['Cash', '15 days', '30 days', '45 days', '60 days', '90 days'];
 
   useEffect(() => {
     fetchCustomers();
@@ -113,25 +111,6 @@ const InvoiceForm: React.FC = () => {
       fetchInvoice();
     }
   }, [id]);
-
-  useEffect(() => {
-    // Auto-set due date based on payment terms
-    if (formData.invoice_date && formData.payment_terms !== 'Cash') {
-      const invoiceDate = new Date(formData.invoice_date);
-      const daysToAdd = parseInt(formData.payment_terms.split(' ')[0]) || 30;
-      const dueDate = new Date(invoiceDate);
-      dueDate.setDate(dueDate.getDate() + daysToAdd);
-      setFormData(prev => ({
-        ...prev,
-        due_date: dueDate.toISOString().split('T')[0]
-      }));
-    } else if (formData.payment_terms === 'Cash') {
-      setFormData(prev => ({
-        ...prev,
-        due_date: formData.invoice_date
-      }));
-    }
-  }, [formData.invoice_date, formData.payment_terms]);
 
   const fetchCustomers = async () => {
     try {
@@ -144,8 +123,14 @@ const InvoiceForm: React.FC = () => {
 
   const fetchSalesOrders = async () => {
     try {
-      const response = await axiosInstance.get('/api/sales/orders?status=confirmed,partial');
-      setSalesOrders(response.data.sales_orders || []);
+      const response = await axiosInstance.get('/api/sales/orders?per_page=300');
+      setSalesOrders((response.data.orders || []).map((o: any) => ({
+        id: o.id,
+        so_number: o.order_number || o.so_number || '',
+        customer_name: o.customer_name || o.customer?.company_name || '',
+        total_amount: Number(o.total_amount) || 0,
+        status: o.status || '',
+      })));
     } catch (error) {
       console.error('Failed to fetch sales orders:', error);
     }
@@ -159,7 +144,7 @@ const InvoiceForm: React.FC = () => {
         code: p.kode_produk || p.code,
         name: p.nama_produk || p.name,
         primary_uom: p.satuan || p.primary_uom || 'pcs',
-        price: p.harga_jual || p.price || 0,
+        selling_price: Number(p.harga_jual || p.price) || 0,
       }));
       setProducts(mappedProducts);
     } catch (error) {
@@ -179,12 +164,12 @@ const InvoiceForm: React.FC = () => {
         const tarifKepala = !adaPpnBaris && data.subtotal ? Math.round((ppnPenuh / data.subtotal) * 10000) / 100 : 0;
         setFormData({
           invoice_type: data.invoice_type,
-          invoice_date: data.invoice_date,
-          due_date: data.due_date || '',
+          invoice_date: String(data.invoice_date || '').slice(0, 10),
+          due_date: String(data.due_date || '').slice(0, 10),
           sales_order_id: data.sales_order_id,
           customer_id: data.customer_id,
           currency: data.currency,
-          payment_terms: data.payment_terms || '30 days',
+          payment_terms: data.payment_terms || '',
           notes: data.notes || '',
           // Server menyimpan PPN sebagai nilai; form ini bekerja dengan persen.
           items: (data.items || []).map((i: any) => ({
@@ -194,6 +179,7 @@ const InvoiceForm: React.FC = () => {
       }
     } catch (error) {
       console.error('Failed to fetch invoice:', error);
+      setError('Gagal memuat faktur. Muat ulang halaman ini.');
     }
   };
 
@@ -204,7 +190,7 @@ const InvoiceForm: React.FC = () => {
 
     // Validation
     if (formData.items.length === 0) {
-      setError('At least one item is required');
+      setError('Isi minimal satu barang');
       setLoading(false);
       return;
     }
@@ -214,7 +200,7 @@ const InvoiceForm: React.FC = () => {
     );
 
     if (hasEmptyItems) {
-      setError('All items must have description, quantity and unit price');
+      setError('Keterangan, jumlah, dan harga tiap barang harus diisi');
       setLoading(false);
       return;
     }
@@ -229,9 +215,10 @@ const InvoiceForm: React.FC = () => {
         ...i,
         tax_amount: i.quantity * i.unit_price * (1 - (i.discount_percent || 0) / 100) * (i.tax_percent || 0) / 100,
       }));
-      await axiosInstance.post('/api/finance/invoices',
+      const res = await axiosInstance.post('/api/finance/invoices',
         isEdit ? { ...formData, items, replace_invoice_id: Number(id) } : formData);
-      navigate('/app/sales/invoices');
+      // The replacement has a new id, so go to it instead of back to the old page.
+      navigate(isEdit && res.data?.invoice_id ? `/app/sales/invoices/${res.data.invoice_id}` : '/app/sales/invoices', { replace: isEdit });
     } catch (error: any) {
       setError(error?.response?.data?.error || error?.response?.data?.message || 'Gagal menyimpan faktur');
     } finally {
@@ -241,12 +228,20 @@ const InvoiceForm: React.FC = () => {
 
   const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>) => {
     const { name, value } = e.target;
-    setFormData(prev => ({
-      ...prev,
-      [name]: ['customer_id', 'sales_order_id'].includes(name) 
-        ? (value === '' ? (name === 'sales_order_id' ? null : 0) : Number(value))
-        : value
-    }));
+    setFormData(prev => {
+      const next = {
+        ...prev,
+        [name]: ['customer_id', 'sales_order_id'].includes(name)
+          ? (value === '' ? (name === 'sales_order_id' ? null : 0) : Number(value))
+          : value
+      };
+      // The due date follows the terms only when the user changes them, so opening
+      // an invoice never alters the date that was saved.
+      if (name === 'invoice_date' || name === 'payment_terms') {
+        next.due_date = jatuhTempoDari(next.invoice_date, next.payment_terms) || next.due_date;
+      }
+      return next;
+    });
   };
 
   const handleItemChange = (index: number, field: keyof InvoiceItem, value: any) => {
@@ -355,7 +350,7 @@ const InvoiceForm: React.FC = () => {
             {isEdit ? 'Ubah Faktur Penjualan' : 'Faktur Penjualan Baru'}
           </h1>
           <p className="text-gray-600 dark:text-gray-300">
-            {isEdit ? 'Update invoice details and items' : 'Create new sales invoice for customer billing'}
+            {isEdit ? 'Nomor faktur tetap sama. Jurnal lama dibalik dan diganti dengan yang baru.' : 'Buat faktur penjualan untuk pelanggan'}
           </p>
         </div>
       </div>
@@ -373,20 +368,20 @@ const InvoiceForm: React.FC = () => {
           {/* Invoice Header Information */}
           <div className="space-y-6">
             <h3 className="text-lg font-medium text-gray-900 dark:text-white border-b border-gray-200 dark:border-gray-700 pb-2">
-              Invoice Information
+              Data Faktur
             </h3>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               <div>
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-2">
                   <Building className="inline h-4 w-4 mr-1" />
-                  Customer *
+                  Pelanggan *
                 </label>
                 <SearchableSelect
                   options={customers.map((x: any) => ({ id: x.id, name: `${x.code} - ${x.company_name}` }))}
                   value={formData.customer_id ? Number(formData.customer_id) : null}
                   onChange={(v) => handleInputChange({ target: { name: 'customer_id', value: v == null ? '' : String(v) } } as any)}
-                  placeholder="Select Customer"
+                  placeholder="Pilih pelanggan"
                   className="w-full"
                 />
                 {selectedCustomer && (
@@ -399,7 +394,7 @@ const InvoiceForm: React.FC = () => {
               <div>
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-2">
                   <DocumentTextIcon className="inline h-4 w-4 mr-1" />
-                  Reference Sales Order
+                  Pesanan Penjualan
                 </label>
                 <select
                   name="sales_order_id"
@@ -408,15 +403,18 @@ const InvoiceForm: React.FC = () => {
                   className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
                 >
                   <option value="">Tanpa referensi pesanan penjualan</option>
+                  {formData.sales_order_id && !selectedSalesOrder && (
+                    <option value={formData.sales_order_id}>Pesanan penjualan faktur ini</option>
+                  )}
                   {salesOrders.map(so => (
                     <option key={so.id} value={so.id}>
-                      {so.so_number} - {so.customer.company_name}
+                      {so.so_number} - {so.customer_name}
                     </option>
                   ))}
                 </select>
                 {selectedSalesOrder && (
                   <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-                    Amount: {selectedSalesOrder.total_amount.toLocaleString('id-ID')} • Status: {selectedSalesOrder.status}
+                    Nilai: {selectedSalesOrder.total_amount.toLocaleString('id-ID')} • Status: {selectedSalesOrder.status}
                   </p>
                 )}
               </div>
@@ -426,7 +424,7 @@ const InvoiceForm: React.FC = () => {
               <div>
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-2">
                   <Calendar className="inline h-4 w-4 mr-1" />
-                  Invoice Date *
+                  Tanggal Faktur *
                 </label>
                 <input
                   type="date"
@@ -440,7 +438,7 @@ const InvoiceForm: React.FC = () => {
 
               <div>
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-2">
-                  Due Date
+                  Jatuh Tempo
                 </label>
                 <input
                   type="date"
@@ -457,6 +455,7 @@ const InvoiceForm: React.FC = () => {
               <div>
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-2">
                   <CurrencyDollarIcon className="inline h-4 w-4 mr-1" />
+                  Mata Uang
                 </label>
                 <select
                   name="currency"
@@ -472,7 +471,7 @@ const InvoiceForm: React.FC = () => {
 
               <div>
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-2">
-                  Payment Terms
+                  Syarat Pembayaran
                 </label>
                 <select
                   name="payment_terms"
@@ -480,8 +479,11 @@ const InvoiceForm: React.FC = () => {
                   onChange={handleInputChange}
                   className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
                 >
-                  {paymentTerms.map(term => (
-                    <option key={term} value={term}>{term}</option>
+                  {!SYARAT_BAYAR[formData.payment_terms] && (
+                    <option value={formData.payment_terms}>{formData.payment_terms || 'Belum diisi'}</option>
+                  )}
+                  {Object.entries(SYARAT_BAYAR).map(([kode, s]) => (
+                    <option key={kode} value={kode}>{s.label}</option>
                   ))}
                 </select>
               </div>
@@ -491,14 +493,14 @@ const InvoiceForm: React.FC = () => {
           {/* Invoice Items */}
           <div className="space-y-4">
             <div className="flex items-center justify-between">
-              <h3 className="text-lg font-medium text-gray-900 dark:text-white">Invoice Items</h3>
+              <h3 className="text-lg font-medium text-gray-900 dark:text-white">Barang</h3>
               <button
                 type="button"
                 onClick={addItem}
                 className="px-3 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 focus:ring-2 focus:ring-blue-500 focus:ring-offset-2"
               >
                 <Plus className="inline h-4 w-4 mr-1" />
-                Add Item
+                Tambah Barang
               </button>
             </div>
 
@@ -508,7 +510,7 @@ const InvoiceForm: React.FC = () => {
                   <div className="flex items-center justify-between">
                     <h4 className="font-medium text-gray-900 dark:text-white">
                       <Hash className="inline h-4 w-4 mr-1" />
-                      Line {item.line_number}
+                      Baris {item.line_number}
                     </h4>
                     {formData.items.length > 1 && (
                       <button
@@ -529,28 +531,28 @@ const InvoiceForm: React.FC = () => {
                         options={products}
                         value={item.product_id || null}
                         onChange={(value) => handleItemChange(index, 'product_id', value)}
-                        placeholder="Select Product"
+                        placeholder="Pilih barang"
                         className="w-full"
                       />
                     </div>
 
                     <div>
                       <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-1">
-                        Unit of Measure
+                        Satuan
                       </label>
                       <input
                         type="text"
                         value={item.uom}
                         onChange={(e) => handleItemChange(index, 'uom', e.target.value)}
                         className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-                        placeholder="e.g., Pcs, Kg, Liter"
+                        placeholder="Misalnya PCS, ROL, KG"
                       />
                     </div>
                   </div>
 
                   <div>
                     <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-1">
-                      Description *
+                      Keterangan *
                     </label>
                     <textarea
                       value={item.description}
@@ -558,14 +560,14 @@ const InvoiceForm: React.FC = () => {
                       required
                       rows={2}
                       className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-                      placeholder="Enter item description"
+                      placeholder="Nama atau keterangan barang"
                     />
                   </div>
 
                   <div className="grid grid-cols-1 md:grid-cols-5 gap-4">
                     <div>
                       <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-1">
-                        Quantity *
+                        Jumlah *
                       </label>
                       <NumberInput
                         value={item.quantity}
@@ -579,7 +581,7 @@ const InvoiceForm: React.FC = () => {
 
                     <div>
                       <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-1">
-                        Unit Price *
+                        Harga Satuan *
                       </label>
                       <NumberInput currency
                         value={item.unit_price}
@@ -593,7 +595,7 @@ const InvoiceForm: React.FC = () => {
 
                     <div>
                       <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-1">
-                        Discount (%)
+                        Diskon (%)
                       </label>
                       <NumberInput
                         value={item.discount_percent}
@@ -607,7 +609,7 @@ const InvoiceForm: React.FC = () => {
 
                     <div>
                       <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-1">
-                        Tax (%)
+                        PPN (%)
                       </label>
                       <NumberInput
                         value={item.tax_percent}
@@ -633,22 +635,22 @@ const InvoiceForm: React.FC = () => {
 
             {/* Invoice Summary */}
             <div className="p-4 bg-gray-50 dark:bg-gray-900 rounded-lg">
-              <h4 className="font-medium text-gray-900 dark:text-white mb-3">Invoice Summary</h4>
+              <h4 className="font-medium text-gray-900 dark:text-white mb-3">Ringkasan</h4>
               <div className="space-y-2 text-sm">
                 <div className="flex justify-between">
                   <span>Subtotal:</span>
                   <span>{formData.currency} {getSubtotal().toLocaleString('id-ID')}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span>Total Discount:</span>
+                  <span>Diskon:</span>
                   <span className="text-red-600 dark:text-red-400">-{formData.currency} {getTotalDiscount().toLocaleString('id-ID')}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span>Total Tax:</span>
+                  <span>PPN:</span>
                   <span>{formData.currency} {getTotalTax().toLocaleString('id-ID')}</span>
                 </div>
                 <div className="flex justify-between font-bold text-lg border-t pt-2">
-                  <span>Grand Total:</span>
+                  <span>Total:</span>
                   <span className="text-blue-600 dark:text-blue-400">{formData.currency} {getGrandTotal().toLocaleString('id-ID')}</span>
                 </div>
               </div>
@@ -659,6 +661,7 @@ const InvoiceForm: React.FC = () => {
           <div>
             <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-2">
               <DocumentTextIcon className="inline h-4 w-4 mr-1" />
+              Catatan
             </label>
             <textarea
               name="notes"
@@ -666,7 +669,7 @@ const InvoiceForm: React.FC = () => {
               onChange={handleInputChange}
               rows={3}
               className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
-              placeholder="Enter invoice notes or special instructions..."
+              placeholder="Catatan yang tercetak di faktur"
             />
           </div>
 
@@ -684,7 +687,7 @@ const InvoiceForm: React.FC = () => {
               className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed"
             >
               <Save className="inline h-4 w-4 mr-2" />
-              {loading ? 'Saving...' : isEdit ? 'Simpan faktur' : 'Create Invoice'}
+              {loading ? 'Menyimpan...' : isEdit ? 'Simpan faktur' : 'Buat faktur'}
             </button>
           </div>
         </form>

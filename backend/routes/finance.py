@@ -641,6 +641,15 @@ def create_invoice_core(data, user_id, commit=True):
                 data['currency'] = lama.currency
             if data['currency'] == lama.currency and not data.get('exchange_rate'):
                 data['exchange_rate'] = float(lama.exchange_rate or 1)
+            if 'discount_amount' not in data:
+                data['discount_amount'] = float(lama.discount_amount or 0)
+            # The edit screen does not send delivery notes either; without this the
+            # replacement loses its link and the shipment looks uninvoiced again.
+            if 'shipping_order_ids' not in data and 'shipping_order_id' not in data:
+                from models.shipping import ShippingOrder
+                data['shipping_order_ids'] = [
+                    s.id for s in ShippingOrder.query.filter_by(invoice_id=lama.id)
+                    if s.customer_id == data.get('customer_id') and s.sales_order_id == data.get('sales_order_id')]
         invoice_number = _void_for_replacement(replace_id, data, user_id)
     else:
         invoice_number = generate_number_v2('invoice', 'INV', Invoice, 'invoice_number')
@@ -798,6 +807,10 @@ def create_invoice_core(data, user_id, commit=True):
                 raise InvoiceInputError(f'Shipping order {so_shipment.shipping_number} sudah terhubung ke invoice lain')
             so_shipment.invoice_id = invoice.id
         db.session.flush()
+
+    if faktur_lama is not None and invoice.invoice_type == 'sales':
+        from models.record_attachment import RecordAttachment
+        RecordAttachment.query.filter_by(entity_type='sales_invoice', entity_id=faktur_lama.id).update({'entity_id': invoice.id})
 
     # GL posting: only for sales invoices (invoice_type == 'sales').
     # Purchase-side invoices go through routes/purchase_invoice.py's own
