@@ -348,4 +348,4 @@ def test_cetakan_dp_hanya_nama_barang_dan_nominal(client, auth_headers, siap, so
     kolom, h = kepala(_dp(client, auth_headers, sales_order_id=so.id, percent=30))
     assert kolom == ['No.', 'Deskripsi', 'Jumlah'] and '78.300.000' in h
     kolom, _ = kepala(_faktur(client, auth_headers, siap, so))
-    assert kolom == ['No.', 'Kode', 'Deskripsi', 'Isi/Krt', 'Qty', 'Satuan', 'Harga', 'Diskon', 'Jumlah']
+    assert kolom == ['No.', 'Kode', 'Deskripsi', 'Isi/Krt', 'Karton', 'Qty', 'Satuan', 'Harga', 'Diskon', 'Jumlah']

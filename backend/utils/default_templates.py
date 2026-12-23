@@ -15,7 +15,7 @@ from datetime import datetime
 from models import db
 from models.document_management import DocumentTemplate, TemplateVersion
 
-LAYOUT = 'v2-2026-12g'  # 12g: surat jalan dot matrix tanpa kalimat 'mohon dikirim kembali' (17 Des); 12f: invoice 'Diserahkan oleh' (Pak Giwa, 15 Des); 12e: kolom Harga invoice dilebarkan; 12d: baris Uang Muka di invoice penjualan; 12c: pemindahan di kertas A4 tegak, ruang tanda tangan lebih besar
+LAYOUT = 'v2-2026-12h'  # 12h: kolom Karton di invoice dan surat jalan (Pipit, 23 Des); 12g: surat jalan dot matrix tanpa kalimat 'mohon dikirim kembali' (17 Des); 12f: invoice 'Diserahkan oleh' (Pak Giwa, 15 Des); 12e: kolom Harga invoice dilebarkan; 12d: baris Uang Muka di invoice penjualan; 12c: pemindahan di kertas A4 tegak, ruang tanda tangan lebih besar
 AUTO_NOTE_PREFIX = 'Auto-generated'
 AUTO_NOTE_PREFIXES = ('Auto-generated', 'Migrasi otomatis')  # the font-unit migration only rescales values of auto-generated layouts
 
@@ -191,9 +191,10 @@ def build_invoice():
     o += meta_grid(104, 33, 34, 58, [('No. PO Customer', 'po_number'), ('Syarat Pembayaran', 'payment_terms'),
                                      ('Jatuh Tempo', 'due_date')], 8.67)
     o.append(TABLE('line_items', 14, 63, 182, [
-        C('no', 'No.', 8, 'center'), C('code', 'Kode', 21), C('item_name', 'Deskripsi', 43),
-        C('pack', 'Isi/Krt', 12, 'right', 'num'), C('quantity', 'Qty', 17, 'right', 'num'), C('uom', 'Satuan', 14),
-        C('unit_price', 'Harga', 24, 'right', 'num'), C('discount_text', 'Diskon', 17, 'right'),
+        C('no', 'No.', 8, 'center'), C('code', 'Kode', 20), C('item_name', 'Deskripsi', 31),
+        C('pack', 'Isi/Krt', 12, 'right', 'num'), C('karton', 'Karton', 14, 'right'),
+        C('quantity', 'Qty', 17, 'right', 'num'), C('uom', 'Satuan', 14),
+        C('unit_price', 'Harga', 24, 'right', 'num'), C('discount_text', 'Diskon', 16, 'right'),
         C('subtotal', 'Jumlah', 26, 'right', 'num'),
     ], min_rows=0, row_h=6.5, height=30, fs=9))
     o += flow(totals_block(116, 98, 40, 40, [('Subtotal', 'gross', False), ('Diskon', 'discount_total', False),
@@ -484,11 +485,15 @@ def build_surat_jalan():
           F('customer_phone', 16, 54, 86, 4, fs=9)]
     o += meta_grid(104, 33, 34, 58, [('Sopir', 'driver_name'), ('No. Kendaraan', 'vehicle_number')], 13)
     o.append(TABLE('items', 14, 63, 182, [
-        C('no', 'No.', 9, 'center'), C('code', 'Kode', 24), C('product_name', 'Nama Produk', 50),
-        C('pack', 'Isi/Krt', 14, 'right', 'num'), C('quantity', 'Qty', 16, 'right', 'num'), C('uom', 'Satuan', 17),
-        C('batch_text', 'Batch', 29), C('description', 'Keterangan', 23),
+        C('no', 'No.', 9, 'center'), C('code', 'Kode', 22), C('product_name', 'Nama Produk', 43),
+        C('pack', 'Isi/Krt', 12, 'right', 'num'), C('karton', 'Karton', 15, 'right'),
+        C('quantity', 'Qty', 16, 'right', 'num'), C('uom', 'Satuan', 15),
+        C('batch_text', 'Batch', 28), C('description', 'Keterangan', 22),
     ], min_rows=0, row_h=6.5, height=30, fs=9))
-    o += flow([BOX(116, 98, 40, 7, fill=CELL), BOX(156, 98, 40, 7),
+    o += flow([BOX(14, 98, 40, 7, fill=CELL), BOX(54, 98, 50, 7),
+               L('TOTAL KARTON', 15.5, 99.5, 36, 4, fs=9.5, bold=True),
+               F('total_karton', 55.5, 99.5, 47, 4, fs=9.5, bold=True, align='right'),
+               BOX(116, 98, 40, 7, fill=CELL), BOX(156, 98, 40, 7),
                L('TOTAL QTY', 117.5, 99.5, 36, 4, fs=9.5, bold=True),
                F('total_quantity', 157.5, 99.5, 37, 4, fs=9.5, bold=True, align='right', fmt='num')])
     o += flow(notes_line(14, 109, 182))

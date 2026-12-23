@@ -87,9 +87,10 @@ _DOCUMENT_TYPE_FIELDS = {
         {'path': 'hdr_extra', 'label': 'Header: Ref. SO', 'type': 'scalar'},
         {'path': 'driver_name', 'label': 'Nama Sopir', 'type': 'scalar'},
         {'path': 'vehicle_number', 'label': 'No. Kendaraan', 'type': 'scalar'},
+        {'path': 'total_karton', 'label': 'Total Karton', 'type': 'scalar'},
         {'path': 'items', 'label': 'Daftar Barang', 'type': 'list', 'columns': [
             {'path': 'no', 'label': 'No.'}, {'path': 'code', 'label': 'Kode'}, {'path': 'product_name', 'label': 'Nama Produk'},
-            {'path': 'pack', 'label': 'Isi/Krt'}, {'path': 'quantity', 'label': 'Qty'}, {'path': 'uom', 'label': 'Satuan'},
+            {'path': 'pack', 'label': 'Isi/Krt'}, {'path': 'karton', 'label': 'Karton'}, {'path': 'quantity', 'label': 'Qty'}, {'path': 'uom', 'label': 'Satuan'},
             {'path': 'batch_text', 'label': 'Batch'}, {'path': 'description', 'label': 'Keterangan'},
         ]},
         {'path': 'document_number', 'label': 'Nomor Dokumen', 'type': 'scalar'},
@@ -144,7 +145,7 @@ _DOCUMENT_TYPE_FIELDS = {
         {'path': 'balance_due', 'label': 'Sisa Tagihan', 'type': 'scalar'},
         {'path': 'line_items', 'label': 'Daftar Item', 'type': 'list', 'columns': [
             {'path': 'no', 'label': 'No.'}, {'path': 'code', 'label': 'Kode'}, {'path': 'item_name', 'label': 'Deskripsi'},
-            {'path': 'pack', 'label': 'Isi/Krt'}, {'path': 'quantity', 'label': 'Qty'}, {'path': 'uom', 'label': 'Satuan'},
+            {'path': 'pack', 'label': 'Isi/Krt'}, {'path': 'karton', 'label': 'Karton'}, {'path': 'quantity', 'label': 'Qty'}, {'path': 'uom', 'label': 'Satuan'},
             {'path': 'unit_price', 'label': 'Harga'}, {'path': 'discount_text', 'label': 'Diskon'}, {'path': 'subtotal', 'label': 'Jumlah'},
         ]},
     ],

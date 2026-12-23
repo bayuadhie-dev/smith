@@ -41,6 +41,7 @@ def generate_surat_jalan_from_sales_order(sales_order_id, user_id, items_to_ship
     atomic, never partially deducted.
     """
     from utils.fifo_helper import fifo_deduct_stock
+    from utils.karton import hitung_karton, isi_karton, teks_karton, total_karton
 
     try:
         sales_order = db.session.get(SalesOrder, sales_order_id)
@@ -65,6 +66,7 @@ def generate_surat_jalan_from_sales_order(sales_order_id, user_id, items_to_ship
         doc_number = generate_number('SJ', Document, 'document_number')
 
         items_data = []
+        karton_baris = []
         total_qty = 0.0
         for item in sales_order.items:
             qty_to_ship = to_ship_by_item.get(item.id)
@@ -94,11 +96,13 @@ def generate_surat_jalan_from_sales_order(sales_order_id, user_id, items_to_ship
             item.quantity_shipped = float(item.quantity_shipped or 0) + qty_to_ship
             total_qty += qty_to_ship
 
+            karton_baris.append((hitung_karton(item.product, qty_to_ship, item.uom), item.uom))
             items_data.append({
                 'no': len(items_data) + 1,
                 'batch_text': ', '.join(f"{m['batch_number']} ({_format_value(m['quantity_deducted'], 'num')})" for m in result['movements']),
                 'code': item.product.code if item.product else (item.material.code if item.material else ''),
-                'pack': item.product.packaging.packs_per_karton if item.product and item.product.packaging else None,
+                'pack': isi_karton(item.product),
+                'karton': teks_karton(hitung_karton(item.product, qty_to_ship, item.uom), item.uom),
                 'product_name': (item.product.name if item.product
                                  else (item.material.name if item.material else item.description)),
                 'quantity': qty_to_ship,
@@ -130,6 +134,7 @@ def generate_surat_jalan_from_sales_order(sales_order_id, user_id, items_to_ship
             'hdr_extra': f'Ref. SO: {sales_order.order_number}',
             'items': items_data,
             'total_quantity': total_qty,
+            'total_karton': total_karton(karton_baris),
             'notes': sales_order.notes or '',
             'prepared_by': '',
             'received_by': '',
@@ -380,6 +385,7 @@ def generate_invoice_document(invoice_id, user_id):
     SPK/Surat Jalan generators' shape exactly, just a new document_type.
     """
     from models.finance import Invoice
+    from utils.karton import hitung_karton, isi_karton, teks_karton
 
     invoice = db.session.get(Invoice, invoice_id)
     if not invoice:
@@ -404,7 +410,8 @@ def generate_invoice_document(invoice_id, user_id):
             'no': len(line_items) + 1,
             'discount_text': ((_format_value(discount, 'num') + (f' ({_format_value(pct, "num")}%)' if pct else '')) if discount else '-'),
             'code': item.product.code if item.product else '',
-            'pack': item.product.packaging.packs_per_karton if item.product and item.product.packaging else None,
+            'pack': isi_karton(item.product),
+            'karton': teks_karton(hitung_karton(item.product, item.quantity, item.uom), item.uom),
             'item_name': item.description or (item.product.name if item.product else ''),
             'quantity': float(item.quantity),
             'uom': item.uom or '',
@@ -467,7 +474,7 @@ def generate_invoice_document(invoice_id, user_id):
     if invoice.is_down_payment:
         # Invoice DP cukup nama barang dan nominalnya; qty, satuan, dan harga baru
         # muncul di faktur penjualan (Yahyu & Pak Giwa, 2026-12-15).
-        document_data['sembunyikan_kolom'] = ['code', 'pack', 'quantity', 'uom', 'unit_price', 'discount_text']
+        document_data['sembunyikan_kolom'] = ['code', 'pack', 'karton', 'quantity', 'uom', 'unit_price', 'discount_text']
 
     document = Document(
         document_number=doc_number,
@@ -502,6 +509,7 @@ def generate_surat_jalan_from_shipping_order(shipping_id, user_id):
     """Printable Surat Jalan for an existing ShippingOrder. Stock was already deducted when the
     shipping order was created, so this only renders - it never touches inventory."""
     from models.shipping import ShippingOrder
+    from utils.karton import hitung_karton, isi_karton, teks_karton, total_karton
 
     so_ship = db.session.get(ShippingOrder, shipping_id)
     if not so_ship:
@@ -518,17 +526,20 @@ def generate_surat_jalan_from_shipping_order(shipping_id, user_id):
         g['qty'] += float(it.quantity)
         if it.batch_number:
             g['batches'].append((it.batch_number, float(it.quantity)))
-    items_data, total_qty = [], 0.0
+    items_data, total_qty, karton_baris = [], 0.0, []
     for g in grouped.values():
         it = g['item']
         prod = it.product
         so_item = it.sales_order_item
         total_qty += g['qty']
+        karton = hitung_karton(prod, g['qty'], it.uom)
+        karton_baris.append((karton, it.uom))
         items_data.append({
             'no': len(items_data) + 1,
             'code': prod.code if prod else '',
             'product_name': prod.name if prod else '',
-            'pack': prod.packaging.packs_per_karton if prod and prod.packaging else None,
+            'pack': isi_karton(prod),
+            'karton': teks_karton(karton, it.uom),
             'quantity': g['qty'],
             'uom': it.uom,
             'batch_text': ', '.join(f"{b} ({_format_value(q, 'num')})" for b, q in g['batches']),
@@ -548,6 +559,7 @@ def generate_surat_jalan_from_shipping_order(shipping_id, user_id):
         'hdr_extra': f'Ref. SO: {sales_order.order_number}' if sales_order else '',
         'items': items_data,
         'total_quantity': total_qty,
+        'total_karton': total_karton(karton_baris),
         'notes': so_ship.notes or '',
         'driver_name': so_ship.driver_name or '',
         'vehicle_number': so_ship.vehicle_number or '',
