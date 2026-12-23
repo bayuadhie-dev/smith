@@ -231,6 +231,7 @@ const SearchableSelect: React.FC<SearchableSelectProps> = ({
       {/* Selected Value Display */}
       <div
         onClick={() => !disabled && setIsOpen(!isOpen)}
+        title={selectedOption ? getOptionDisplay(selectedOption) : undefined}
         className={`w-full px-3 py-2 border rounded-lg flex items-center justify-between transition-colors ${
           disabled 
             ? 'bg-gray-100 cursor-not-allowed border-gray-200 dark:bg-gray-700 dark:border-gray-700' 

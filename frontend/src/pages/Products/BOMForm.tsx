@@ -15,6 +15,7 @@ import {
   XMarkIcon as X
 } from '@heroicons/react/24/outline';
 import SearchableSelect from '../../components/SearchableSelect';
+import ItemCodeLine from '../../components/ItemCodeLine';
 import { showSuccess } from '../../components/ui';
 import NumberInput from '../../components/ui/NumberInput'
 import { getApiURL } from '../../utils/apiConfig'
@@ -785,6 +786,14 @@ const BOMForm: React.FC = () => {
                               className="w-64"
                             />
                           )}
+                          <div className="w-64">
+                            {(() => {
+                              const chosen = item.item_type === 'product'
+                                ? products.find((p) => p.id === item.product_id)
+                                : materials.find((m) => m.id === item.material_id);
+                              return <ItemCodeLine code={chosen?.code} name={chosen?.name} />;
+                            })()}
+                          </div>
                         </td>
                         <td className="px-2 py-3 text-xs text-gray-600 dark:text-gray-300">
                           <span className="px-2 py-1 bg-blue-100 text-blue-800 rounded-full text-xs dark:bg-blue-900/30 dark:text-blue-300">
