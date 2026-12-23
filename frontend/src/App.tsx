@@ -407,6 +407,7 @@ const CustomReportBuilder = lazy(() => muat(() => import('./pages/Reports/Custom
 const ReportScheduler = lazy(() => muat(() => import('./pages/Reports/ReportScheduler')))
 const Landing = lazy(() => muat(() => import('./pages/Landing/Landing')))
 const ApprovalDashboard = lazy(() => muat(() => import('./pages/Approval/ApprovalDashboard')))
+const ApprovalsGate = lazy(() => muat(() => import('./pages/Approval/ApprovalsGate')))
 const ApprovalDetail = lazy(() => muat(() => import('./pages/Approval/ApprovalDetail')))
 const WIPLedger = lazy(() => muat(() => import('./pages/Finance/WIPLedger')))
 const WIPLedgerDetail = lazy(() => muat(() => import('./pages/Finance/WIPLedgerDetail')))
@@ -909,8 +910,8 @@ function AppChildRoutes() {
                 <Route path="finance/credit-memos" element={<CreditMemoList />} />
 
                 {/* Approval Workflow */}
-                <Route path="approval" element={<ApprovalDashboard />} />
-                <Route path="approval/:id" element={<ApprovalDetail />} />
+                <Route path="approval" element={<ApprovalsGate><ApprovalDashboard /></ApprovalsGate>} />
+                <Route path="approval/:id" element={<ApprovalsGate><ApprovalDetail /></ApprovalsGate>} />
 
                 {/* WIP Accounting */}
                 <Route path="finance/wip-ledger" element={<WIPLedger />} />

@@ -72,6 +72,7 @@ import {
 import clsx from 'clsx'
 import axiosInstance from '../../utils/axiosConfig'
 import { usePermissions } from '../../contexts/PermissionContext'
+import { useApprovalsActive } from '../../hooks/useApprovalsActive'
 
 interface SidebarProps {
   open: boolean
@@ -179,6 +180,7 @@ function SidebarContent({ collapsed = false, onToggleCollapse }: { collapsed?: b
   // Permission-based menu visibility
   // If still loading or is admin/super admin, show all menus
   const bolehHarga = useBolehLihatHarga()
+  const approvalsActive = useApprovalsActive()
   const canView = (module: string) => isLoading || isAdmin || isSuperAdmin || hasPermission(`${module}.view`)
   const canViewAny = (modules: string[]) => isLoading || isAdmin || isSuperAdmin || hasAnyPermission(modules.map(m => `${m}.view`))
 
@@ -467,7 +469,8 @@ function SidebarContent({ collapsed = false, onToggleCollapse }: { collapsed?: b
             { name: 'Arus Kas', href: '/app/finance/cash-flow', icon: ArrowsRightLeftIcon },
             { name: 'Klaim Biaya Karyawan', href: '/app/finance/expenses', icon: DocumentTextIcon, permission: 'expense' },
             { name: 'Tagihan Rutin', href: '/app/finance/recurring-payments', icon: CurrencyDollarIcon, permission: 'expense' },
-            { name: 'Persetujuan Dokumen', href: '/app/approval', icon: DocumentCheckIcon, permission: 'approval' },
+            // Hidden while approvals are switched off (pages/Approval/ApprovalsGate.tsx closes the page itself)
+            ...(approvalsActive ? [{ name: 'Persetujuan Dokumen', href: '/app/approval', icon: DocumentCheckIcon, permission: 'approval' }] : []),
           ]
         },
         {
