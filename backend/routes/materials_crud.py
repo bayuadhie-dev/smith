@@ -139,7 +139,9 @@ def update_material(material_id):
             material.primary_uom = data['primary_uom']
         if 'secondary_uom' in data:
             material.secondary_uom = data['secondary_uom']
-        if 'cost_per_unit' in data:
+        # Users without harga.lihat never receive the price (utils/sembunyi_harga.py), so whatever
+        # their form sends back is a blank or 0, not a price. Saving it would wipe the real one.
+        if 'cost_per_unit' in data and has_permission('harga.lihat'):
             material.cost_per_unit = data['cost_per_unit']
         if 'min_stock_level' in data:
             material.min_stock_level = data['min_stock_level']

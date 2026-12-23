@@ -5,6 +5,8 @@ import { PencilIcon, ArrowUpTrayIcon, ArrowDownTrayIcon } from '@heroicons/react
 import SearchableSelect from '../../components/SearchableSelect';
 import AccountSlotSelector from '../../components/Finance/AccountSlotSelector';
 import { usePermissions } from '../../contexts/PermissionContext';
+import { useBolehLihatHarga } from '../../hooks/useBolehLihatHarga';
+import { formatRupiah } from '../../utils/currencyUtils';
 import axiosInstance from '../../utils/axiosConfig';
 import { useUrlMulti, useUrlState } from '../../hooks/useUrlState';
 import {
@@ -49,6 +51,8 @@ interface Row {
   is_active: boolean;
   barcode?: string | null;
   brand?: string | null;
+  supplier?: string | null;
+  harga?: number | null;
 }
 
 const AKUN_FIELDS: { key: string; label: string }[] = [
@@ -99,6 +103,7 @@ export default function MasterDataBarangTab() {
   const [niOpen, setNiOpen] = useState(false);
   const [niSaving, setNiSaving] = useState(false);
   const { isSuperAdmin, permissions } = usePermissions();
+  const bolehHarga = useBolehLihatHarga();
   const akunTerkunci = !isSuperAdmin && !permissions.includes('finance.view');
   const [ni, setNi] = useState({ code: '', name: '', primary_uom: 'UNIT', akun_beban_id: null as number | null, ppn_code: '', description: '' });
   const saveNonInventory = async (e: React.FormEvent) => {
@@ -175,6 +180,8 @@ export default function MasterDataBarangTab() {
       is_active: m.is_active,
       barcode: m.barcode,
       brand: m.brand,
+      supplier: m.supplier,
+      harga: m.cost_per_unit,
     }));
     return [...products, ...materials];
   }, [productsData, materialsData]);
@@ -258,6 +265,8 @@ export default function MasterDataBarangTab() {
         await updateProduct({ id: editingRow.id, ...payload }).unwrap();
       } else {
         payload.expiry_days = form.expiry_days;
+        payload.supplier_id = form.supplier_id ?? null;
+        if (bolehHarga) payload.cost_per_unit = form.cost_per_unit || 0;
         payload.safety_stock_qty = form.safety_stock_qty ?? null;
         payload.safety_stock_days = form.safety_stock_days ?? null;
         payload.lot_sizing_procedure = form.lot_sizing_procedure || 'EX';
@@ -348,6 +357,8 @@ export default function MasterDataBarangTab() {
                   <th>Kategori</th>
                   <th>UOM</th>
                   <th>Kelompok</th>
+                  <th>Supplier Utama</th>
+                  {bolehHarga && <th className="text-right">Harga</th>}
                   <th>PPN</th>
                   <th>ERP Approval</th>
                   <th>Status</th>
@@ -367,6 +378,12 @@ export default function MasterDataBarangTab() {
                     <td>{JENIS_LABEL[row.material_type] || row.material_type || '-'}</td>
                     <td>{row.primary_uom}</td>
                     <td>{row.kelompok || '-'}</td>
+                    <td>{row.supplier || '-'}</td>
+                    {bolehHarga && (
+                      <td className="whitespace-nowrap text-right tabular-nums">
+                        {row.harga ? `${formatRupiah(row.harga)} / ${row.primary_uom}` : '-'}
+                      </td>
+                    )}
                     <td>{row.ppn_code || '-'}</td>
                     <td>
                       <span className={`badge ${row.erp_approval ? 'badge-warning' : 'badge-success'}`}>
@@ -387,7 +404,7 @@ export default function MasterDataBarangTab() {
                 ))}
                 {filtered.length === 0 && (
                   <tr>
-                    <td colSpan={9} className="text-center py-8 text-gray-500 dark:text-gray-400">Tidak ada item ditemukan</td>
+                    <td colSpan={bolehHarga ? 12 : 11} className="text-center py-8 text-gray-500 dark:text-gray-400">Tidak ada item ditemukan</td>
                   </tr>
                 )}
               </tbody>
@@ -466,6 +483,28 @@ export default function MasterDataBarangTab() {
               <div className="py-8 text-center">Memuat detail...</div>
             ) : (
               <>
+                {editingRow.source === 'material' && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <SupplierUtamaSelect
+                      value={form.supplier_id ?? null}
+                      currentName={form.supplier}
+                      onChange={(id) => setForm({ ...form, supplier_id: id })}
+                    />
+                    {bolehHarga && (
+                      <div>
+                        <label className="block text-sm mb-1">Harga per {form.primary_uom} (Rp)</label>
+                        <NumberInput
+                          className="input-field"
+                          min="0"
+                          value={form.cost_per_unit || ''}
+                          onChange={(e) => setForm({ ...form, cost_per_unit: e.target.value === '' ? 0 : Number(e.target.value) })}
+                          placeholder="Belum diisi"
+                        />
+                        <p className="text-xs text-gray-500 mt-1 dark:text-gray-400">Harga per satuan stok, belum termasuk PPN.</p>
+                      </div>
+                    )}
+                  </div>
+                )}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                   <div>
                     <label className="block text-sm mb-1">Kelompok</label>
@@ -833,6 +872,21 @@ function ItemUomConversions({ materialId, productId, baseUom }: { materialId?: n
           Tambah
         </button>
       </div>
+    </div>
+  );
+}
+
+// Supplier langganan. Tidak membatasi PO; pembatasan ada di Source List di bawah.
+function SupplierUtamaSelect({ value, currentName, onChange }: { value: number | null; currentName?: string | null; onChange: (id: number | null) => void }) {
+  const { data, isError } = useGetSuppliersQuery({ per_page: 1000 });
+  const options = ((data?.suppliers || data?.data || []) as any[]).map((s) => ({ id: s.id, code: s.code, name: s.company_name || s.name }));
+  // Peran tanpa izin supplier tidak menerima daftarnya; nama yang sudah tersimpan tetap harus terlihat.
+  if (value && !options.some((o) => o.id === value)) options.unshift({ id: value, code: '', name: currentName || `Supplier #${value}` });
+  return (
+    <div>
+      <label className="block text-sm mb-1">Supplier Utama</label>
+      <SearchableSelect options={options} value={value} onChange={(v) => onChange(v ? Number(v) : null)} placeholder="Belum diisi" disabled={isError} />
+      {isError && <p className="text-xs text-gray-500 mt-1 dark:text-gray-400">Hanya bisa dilihat. Supplier diisi oleh Purchasing.</p>}
     </div>
   );
 }
