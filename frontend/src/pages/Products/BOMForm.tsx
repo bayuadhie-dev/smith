@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   CalendarIcon as Calendar,
@@ -11,11 +11,12 @@ import {
   HashtagIcon as Hash,
   PlusIcon as Plus,
   SquaresPlusIcon as Layers,
-  TrashIcon as Trash2,
   XMarkIcon as X
 } from '@heroicons/react/24/outline';
 import SearchableSelect from '../../components/SearchableSelect';
-import ItemCodeLine from '../../components/ItemCodeLine';
+import BomItemsGrid from './BomItemsGrid';
+import { BomLine, Catalog, CatalogItem, costOf, emptyLine, hasItem, isBlank, lineErrors, priceOf } from './bomGrid';
+import { useBolehLihatHarga } from '../../hooks/useBolehLihatHarga';
 import { showSuccess } from '../../components/ui';
 import NumberInput from '../../components/ui/NumberInput'
 import { getApiURL } from '../../utils/apiConfig'
@@ -37,31 +38,12 @@ interface Material {
   name: string;
   material_type: string;
   category: string;
-  primary_uom: string;
-  cost_per_unit: number;
+  primary_uom?: string;
+  unit_of_measure?: string;
+  cost_per_unit?: number;
   supplier_name?: string;
   lead_time_days: number;
   is_hazardous: boolean;
-}
-
-interface BOMItem {
-  id?: number;
-  line_number: number;
-  product_id: number | null;
-  material_id: number | null;
-  quantity: number;
-  uom: string;
-  conversion_factor: number;
-  percentage: number;
-  unit_cost: number;
-  total_cost: number;
-  scrap_percent: number;
-  is_critical: boolean;
-  notes: string;
-  item_type: 'product' | 'material';
-  item_name?: string;
-  item_code?: string;
-  material_category?: string;
 }
 
 interface BOMFormData {
@@ -75,13 +57,14 @@ interface BOMFormData {
   batch_uom: string;
   pack_per_carton: number;
   notes: string;
-  items: BOMItem[];
+  items: BomLine[];
 }
 
 const BOMForm: React.FC = () => {
   const navigate = useNavigate();
   const { id } = useParams();
   const isEdit = Boolean(id);
+  const showCost = useBolehLihatHarga();
 
   const [formData, setFormData] = useState<BOMFormData>({
     bom_number: '',
@@ -126,7 +109,6 @@ const BOMForm: React.FC = () => {
       });
       if (response.ok) {
         const data = await response.json();
-        console.log('Fetched products:', data.products?.length || 0);
         // Map products-new fields to expected format
         const mappedProducts = (data.products || []).map((p: any) => ({
           id: p.id,
@@ -142,7 +124,6 @@ const BOMForm: React.FC = () => {
         setProducts(mappedProducts);
       } else {
         // Fallback to old API if products-new fails
-        console.log('Falling back to old products API');
         const fallbackResponse = await fetch(getApiURL('/api/products?per_page=1000'), {
           headers: {
             'Authorization': `Bearer ${localStorage.getItem('token')}`
@@ -167,7 +148,6 @@ const BOMForm: React.FC = () => {
       });
       if (response.ok) {
         const data = await response.json();
-        console.log('Fetched materials:', data.materials?.length || 0);
         setMaterials(data.materials || []);
       } else {
         console.error('Failed to fetch materials:', response.status);
@@ -201,8 +181,6 @@ const BOMForm: React.FC = () => {
         const responseData = await response.json();
         const data = responseData.bom; // API returns { bom: {...} }
         
-        console.log('Fetched BOM data:', data);
-        console.log('BOM items:', data.items);
         
         setFormData({
           bom_number: data.bom_number,
@@ -225,18 +203,13 @@ const BOMForm: React.FC = () => {
             conversion_factor: parseFloat(item.conversion_factor) || 1,
             percentage: parseFloat(item.percentage) || 0,
             unit_cost: parseFloat(item.unit_cost) || 0,
-            total_cost: parseFloat(item.total_cost) || 0,
             scrap_percent: parseFloat(item.scrap_percent) || 0,
             is_critical: item.is_critical || false,
             notes: item.notes || '',
-            item_type: item.product_id ? 'product' : 'material',
-            item_name: item.material_name || item.product_name || '',
-            item_code: item.material_code || item.product_code || '',
-            material_category: item.material_category || ''
+            item_code: item.material_code || item.product_code || ''
           }))
         });
         
-        console.log('Form data set with items:', (data.items || []).length);
       } else {
         console.error('Failed to fetch BOM:', response.status);
         setError('Failed to load BOM data');
@@ -248,15 +221,12 @@ const BOMForm: React.FC = () => {
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
-    console.log('=== HANDLE SUBMIT CALLED ===');
     e.preventDefault();
     setLoading(true);
     setError('');
 
-    console.log('Form Data:', formData);
 
     // Validation
-    console.log('Validating product_id:', formData.product_id);
     if (formData.product_id === 0) {
       console.error('Validation failed: No product selected');
       setError('Please select a product');
@@ -264,7 +234,6 @@ const BOMForm: React.FC = () => {
       return;
     }
 
-    console.log('Validating items count:', formData.items.length);
     if (formData.items.length === 0) {
       console.error('Validation failed: No items');
       setError('Please add at least one BOM item');
@@ -272,43 +241,27 @@ const BOMForm: React.FC = () => {
       return;
     }
 
-    // Validate items and filter out empty ones
-    console.log('Validating items...');
-    const validItems = [];
-    for (const item of formData.items) {
-      console.log(`Validating item ${item.line_number}:`, item);
-      
-      // Skip empty items (no product and no material selected)
-      if (!item.product_id && !item.material_id) {
-        console.warn(`Skipping empty item at line ${item.line_number}`);
-        continue;
-      }
-      
-      // Validate quantity for non-empty items
-      if (item.quantity <= 0) {
-        console.error(`Validation failed: Line ${item.line_number} - Invalid quantity`);
-        setError(`Line ${item.line_number}: Quantity must be greater than 0`);
-        setLoading(false);
-        return;
-      }
-      
-      validItems.push(item);
+    // Every filled line must be complete: dropping one silently once cost a BOM its fabric.
+    const problems = lineErrors(formData.items);
+    if (problems.length > 0) {
+      setError(problems.join(' '));
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+      setLoading(false);
+      return;
     }
-    
-    console.log(`✅ Validation passed! Valid items: ${validItems.length}/${formData.items.length}`);
-    
-    // Check if we have at least one valid item
+    const validItems = formData.items.filter((item) => !isBlank(item)).map((item, index) => ({
+      ...item, line_number: index + 1, uom: item.uom.trim(), unit_cost: priceOf(item, catalog),
+    }));
     if (validItems.length === 0) {
-      console.error('Validation failed: No valid items');
-      setError('Please add at least one BOM item with material/product selected');
+      setError('Isi minimal satu komponen.');
       setLoading(false);
       return;
     }
 
     try {
       const url = isEdit 
-        ? `/api/boms/${id}` 
-        : '/api/boms';
+        ? getApiURL(`/api/boms/${id}`)
+        : getApiURL('/api/boms');
       
       const method = isEdit ? 'PUT' : 'POST';
 
@@ -318,11 +271,8 @@ const BOMForm: React.FC = () => {
         items: validItems
       };
 
-      console.log('Saving BOM:', dataToSend);
 
       const token = localStorage.getItem('token');
-      console.log('Token exists:', !!token);
-      console.log('Token preview:', token ? token.substring(0, 20) + '...' : 'null');
 
       const response = await fetch(url, {
         method,
@@ -333,9 +283,7 @@ const BOMForm: React.FC = () => {
         body: JSON.stringify(dataToSend)
       });
 
-      console.log('Response status:', response.status);
       const responseData = await response.json();
-      console.log('Response:', responseData);
 
       if (response.ok) {
         showSuccess('BOM saved successfully!');
@@ -379,108 +327,31 @@ const BOMForm: React.FC = () => {
   };
 
   const addBOMItem = () => {
-    const newItem: BOMItem = {
-      line_number: formData.items.length + 1,
-      product_id: null,
-      material_id: null,
-      quantity: 1,
-      uom: 'kg',
-      conversion_factor: 1,
-      percentage: 0,
-      unit_cost: 0,
-      total_cost: 0,
-      scrap_percent: 0,
-      is_critical: false,
-      notes: '',
-      item_type: 'material'
-    };
-
-    setFormData(prev => ({
-      ...prev,
-      items: [...prev.items, newItem]
-    }));
+    setFormData(prev => ({ ...prev, items: [...prev.items, emptyLine(prev.items.length + 1)] }));
   };
 
-  const removeBOMItem = (index: number) => {
-    setFormData(prev => ({
-      ...prev,
-      items: prev.items.filter((_, i) => i !== index).map((item, i) => ({
-        ...item,
-        line_number: i + 1
-      }))
-    }));
-  };
+  const catalog = useMemo(() => new Catalog([
+    ...materials.map((m): CatalogItem => ({
+      type: 'material', id: m.id, code: m.code || '', name: m.name, uom: m.primary_uom || m.unit_of_measure || '', cost: Number(m.cost_per_unit) || 0,
+    })),
+    // A product cannot be a component of itself
+    ...products.filter((p) => p.id !== formData.product_id).map((p): CatalogItem => ({
+      type: 'product', id: p.id, code: p.code || '', name: p.name, uom: p.primary_uom || '', cost: Number(p.cost) || 0,
+    })),
+  ]), [materials, products, formData.product_id]);
 
-  const updateBOMItem = (index: number, field: keyof BOMItem, value: any) => {
-    setFormData(prev => ({
-      ...prev,
-      items: prev.items.map((item, i) => {
-        if (i === index) {
-          const updatedItem = { ...item, [field]: value };
-          
-          // Handle item type change
-          if (field === 'item_type') {
-            updatedItem.product_id = null;
-            updatedItem.material_id = null;
-            updatedItem.item_name = '';
-            updatedItem.item_code = '';
-          }
-          
-          // Handle product/material selection
-          if (field === 'product_id' && value) {
-            const product = products.find(p => p.id === Number(value));
-            if (product) {
-              updatedItem.uom = product.primary_uom;
-              updatedItem.item_name = product.name;
-              updatedItem.item_code = product.code;
-              updatedItem.material_id = null;
-            }
-          }
-          
-          if (field === 'material_id' && value) {
-            const material = materials.find(m => m.id === Number(value));
-            if (material) {
-              updatedItem.uom = material.primary_uom;
-              updatedItem.item_name = material.name;
-              updatedItem.item_code = material.code;
-              updatedItem.unit_cost = material.cost_per_unit;
-              updatedItem.material_category = material.category;
-              updatedItem.product_id = null;
-              
-              // Auto-calculate total cost with existing quantity
-              const qty = updatedItem.quantity;
-              const cost = material.cost_per_unit;
-              const scrap = updatedItem.scrap_percent;
-              const adjustedQty = qty * (1 + scrap / 100);
-              updatedItem.total_cost = adjustedQty * cost;
-            }
-          }
-          
-          // Auto-calculate total cost when quantity, unit_cost, or scrap_percent changes
-          if (field === 'quantity' || field === 'unit_cost' || field === 'scrap_percent') {
-            const qty = field === 'quantity' ? Number(value) : updatedItem.quantity;
-            const cost = field === 'unit_cost' ? Number(value) : updatedItem.unit_cost;
-            const scrap = field === 'scrap_percent' ? Number(value) : updatedItem.scrap_percent;
-            
-            // Calculate with scrap: quantity * (1 + scrap/100) * unit_cost
-            const adjustedQty = qty * (1 + scrap / 100);
-            updatedItem.total_cost = adjustedQty * cost;
-          }
-          
-          return updatedItem;
-        }
-        return item;
-      })
-    }));
+  // Enter in a field used to submit the form. Saving is only done with the button (click, or Tab to it and Enter).
+  const blockEnterSubmit = (e: React.KeyboardEvent<HTMLFormElement>) => {
+    if (e.key === 'Enter' && ['INPUT', 'SELECT'].includes((e.target as HTMLElement).tagName)) e.preventDefault();
   };
 
   const selectedProduct = products.find(p => p.id === formData.product_id);
-  const getTotalItems = () => formData.items.length;
+  const getTotalItems = () => formData.items.filter(hasItem).length;
   const getCriticalItems = () => formData.items.filter(item => item.is_critical).length;
   
   // Calculate total cost and percentages
   const getTotalCost = () => {
-    return formData.items.reduce((sum, item) => sum + (item.total_cost || 0), 0);
+    return formData.items.reduce((sum, item) => sum + costOf(item, catalog), 0);
   };
   
   const getHPP = () => {
@@ -489,20 +360,6 @@ const BOMForm: React.FC = () => {
     return formData.batch_size > 0 ? totalCost / formData.batch_size : 0;
   };
   
-  // Auto-calculate percentages when items change
-  useEffect(() => {
-    const totalCost = getTotalCost();
-    if (totalCost > 0) {
-      setFormData(prev => ({
-        ...prev,
-        items: prev.items.map(item => ({
-          ...item,
-          percentage: totalCost > 0 ? (item.total_cost / totalCost) * 100 : 0
-        }))
-      }));
-    }
-  }, [formData.items.map(item => item.total_cost).join(',')]);
-
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -520,7 +377,7 @@ const BOMForm: React.FC = () => {
 
       {/* Form */}
       <div className="fn-card">
-        <form onSubmit={handleSubmit} className="p-6 space-y-6">
+        <form onSubmit={handleSubmit} onKeyDown={blockEnterSubmit} className="p-6 space-y-6">
           {error && (
             <div className="flex items-center gap-2 p-4 bg-red-50 border border-red-200 rounded-lg text-red-700 dark:bg-red-900/20 dark:text-red-300 dark:border-red-800">
               <ExclamationCircleIcon className="h-5 w-5" />
@@ -715,173 +572,21 @@ const BOMForm: React.FC = () => {
                 <p className="text-sm">Klik &quot;Tambah komponen&quot; untuk mulai menyusun BOM.</p>
               </div>
             ) : (
-              <div className="overflow-x-auto">
-                <table className="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
-                  <thead className="bg-gray-50 dark:bg-gray-900">
-                    <tr>
-                      <th className="px-2 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
-                      </th>
-                      <th className="px-2 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
-                      </th>
-                      <th className="px-2 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
-                      </th>
-                      <th className="px-2 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
-                      </th>
-                      <th className="px-2 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
-                      </th>
-                      <th className="px-2 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
-                      </th>
-                      <th className="px-2 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider" title="Berapa satuan stok material sama dengan 1 satuan BOM ini (misal BOM pakai KG, stok material dalam GRAM -> isi 1000). Biarkan 1 kalau satuan BOM sudah sama dengan satuan stok.">
-                        Faktor Konversi
-                      </th>
-                      <th className="px-2 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
-                        %
-                      </th>
-                      <th className="px-2 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
-                        Unit Cost
-                      </th>
-                      <th className="px-2 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
-                        Total Cost
-                      </th>
-                      <th className="px-2 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
-                        Scrap %
-                      </th>
-                      <th className="px-2 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
-                      </th>
-                      <th className="px-2 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className="bg-white dark:bg-gray-800 divide-y divide-gray-200 dark:divide-gray-700">
-                    {formData.items.map((item, index) => (
-                      <tr key={index} className="hover:bg-gray-50 dark:hover:bg-gray-700 dark:bg-gray-900">
-                        <td className="px-2 py-3 text-sm text-gray-900 dark:text-white">
-                          {item.line_number}
-                        </td>
-                        <td className="px-2 py-3">
-                          <select
-                            value={item.item_type}
-                            onChange={(e) => updateBOMItem(index, 'item_type', e.target.value)}
-                            className="w-20 px-1 py-1 text-xs border border-gray-300 dark:border-gray-600 rounded focus:ring-1 focus:ring-blue-500"
-                          >
-                            <option value="material">Material</option>
-                            <option value="product">Product</option>
-                          </select>
-                        </td>
-                        <td className="px-2 py-3">
-                          {item.item_type === 'product' ? (
-                            <SearchableSelect
-                              options={products}
-                              value={item.product_id}
-                              onChange={(value) => updateBOMItem(index, 'product_id', value)}
-                              placeholder="Pilih produk"
-                              className="w-64"
-                            />
-                          ) : (
-                            <SearchableSelect
-                              options={materials}
-                              value={item.material_id}
-                              onChange={(value) => updateBOMItem(index, 'material_id', value)}
-                              placeholder="Pilih bahan"
-                              className="w-64"
-                            />
-                          )}
-                          <div className="w-64">
-                            {(() => {
-                              const chosen = item.item_type === 'product'
-                                ? products.find((p) => p.id === item.product_id)
-                                : materials.find((m) => m.id === item.material_id);
-                              return <ItemCodeLine code={chosen?.code} name={chosen?.name} />;
-                            })()}
-                          </div>
-                        </td>
-                        <td className="px-2 py-3 text-xs text-gray-600 dark:text-gray-300">
-                          <span className="px-2 py-1 bg-blue-100 text-blue-800 rounded-full text-xs dark:bg-blue-900/30 dark:text-blue-300">
-                            {item.material_category || 'N/A'}
-                          </span>
-                        </td>
-                        <td className="px-2 py-3">
-                          <NumberInput
-                            value={item.quantity}
-                            onChange={(e) => updateBOMItem(index, 'quantity', Number(e.target.value))}
-                            min="0"
-                            step="0.00000001"
-                            className="w-24 px-1 py-1 text-xs border border-gray-300 dark:border-gray-600 rounded focus:ring-1 focus:ring-blue-500"
-                          />
-                        </td>
-                        <td className="px-2 py-3">
-                          <select
-                            value={item.uom}
-                            onChange={(e) => updateBOMItem(index, 'uom', e.target.value)}
-                            className="w-16 px-1 py-1 text-xs border border-gray-300 dark:border-gray-600 rounded focus:ring-1 focus:ring-blue-500"
-                          >
-                            {uomOptions.map(uom => (
-                              <option key={uom} value={uom}>
-                                {uom}
-                              </option>
-                            ))}
-                          </select>
-                        </td>
-                        <td className="px-2 py-3">
-                          <NumberInput
-                            value={item.conversion_factor}
-                            onChange={(e) => updateBOMItem(index, 'conversion_factor', Number(e.target.value))}
-                            min="0.00000001"
-                            step="0.00000001"
-                            title="Berapa satuan stok material sama dengan 1 satuan BOM ini"
-                            className="w-20 px-1 py-1 text-xs border border-gray-300 dark:border-gray-600 rounded focus:ring-1 focus:ring-blue-500"
-                          />
-                        </td>
-                        <td className="px-2 py-3 text-xs text-gray-900 dark:text-white font-medium">
-                          {item.percentage.toFixed(1)}%
-                        </td>
-                        <td className="px-2 py-3 text-xs text-gray-900 dark:text-white font-medium">
-                          <div 
-                            className="px-2 py-1 bg-gray-50 dark:bg-gray-900 rounded border border-gray-200 dark:border-gray-700"
-                            title="Harga satuan dari master bahan (tidak bisa diubah di sini)"
-                          >
-                            Rp {item.unit_cost.toLocaleString('id-ID')}
-                          </div>
-                        </td>
-                        <td className="px-2 py-3 text-xs text-gray-900 dark:text-white font-medium">
-                          Rp {item.total_cost.toLocaleString('id-ID')}
-                        </td>
-                        <td className="px-2 py-3">
-                          <NumberInput
-                            value={item.scrap_percent}
-                            onChange={(e) => updateBOMItem(index, 'scrap_percent', Number(e.target.value))}
-                            min="0"
-                            max="100"
-                            step="0.1"
-                            className="w-12 px-1 py-1 text-xs border border-gray-300 dark:border-gray-600 rounded focus:ring-1 focus:ring-blue-500"
-                          />
-                        </td>
-                        <td className="px-2 py-3">
-                          <input
-                            type="checkbox"
-                            checked={item.is_critical}
-                            onChange={(e) => updateBOMItem(index, 'is_critical', e.target.checked)}
-                            className="h-4 w-4 text-red-600 focus:ring-red-500 border-gray-300 dark:border-gray-600 rounded dark:text-red-400"
-                          />
-                        </td>
-                        <td className="px-2 py-3">
-                          <button
-                            type="button"
-                            onClick={() => removeBOMItem(index)}
-                            className="text-red-600 hover:text-red-800 dark:text-red-400"
-                          >
-                            <Trash2 className="h-4 w-4" />
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+              <>
+                <BomItemsGrid
+                  lines={formData.items}
+                  catalog={catalog}
+                  showCost={showCost}
+                  onChange={(update) => setFormData(prev => ({ ...prev, items: update(prev.items) }))}
+                />
+                <p className="text-xs text-gray-500 dark:text-gray-400">
+                  Blok sel lalu Ctrl+C untuk menyalin. Tempel satu kolom atau lebih dari Excel dengan Ctrl+V, isinya mengisi baris di bawahnya. Enter pindah ke baris berikutnya.
+                </p>
+              </>
             )}
 
             {/* BOM Summary */}
-            {formData.items.length > 0 && (
+            {showCost && formData.items.length > 0 && (
               <div className="p-6 bg-gradient-to-r from-blue-50 to-indigo-50 rounded-lg border border-blue-200 dark:border-blue-800">
                 <h4 className="font-semibold text-blue-900 mb-4 flex items-center dark:text-blue-200">
                   <CubeIcon className="h-5 w-5 mr-2" />
@@ -917,26 +622,23 @@ const BOMForm: React.FC = () => {
                 <div className="mt-4 bg-white dark:bg-gray-800 p-4 rounded-lg shadow-sm">
                   <h5 className="font-medium text-gray-900 dark:text-white mb-3">Rincian biaya bahan</h5>
                   <div className="space-y-2">
-                    {formData.items.map((item, index) => (
+                    {formData.items.filter(hasItem).map((item, index) => (
                       <div key={index} className="flex justify-between items-center py-1 border-b border-gray-100 last:border-b-0 dark:border-gray-800">
                         <div className="flex items-center space-x-2">
                           <span className="text-sm text-gray-600 dark:text-gray-300">{item.line_number}.</span>
                           <span className="text-sm font-medium text-gray-900 dark:text-white">
-                            {item.item_name || 'Unnamed Item'}
-                          </span>
-                          <span className="px-2 py-1 bg-gray-100 dark:bg-gray-800 text-gray-600 dark:text-gray-300 rounded-full text-xs">
-                            {item.material_category || 'N/A'}
+                            {catalog.of(item)?.name || item.item_code}
                           </span>
                         </div>
                         <div className="flex items-center space-x-4 text-sm">
                           <span className="text-gray-600 dark:text-gray-300">
-                            {item.quantity} {item.uom} × Rp {item.unit_cost.toLocaleString('id-ID')}
+                            {item.quantity.toLocaleString('id-ID', { maximumFractionDigits: 10 })} {item.uom}{item.scrap_percent ? ` + ${item.scrap_percent}%` : ''}{item.conversion_factor && item.conversion_factor !== 1 ? ` × ${item.conversion_factor.toLocaleString('id-ID', { maximumFractionDigits: 8 })}` : ''} × Rp {priceOf(item, catalog).toLocaleString('id-ID')}
                           </span>
                           <span className="font-medium text-blue-600 dark:text-blue-400">
-                            {item.percentage.toFixed(1)}%
+                            {(getTotalCost() > 0 ? costOf(item, catalog) / getTotalCost() * 100 : 0).toFixed(1)}%
                           </span>
                           <span className="font-bold text-green-600 min-w-[100px] text-right dark:text-green-400">
-                            Rp {item.total_cost.toLocaleString('id-ID')}
+                            Rp {costOf(item, catalog).toLocaleString('id-ID')}
                           </span>
                         </div>
                       </div>
@@ -975,10 +677,6 @@ const BOMForm: React.FC = () => {
             <button
               type="submit"
               disabled={loading}
-              onClick={() => {
-                console.log('Save button clicked!');
-                console.log('Form data:', formData);
-              }}
               className="px-6 py-3 bg-blue-600 text-white rounded-lg hover:bg-blue-700 focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed font-medium shadow-lg"
             >
               <Save className="inline h-5 w-5 mr-2" />
