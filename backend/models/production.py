@@ -209,13 +209,13 @@ class BOMItem(db.Model):
 
     @property
     def total_cost(self):
-        """Calculate total cost for this BOM item"""
+        """Quantity incl. scrap, in stock UOM, times the price per stock UOM."""
         if self.unit_cost:
-            return float(self.effective_quantity) * float(self.unit_cost)
+            return self.effective_quantity_in_stock_uom * float(self.unit_cost)
         elif self.material and self.material.cost_per_unit:
-            return float(self.effective_quantity) * float(self.material.cost_per_unit)
+            return self.effective_quantity_in_stock_uom * float(self.material.cost_per_unit)
         elif self.product and self.product.cost:
-            return float(self.effective_quantity) * float(self.product.cost)
+            return self.effective_quantity_in_stock_uom * float(self.product.cost)
         return 0
 
     @property

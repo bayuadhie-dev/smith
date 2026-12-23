@@ -4,7 +4,7 @@ Handles BOM CRUD operations, versioning, and history tracking
 """
 from flask import Blueprint, request, jsonify
 from flask_jwt_extended import jwt_required, get_jwt_identity
-from utils.auth_decorators import require_permission
+from utils.auth_decorators import has_permission, require_permission
 from models import db, Product, Material, BillOfMaterials, BOMItem, User
 from models.bom_history import BOMHistory, BOMImportLog
 from utils import generate_number
@@ -15,6 +15,54 @@ from sqlalchemy import or_, desc
 from utils.timezone import get_local_now, get_local_today
 
 bom_management_bp = Blueprint('bom_management', __name__)
+
+
+class InvalidBOMLine(ValueError):
+    """A line that cannot be saved; the message is shown to the user."""
+
+
+def _line_as_dict(item):
+    return {
+        'material_id': item.material_id, 'product_id': item.product_id, 'quantity': item.quantity, 'uom': item.uom,
+        'conversion_factor': item.conversion_factor, 'scrap_percent': item.scrap_percent, 'unit_cost': item.unit_cost,
+        'is_critical': item.is_critical, 'supplier_id': item.supplier_id, 'lead_time_days': item.lead_time_days,
+        'notes': item.notes,
+    }
+
+
+def _add_items(bom, items, previous=()):
+    """Create the lines of `bom`.
+
+    A component is a material OR a product (fabric is a WIP product). product_id
+    and conversion_factor used to be dropped here, so saving a BOM silently lost
+    its fabric line (2026-12-23). A line with neither is refused, never skipped.
+    """
+    before = {(i.material_id, i.product_id): i for i in previous}
+    may_set_cost = has_permission('harga.lihat')
+    for number, line in enumerate(items, 1):
+        material_id, product_id = line.get('material_id') or None, line.get('product_id') or None
+        if bool(material_id) == bool(product_id):
+            raise InvalidBOMLine(f'Baris {number}: pilih satu material atau produk.')
+        if float(line.get('quantity') or 0) <= 0:
+            raise InvalidBOMLine(f'Baris {number}: jumlah harus lebih dari 0.')
+        old = before.get((material_id, product_id))
+        # Without harga.lihat the form never received the cost and sends 0 back: keep the stored one.
+        unit_cost = line.get('unit_cost', 0) if may_set_cost else (old.unit_cost if old else 0)
+        bom.items.append(BOMItem(
+            line_number=number, material_id=material_id, product_id=product_id,
+            quantity=line['quantity'], uom=line['uom'],
+            conversion_factor=line.get('conversion_factor') or 1,
+            scrap_percent=line.get('scrap_percent') or 0,
+            unit_cost=unit_cost, is_critical=line.get('is_critical', False),
+            supplier_id=line['supplier_id'] if 'supplier_id' in line else (old.supplier_id if old else None),
+            lead_time_days=line['lead_time_days'] if 'lead_time_days' in line else (old.lead_time_days if old else 0),
+            notes=line.get('notes'), created_at=get_local_now(),
+        ))
+    db.session.flush()
+    # Share of the total cost: a result, never an input.
+    total = sum(i.total_cost for i in bom.items)
+    for item in bom.items:
+        item.percentage = round(item.total_cost / total * 100, 2) if total else 0
 
 @bom_management_bp.route('/boms', methods=['GET'])
 @jwt_required()
@@ -100,7 +148,7 @@ def get_boms():
         }), 200
         
     except Exception as e:
-        return error_response(str(e), 500)
+        return jsonify(error_response(str(e), 500)), 500
 
 @bom_management_bp.route('/boms/<int:bom_id>', methods=['GET'])
 @jwt_required()
@@ -110,7 +158,7 @@ def get_bom_detail(bom_id):
     try:
         bom = db.session.get(BillOfMaterials, bom_id)
         if not bom:
-            return error_response('BOM not found', 404)
+            return jsonify(error_response('BOM not found', 404)), 404
         
         # Get BOM items
         items = []
@@ -121,6 +169,10 @@ def get_bom_detail(bom_id):
                 'material_id': item.material_id,
                 'material_code': item.material.code if item.material else None,
                 'material_name': item.material.name if item.material else None,
+                'product_id': item.product_id,
+                'product_code': item.product.code if item.product else None,
+                'product_name': item.product.name if item.product else None,
+                'conversion_factor': float(item.conversion_factor or 1),
                 'quantity': float(item.quantity),
                 'uom': item.uom,
                 'scrap_percent': float(item.scrap_percent) if item.scrap_percent else 0,
@@ -161,7 +213,7 @@ def get_bom_detail(bom_id):
         }), 200
         
     except Exception as e:
-        return error_response(str(e), 500)
+        return jsonify(error_response(str(e), 500)), 500
 
 @bom_management_bp.route('/boms', methods=['POST'])
 @jwt_required()
@@ -174,12 +226,12 @@ def create_bom():
         
         # Validate required fields
         if 'product_id' not in data:
-            return error_response('Product ID is required', 400)
+            return jsonify(error_response('Product ID is required', 400)), 400
         
         # Check if product exists
         product = db.session.get(Product, data['product_id'])
         if not product:
-            return error_response('Product not found', 404)
+            return jsonify(error_response('Product not found', 404)), 404
         
         # Check if active BOM exists
         existing_bom = BillOfMaterials.query.filter_by(
@@ -188,7 +240,7 @@ def create_bom():
         ).first()
         
         if existing_bom:
-            return error_response('Active BOM already exists for this product. Please deactivate it first or create a new version.', 400)
+            return jsonify(error_response('Active BOM already exists for this product. Please deactivate it first or create a new version.', 400)), 400
         
         # Generate BOM number
         bom_number = generate_number('BOM', BillOfMaterials, 'bom_number')
@@ -210,25 +262,7 @@ def create_bom():
         db.session.add(bom)
         db.session.flush()
         
-        # Add BOM items
-        if 'items' in data and data['items']:
-            for idx, item_data in enumerate(data['items'], 1):
-                bom_item = BOMItem(
-                    bom_id=bom.id,
-                    line_number=idx,
-                    material_id=item_data.get('material_id'),
-                    quantity=item_data['quantity'],
-                    uom=item_data['uom'],
-                    scrap_percent=item_data.get('scrap_percent', 0),
-                    unit_cost=item_data.get('unit_cost', 0),
-                    percentage=item_data.get('percentage', 0),
-                    is_critical=item_data.get('is_critical', False),
-                    supplier_id=item_data.get('supplier_id'),
-                    lead_time_days=item_data.get('lead_time_days', 0),
-                    notes=item_data.get('notes'),
-                    created_at=get_local_now()
-                )
-                db.session.add(bom_item)
+        _add_items(bom, data.get('items') or [])
         
         # Create history record
         history = BOMHistory(
@@ -247,11 +281,14 @@ def create_bom():
             'bom_id': bom.id,
             'bom_number': bom.bom_number,
             'version': bom.version
-        }, 201)
+        }), 201
         
+    except InvalidBOMLine as e:
+        db.session.rollback()
+        return jsonify(error_response(str(e), 400)), 400
     except Exception as e:
         db.session.rollback()
-        return error_response(str(e), 500)
+        return jsonify(error_response(str(e), 500)), 500
 
 @bom_management_bp.route('/boms/<int:bom_id>', methods=['PUT'])
 @jwt_required()
@@ -265,8 +302,13 @@ def update_bom(bom_id):
         # Get existing BOM
         old_bom = db.session.get(BillOfMaterials, bom_id)
         if not old_bom:
-            return error_response('BOM not found', 404)
+            return jsonify(error_response('BOM not found', 404)), 404
         
+        # A save without `items` edits the header only: the new version keeps every line.
+        items = data['items'] if 'items' in data else [_line_as_dict(i) for i in old_bom.items]
+        if not items and old_bom.items:
+            return jsonify(error_response('BOM harus punya minimal satu komponen.', 400)), 400
+
         # Deactivate old BOM
         old_bom.is_active = False
         old_bom.expiry_date = get_local_today()
@@ -314,25 +356,7 @@ def update_bom(bom_id):
         db.session.add(new_bom)
         db.session.flush()
         
-        # Add BOM items
-        if 'items' in data and data['items']:
-            for idx, item_data in enumerate(data['items'], 1):
-                bom_item = BOMItem(
-                    bom_id=new_bom.id,
-                    line_number=idx,
-                    material_id=item_data.get('material_id'),
-                    quantity=item_data['quantity'],
-                    uom=item_data['uom'],
-                    scrap_percent=item_data.get('scrap_percent', 0),
-                    unit_cost=item_data.get('unit_cost', 0),
-                    percentage=item_data.get('percentage', 0),
-                    is_critical=item_data.get('is_critical', False),
-                    supplier_id=item_data.get('supplier_id'),
-                    lead_time_days=item_data.get('lead_time_days', 0),
-                    notes=item_data.get('notes'),
-                    created_at=get_local_now()
-                )
-                db.session.add(bom_item)
+        _add_items(new_bom, items, previous=old_bom.items)
         
         # Create history for new BOM
         new_history = BOMHistory(
@@ -355,9 +379,12 @@ def update_bom(bom_id):
             'new_version': new_version
         })
         
+    except InvalidBOMLine as e:
+        db.session.rollback()
+        return jsonify(error_response(str(e), 400)), 400
     except Exception as e:
         db.session.rollback()
-        return error_response(str(e), 500)
+        return jsonify(error_response(str(e), 500)), 500
 
 @bom_management_bp.route('/boms/<int:bom_id>', methods=['DELETE'])
 @jwt_required()
@@ -369,7 +396,7 @@ def delete_bom(bom_id):
         
         bom = db.session.get(BillOfMaterials, bom_id)
         if not bom:
-            return error_response('BOM not found', 404)
+            return jsonify(error_response('BOM not found', 404)), 404
         
         # Soft delete - deactivate
         bom.is_active = False
@@ -392,7 +419,7 @@ def delete_bom(bom_id):
         
     except Exception as e:
         db.session.rollback()
-        return error_response(str(e), 500)
+        return jsonify(error_response(str(e), 500)), 500
 
 @bom_management_bp.route('/boms/<int:bom_id>/items/<int:item_id>', methods=['DELETE'])
 @jwt_required()
@@ -405,12 +432,12 @@ def delete_bom_item(bom_id, item_id):
         # Check if BOM exists
         bom = db.session.get(BillOfMaterials, bom_id)
         if not bom:
-            return error_response('BOM not found', 404)
+            return jsonify(error_response('BOM not found', 404)), 404
         
         # Check if item exists
         item = BOMItem.query.filter_by(id=item_id, bom_id=bom_id).first()
         if not item:
-            return error_response('BOM item not found', 404)
+            return jsonify(error_response('BOM item not found', 404)), 404
         
         # Delete the item
         db.session.delete(item)
@@ -432,7 +459,7 @@ def delete_bom_item(bom_id, item_id):
         
     except Exception as e:
         db.session.rollback()
-        return error_response(str(e), 500)
+        return jsonify(error_response(str(e), 500)), 500
 
 @bom_management_bp.route('/boms/<int:bom_id>/history', methods=['GET'])
 @jwt_required()
@@ -442,7 +469,7 @@ def get_bom_history(bom_id):
     try:
         bom = db.session.get(BillOfMaterials, bom_id)
         if not bom:
-            return error_response('BOM not found', 404)
+            return jsonify(error_response('BOM not found', 404)), 404
         
         # Get all history for this BOM
         history = BOMHistory.query.filter_by(bom_id=bom_id).order_by(desc(BOMHistory.changed_at)).all()
@@ -467,7 +494,7 @@ def get_bom_history(bom_id):
         }), 200
         
     except Exception as e:
-        return error_response(str(e), 500)
+        return jsonify(error_response(str(e), 500)), 500
 
 @bom_management_bp.route('/boms/product/<int:product_id>/versions', methods=['GET'])
 @jwt_required()
@@ -477,7 +504,7 @@ def get_product_bom_versions(product_id):
     try:
         product = db.session.get(Product, product_id)
         if not product:
-            return error_response('Product not found', 404)
+            return jsonify(error_response('Product not found', 404)), 404
         
         # Get all BOMs for this product
         boms = BillOfMaterials.query.filter_by(product_id=product_id).order_by(desc(BillOfMaterials.created_at)).all()
@@ -505,7 +532,7 @@ def get_product_bom_versions(product_id):
         }), 200
         
     except Exception as e:
-        return error_response(str(e), 500)
+        return jsonify(error_response(str(e), 500)), 500
 
 @bom_management_bp.route('/boms/import-logs', methods=['GET'])
 @jwt_required()
@@ -545,4 +572,4 @@ def get_import_logs():
         }), 200
         
     except Exception as e:
-        return error_response(str(e), 500)
+        return jsonify(error_response(str(e), 500)), 500

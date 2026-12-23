@@ -27,6 +27,8 @@ interface BOMItem {
   material_id: number;
   material_name: string;
   material_code: string;
+  product_name?: string | null;
+  product_code?: string | null;
   quantity: number;
   uom: string;
   unit_cost: number;
@@ -217,7 +219,7 @@ const BOMManagement: React.FC = () => {
       };
 
       if (selectedBOM) {
-        await axiosInstance.put(`/api/boms/${selectedBOM.id}`, { items: [], ...bomData });
+        await axiosInstance.put(`/api/boms/${selectedBOM.id}`, bomData); // header only: the server keeps the lines
       } else {
         await axiosInstance.post('/api/boms', { items: [], ...bomData });
       }
@@ -503,8 +505,8 @@ const BOMManagement: React.FC = () => {
                           <tr key={item.id}>
                             <td className="px-3 py-2">
                               <div>
-                                <div className="font-medium text-gray-900 dark:text-white">{item.material_name}</div>
-                                <div className="text-gray-500 dark:text-gray-400">{item.material_code}</div>
+                                <div className="font-medium text-gray-900 dark:text-white">{item.material_name || item.product_name}</div>
+                                <div className="text-gray-500 dark:text-gray-400">{item.material_code || item.product_code}</div>
                               </div>
                             </td>
                             <td className="px-3 py-2">
