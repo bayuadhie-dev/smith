@@ -15,7 +15,7 @@ import {
 } from '@heroicons/react/24/outline';
 import SearchableSelect from '../../components/SearchableSelect';
 import BomItemsGrid from './BomItemsGrid';
-import { BomLine, Catalog, CatalogItem, costOf, emptyLine, hasItem, isBlank, lineErrors, priceOf } from './bomGrid';
+import { batchLabel, batchPacks, BomLine, Catalog, CatalogItem, costOf, emptyLine, hasItem, isBlank, lineErrors, priceOf } from './bomGrid';
 import { useBolehLihatHarga } from '../../hooks/useBolehLihatHarga';
 import { showSuccess } from '../../components/ui';
 import NumberInput from '../../components/ui/NumberInput'
@@ -56,6 +56,8 @@ interface BOMFormData {
   batch_size: number;
   batch_uom: string;
   pack_per_carton: number;
+  premix_batch_size: number | string;
+  premix_batch_uom: string;
   notes: string;
   items: BomLine[];
 }
@@ -76,6 +78,8 @@ const BOMForm: React.FC = () => {
     batch_size: 1,
     batch_uom: 'carton',
     pack_per_carton: 1,
+    premix_batch_size: '',
+    premix_batch_uom: 'KG',
     notes: '',
     items: []
   });
@@ -192,6 +196,8 @@ const BOMForm: React.FC = () => {
           batch_size: data.batch_size || 1,
           batch_uom: data.batch_uom || 'carton',
           pack_per_carton: data.pack_per_carton || 1,
+          premix_batch_size: data.premix_batch_size ?? '',
+          premix_batch_uom: data.premix_batch_uom || 'KG',
           notes: data.notes || '',
           items: (data.items || []).map((item: any, index: number) => ({
             id: item.id,
@@ -357,7 +363,8 @@ const BOMForm: React.FC = () => {
   const getHPP = () => {
     const totalCost = getTotalCost();
     // HPP per carton
-    return formData.batch_size > 0 ? totalCost / formData.batch_size : 0;
+    const packs = batchPacks(formData);
+    return packs > 0 ? (totalCost / packs) * (Number(formData.pack_per_carton) || 1) : 0;
   };
   
   return (
@@ -421,8 +428,7 @@ const BOMForm: React.FC = () => {
                     setFormData(prev => ({
                       ...prev,
                       product_id: Number(value) || 0,
-                      pack_per_carton: product?.pack_per_carton || prev.pack_per_carton,
-                      batch_size: product?.pack_per_carton || prev.batch_size
+                      pack_per_carton: product?.pack_per_carton || prev.pack_per_carton
                     }));
                   }}
                   placeholder="Pilih produk"
@@ -497,7 +503,7 @@ const BOMForm: React.FC = () => {
 
               <div>
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-2">
-                  Batch Size (Cartons) *
+                  Ukuran Batch *
                 </label>
                 <NumberInput
                   name="batch_size"
@@ -509,13 +515,13 @@ const BOMForm: React.FC = () => {
                   className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
                 />
                 <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                  Total packs: {(formData.batch_size * formData.pack_per_carton).toFixed(0)}
+                  Setara {batchPacks(formData).toLocaleString('id-ID')} pack. Qty komponen di bawah untuk satu batch ini.
                 </p>
               </div>
 
               <div>
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-2">
-                  Batch UOM *
+                  Satuan Batch *
                 </label>
                 <select
                   name="batch_uom"
@@ -524,12 +530,45 @@ const BOMForm: React.FC = () => {
                   required
                   className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
                 >
+                  {/* A stored unit missing from the list used to show up as "carton" while PCK was being saved. */}
+                  {!uomOptions.includes(formData.batch_uom) && <option value={formData.batch_uom}>{formData.batch_uom}</option>}
                   {uomOptions.map(uom => (
                     <option key={uom} value={uom}>
                       {uom}
                     </option>
                   ))}
                 </select>
+              </div>
+
+              <div>
+                <label htmlFor="premix_batch_size" className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-2">
+                  Ukuran Batch Premix
+                </label>
+                <div className="flex gap-2">
+                  <NumberInput
+                    id="premix_batch_size"
+                    name="premix_batch_size"
+                    value={formData.premix_batch_size}
+                    onChange={handleInputChange}
+                    min="0"
+                    decimals={4}
+                    placeholder="Opsional"
+                    className="w-full min-w-0 flex-1 px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                  />
+                  <select
+                    name="premix_batch_uom"
+                    aria-label="Satuan batch premix"
+                    value={formData.premix_batch_uom}
+                    onChange={handleInputChange}
+                    className="px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                  >
+                    <option value="KG">KG</option>
+                    <option value="LTR">Liter</option>
+                  </select>
+                </div>
+                <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
+                  Jumlah premix untuk satu batch, misalnya 45 karton setara 150 liter.
+                </p>
               </div>
             </div>
 
@@ -603,13 +642,13 @@ const BOMForm: React.FC = () => {
                   </div>
                   <div className="bg-white dark:bg-gray-800 p-3 rounded-lg shadow-sm">
                     <span className="text-gray-600 dark:text-gray-300 text-sm">Ukuran batch</span>
-                    <div className="font-bold text-lg text-gray-900 dark:text-white">{formData.batch_size} {formData.batch_uom}</div>
-                    <div className="text-xs text-gray-500 dark:text-gray-400 mt-1">= {(formData.batch_size * formData.pack_per_carton).toFixed(0)} pak</div>
+                    <div className="font-bold text-lg text-gray-900 dark:text-white">{batchLabel(formData)}</div>
+                    <div className="text-xs text-gray-500 dark:text-gray-400 mt-1">= {batchPacks(formData).toLocaleString('id-ID')} pak</div>
                   </div>
                   <div className="bg-white dark:bg-gray-800 p-3 rounded-lg shadow-sm">
                     <span className="text-gray-600 dark:text-gray-300 text-sm">Total biaya bahan</span>
                     <div className="font-bold text-lg text-green-600 dark:text-green-400">Rp {getTotalCost().toLocaleString('id-ID')}</div>
-                    <div className="text-xs text-gray-500 dark:text-gray-400 mt-1">Untuk {formData.batch_size} karton</div>
+                    <div className="text-xs text-gray-500 dark:text-gray-400 mt-1">Untuk {batchLabel(formData)}</div>
                   </div>
                   <div className="bg-white dark:bg-gray-800 p-3 rounded-lg shadow-sm border-2 border-yellow-300">
                     <span className="text-gray-600 dark:text-gray-300 text-sm">HPP per karton</span>

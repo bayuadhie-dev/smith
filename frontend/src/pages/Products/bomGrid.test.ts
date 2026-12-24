@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { Catalog, clipboardCells, copyCells, costOf, emptyLine, lineErrors, needsFactor, parsePastedNumber, pasteCells, setItem } from './bomGrid'
+import { batchLabel, batchPacks, premixLabel, Catalog, clipboardCells, copyCells, costOf, emptyLine, lineErrors, needsFactor, parsePastedNumber, pasteCells, setItem } from './bomGrid'
 
 const catalog = new Catalog([
   { type: 'material', id: 1, code: '1050100013', name: 'CHEMICAL ETHANOL', uom: 'LTR', cost: 37000 },
@@ -47,3 +47,15 @@ describe('clipboard', () => {
     expect(back.map((l) => [l.item_code, l.quantity, l.uom])).toEqual(lines.map((l) => [l.item_code, l.quantity, l.uom]))
   })
 })
+
+describe('batch size in the BOM header', () => {
+  const alcoholWipes = { batch_size: 45, batch_uom: 'carton', pack_per_carton: 108, premix_batch_size: 150, premix_batch_uom: 'LTR' };
+  it('shows cartons with the premix they need', () => {
+    expect([batchLabel(alcoholWipes), batchPacks(alcoholWipes), premixLabel(alcoholWipes)]).toEqual(['45 Karton', 4860, '150 Liter']);
+  });
+  it('leaves a pack batch as it is and says when premix is missing', () => {
+    const perPack = { batch_size: 1, batch_uom: 'PCK', pack_per_carton: 24, premix_batch_size: null };
+    expect([batchLabel(perPack), batchPacks(perPack), premixLabel(perPack)]).toEqual(['1 PCK', 1, 'Belum diisi']);
+    expect(premixLabel({ ...perPack, premix_batch_size: 87.5, premix_batch_uom: 'KG' })).toBe('87,5 KG');
+  });
+});

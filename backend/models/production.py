@@ -71,6 +71,9 @@ class BillOfMaterials(db.Model):
     batch_size = db.Column(db.Numeric(15, 2), nullable=False, default=1)
     batch_uom = db.Column(db.String(20), nullable=False)
     pack_per_carton = db.Column(db.Integer, nullable=False, default=1)
+    # Premix (solution) needed for one batch, e.g. 45 cartons ~ 150 LTR. Mostly KG, a few products use LTR.
+    premix_batch_size = db.Column(db.Numeric(15, 4), nullable=True)
+    premix_batch_uom = db.Column(db.String(20), nullable=True)
     notes = db.Column(db.Text, nullable=True)
     created_by = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
     approved_by = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
@@ -89,6 +92,15 @@ class BillOfMaterials(db.Model):
     # MRP Integration - Remove invalid relationship
     # mrp_requirements = db.relationship('MRPRequirement', back_populates='bom')  # No bom_id in MRPRequirement
     work_orders = db.relationship('WorkOrder', back_populates='bom')
+
+    @property
+    def batch_packs(self):
+        """Stock units (packs) the component quantities are written for: a batch in cartons counts its content."""
+        from utils.karton import CARTON
+        size = self.batch_size or 1
+        if (self.batch_uom or '').strip().upper() in CARTON:
+            return size * (self.pack_per_carton or 1)
+        return size
 
     @property
     def total_cost(self):

@@ -20,6 +20,7 @@ import NumberInput from '../../components/ui/NumberInput'
 import { TableSkeleton } from '../../components/ui/Skeleton'
 import { useUrlFilter } from '../../hooks/useUrlState'
 import { getApiURL } from '../../utils/apiConfig'
+import { batchLabel, batchPacks, isCarton, premixLabel } from './bomGrid'
 
 interface BOMItem {
   id: number;
@@ -50,6 +51,9 @@ interface BOM {
   expiry_date?: string;
   batch_size: number;
   batch_uom: string;
+  pack_per_carton?: number;
+  premix_batch_size?: number | null;
+  premix_batch_uom?: string | null;
   total_cost: number;
   total_materials: number;
   created_by: string;
@@ -447,12 +451,13 @@ const BOMManagement: React.FC = () => {
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
               <div className="bg-gray-50 dark:bg-gray-900 rounded-lg p-3">
-                <div className="text-sm text-gray-600 dark:text-gray-300">{t('products.bom.total_materials')}</div>
-                <div className="text-lg font-semibold text-gray-900 dark:text-white">{bom.total_materials}</div>
+                <div className="text-sm text-gray-600 dark:text-gray-300">Ukuran Batch</div>
+                <div className="text-lg font-semibold text-gray-900 dark:text-white">{batchLabel(bom)}</div>
+                {isCarton(bom.batch_uom) && <div className="text-xs text-gray-500 dark:text-gray-400">{batchPacks(bom).toLocaleString('id-ID')} pack</div>}
               </div>
               <div className="bg-gray-50 dark:bg-gray-900 rounded-lg p-3">
-                <div className="text-sm text-gray-600 dark:text-gray-300">{t('products.bom.total_cost')}</div>
-                <div className="text-lg font-semibold text-gray-900 dark:text-white">{formatRupiah(bom.total_cost)}</div>
+                <div className="text-sm text-gray-600 dark:text-gray-300">Ukuran Batch Premix</div>
+                <div className={bom.premix_batch_size ? 'text-lg font-semibold text-gray-900 dark:text-white' : 'text-sm text-gray-500 dark:text-gray-400'}>{premixLabel(bom)}</div>
               </div>
             </div>
 

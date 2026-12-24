@@ -126,7 +126,7 @@ def bom_per_pack(product_id):
            .order_by(BillOfMaterials.id.desc()).first())
     if not bom:
         return None, []
-    ukuran = _d(bom.batch_size) or Decimal('1')
+    ukuran = _d(bom.batch_packs) or Decimal('1')
     out = {}
     for it in BOMItem.query.filter_by(bom_id=bom.id).order_by(BOMItem.line_number).all():
         if not (it.material_id or it.product_id) or _d(it.quantity) <= 0:

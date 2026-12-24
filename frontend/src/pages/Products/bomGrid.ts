@@ -178,3 +178,24 @@ export function lineErrors(lines: BomLine[]): string[] {
     return [];
   });
 }
+
+/** Batch size of a BOM, in cartons or in packs, and the premix that goes with it. */
+export interface BomBatch {
+  batch_size: number;
+  batch_uom: string;
+  pack_per_carton?: number;
+  premix_batch_size?: number | string | null;
+  premix_batch_uom?: string | null;
+}
+
+export const isCarton = (uom?: string) => ['CARTON', 'KARTON', 'CTN', 'KRT', 'DUS'].includes((uom || '').trim().toUpperCase());
+
+/** Same rule as BillOfMaterials.batch_packs on the server. */
+export const batchPacks = (b: BomBatch) => (Number(b.batch_size) || 0) * (isCarton(b.batch_uom) ? Number(b.pack_per_carton) || 1 : 1);
+
+const angka = (n: number | string) => Number(n).toLocaleString('id-ID', { maximumFractionDigits: 4 });
+
+export const batchLabel = (b: BomBatch) => `${angka(b.batch_size)} ${isCarton(b.batch_uom) ? 'Karton' : b.batch_uom}`;
+
+export const premixLabel = (b: BomBatch) =>
+  Number(b.premix_batch_size) > 0 ? `${angka(b.premix_batch_size!)} ${b.premix_batch_uom === 'LTR' ? 'Liter' : 'KG'}` : 'Belum diisi';

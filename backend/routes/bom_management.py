@@ -10,6 +10,7 @@ from models.bom_history import BOMHistory, BOMImportLog
 from utils import generate_number
 from utils.i18n import success_response, error_response
 from datetime import datetime, date
+from decimal import Decimal, InvalidOperation
 from sqlalchemy.orm import joinedload, selectinload
 from sqlalchemy import or_, desc
 from utils.timezone import get_local_now, get_local_today
@@ -63,6 +64,30 @@ def _add_items(bom, items, previous=()):
     total = sum(i.total_cost for i in bom.items)
     for item in bom.items:
         item.percentage = round(item.total_cost / total * 100, 2) if total else 0
+
+def _premix_dict(bom):
+    return {'premix_batch_size': float(bom.premix_batch_size) if bom.premix_batch_size else None,
+            'premix_batch_uom': bom.premix_batch_uom}
+
+
+def _premix_from(data, old=None):
+    """Premix batch size and unit from the request. Left out: keep the old version's. Empty: none."""
+    if 'premix_batch_size' not in data:
+        return {'premix_batch_size': old.premix_batch_size, 'premix_batch_uom': old.premix_batch_uom} if old else {}
+    raw = data['premix_batch_size']
+    if raw in (None, '', 0, '0'):
+        return {'premix_batch_size': None, 'premix_batch_uom': None}
+    try:
+        size = Decimal(str(raw))
+    except InvalidOperation:
+        size = Decimal('-1')
+    if not size.is_finite() or size < 0:
+        raise InvalidBOMLine('Ukuran batch premix harus berupa angka lebih dari 0.')
+    uom = (data.get('premix_batch_uom') or 'KG').strip().upper()
+    if uom not in ('KG', 'LTR'):
+        raise InvalidBOMLine('Satuan batch premix harus KG atau LTR.')
+    return {'premix_batch_size': size, 'premix_batch_uom': uom}
+
 
 @bom_management_bp.route('/boms', methods=['GET'])
 @jwt_required()
@@ -130,6 +155,8 @@ def get_boms():
                 'expiry_date': bom.expiry_date.isoformat() if bom.expiry_date else None,
                 'batch_size': float(bom.batch_size),
                 'batch_uom': bom.batch_uom,
+                'pack_per_carton': bom.pack_per_carton,
+                **_premix_dict(bom),
                 'total_materials': bom.total_materials,
                 'total_cost': float(bom.total_cost) if bom.total_cost else 0,
                 'created_by': bom.created_by_user.full_name if bom.created_by_user else None,
@@ -198,6 +225,7 @@ def get_bom_detail(bom_id):
                 'expiry_date': bom.expiry_date.isoformat() if bom.expiry_date else None,
                 'batch_size': float(bom.batch_size),
                 'batch_uom': bom.batch_uom,
+                **_premix_dict(bom),
                 'pack_per_carton': bom.pack_per_carton,
                 'notes': bom.notes,
                 'total_materials': bom.total_materials,
@@ -255,6 +283,7 @@ def create_bom():
             batch_size=data.get('batch_size', 1),
             batch_uom=data.get('batch_uom', product.primary_uom),
             pack_per_carton=data.get('pack_per_carton', 1),
+            **_premix_from(data),
             notes=data.get('notes'),
             created_by=user_id,
             created_at=get_local_now()
@@ -349,6 +378,7 @@ def update_bom(bom_id):
             batch_size=data.get('batch_size', old_bom.batch_size),
             batch_uom=data.get('batch_uom', old_bom.batch_uom),
             pack_per_carton=data.get('pack_per_carton', old_bom.pack_per_carton),
+            **_premix_from(data, old_bom),
             notes=data.get('notes', old_bom.notes),
             created_by=user_id,
             created_at=get_local_now()
