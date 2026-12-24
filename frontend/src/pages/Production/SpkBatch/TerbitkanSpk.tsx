@@ -17,18 +17,32 @@ interface Hitungan {
   karton_dari_tangki: number | null; karton_per_batch: number; jumlah_spk: number; total_karton: number; total_fg: number
   selisih_pesanan: number; spk: { nomor_spk: string; karton: number; target: number; tanggal: string }[]
 }
+interface PilihanBom { id: number; nama: string; utama: boolean; versi: string; nomor: string; keterangan: string | null }
 const NAMA_BAGIAN: Record<string, string> = { EPD: 'EPD, End Product', CVT: 'CVT, Converting' }
 
 export default function TerbitkanSpk() {
   const buka = useNavigate()
   const { data: pilihan } = useAmbil<Pilihan>('/pilihan')
   const { data: setelan } = useAmbil<Setelan>('/setelan')
-  const [f, setF] = useState({ sales_order_id: null as number | null, product_id: null as number | null, quantity: '' as string | number, jenis: 'produksi', kode_bagian: 'EPD', machine_id: '' as number | string, mulai: hariIni(), karton_per_batch: '' as string | number })
+  const [f, setF] = useState({ sales_order_id: null as number | null, product_id: null as number | null, bom_id: null as number | null, quantity: '' as string | number, jenis: 'produksi', kode_bagian: 'EPD', machine_id: '' as number | string, mulai: hariIni(), karton_per_batch: '' as string | number })
   const [baris, setBaris] = useState<{ karton?: string | number; tanggal?: string }[] | null>(null)
   const [h, setH] = useState<Hitungan | null>(null)
   const [galat, setGalat] = useState('')
   const [simpan, setSimpan] = useState(false)
   const giliran = useRef(0)
+
+  const [bom, setBom] = useState<PilihanBom[]>([])
+  useEffect(() => {
+    setBom([])
+    setF((l) => (l.bom_id === null ? l : { ...l, bom_id: null }))
+    if (!f.product_id) return
+    let batal = false
+    axiosInstance.get(`${API}/bom`, { params: { product_id: f.product_id } })
+      .then((r) => { if (!batal) setBom(r.data.bom) })
+      .catch((e) => { if (!batal) showError(pesan(e, 'Pilihan BOM gagal dimuat')) })
+    return () => { batal = true }
+  }, [f.product_id])
+  const bomDipakai = bom.find((b) => (f.bom_id ? b.id === f.bom_id : b.utama))
 
   const ubah = (d: Partial<typeof f>) => { setF((l) => ({ ...l, ...d })); setBaris(null) }
   const so = pilihan?.sales_orders.find((s) => s.id === f.sales_order_id)
@@ -104,6 +118,11 @@ export default function TerbitkanSpk() {
                   }} />
               </Isi>
               <Isi label="Produk"><SearchableSelect options={produk} value={f.product_id} placeholder="Pilih produk" onChange={(v) => pilihProduk(v ? Number(v) : null)} /></Isi>
+              {bom.length > 1 && <Isi label="BOM" bantu={bomDipakai?.keterangan || undefined}>
+                <select aria-label="BOM" className={ISI} value={f.bom_id ?? ''} onChange={(e) => ubah({ bom_id: Number(e.target.value) || null })}>
+                  {bom.map((b) => <option key={b.id} value={b.utama ? '' : b.id}>{b.nama} (v{b.versi})</option>)}
+                </select>
+              </Isi>}
               <Isi label="Jumlah pesanan" bantu={h ? `Dalam ${h.uom}` : undefined}><NumberInput className={ISI} min={0} decimals={2} disabled={dev} value={dev ? '' : f.quantity} onChange={(e) => ubah({ quantity: e.target.value })} /></Isi>
               <Isi label="Jenis SPK" bantu={dev ? 'Tidak menghasilkan barang jadi, biayanya ke R&D' : undefined}>
                 <select className={ISI} value={f.jenis} onChange={(e) => ubah({ jenis: e.target.value })}>{(pilihan?.jenis || []).map((j) => <option key={j.kode} value={j.kode}>{j.nama}</option>)}</select>

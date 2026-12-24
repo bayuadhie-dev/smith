@@ -6,6 +6,7 @@ from models.material_issue import MaterialIssue, MaterialIssueItem, MaterialRetu
 from models.warehouse import Inventory, InventoryMovement, WarehouseLocation
 from models.product import Material
 from models.production import WorkOrder, BillOfMaterials, BOMItem
+from utils.bom_snapshot import bom_for_work_order
 from utils.i18n import success_response, error_response
 from utils import generate_number, tanggal_dokumen
 from datetime import datetime
@@ -779,7 +780,7 @@ def bom_lines_for_wo(work_order_id):
     if not wo:
         return error_response('SPK tidak ditemukan'), 404
 
-    bom = BillOfMaterials.query.filter_by(product_id=wo.product_id, is_active=True).first()
+    bom = bom_for_work_order(wo)
     if not bom:
         return jsonify({'lines': [], 'message': 'Produk SPK ini belum punya BOM aktif, jadi '
                                                 'barisnya diisi sendiri.'}), 200
@@ -799,7 +800,7 @@ def bom_lines_for_wo(work_order_id):
             continue
         # Satuan stok, bukan satuan baris BOM - conversion_factor sudah dipakai,
         # jadi labelnya harus ikut yang sama (sama seperti pembuatan dari BOM).
-        butuh = (float(bi.quantity or 0) * float(wo.quantity or 0)
+        butuh = (float(bi.quantity or 0) * bom.batches_for(wo.quantity)
                  * float(bi.conversion_factor or 1))
         sisa = butuh - diminta.get(bi.material_id, 0.0)
         tersedia = float(db.session.query(
@@ -843,7 +844,7 @@ def create_material_issue_from_wo(work_order_id):
             return jsonify({'error': _SPK_FIRST, 'message': _SPK_FIRST}), 400
         
         # Get BOM for the product
-        bom = BillOfMaterials.query.filter_by(product_id=wo.product_id, is_active=True).first()
+        bom = bom_for_work_order(wo)
         if not bom:
             return error_response('No active BOM found for this product'), 404
         
@@ -885,7 +886,7 @@ def create_material_issue_from_wo(work_order_id):
             # line's own uom, not necessarily the material's stock-tracking
             # UOM - see BOMItem.conversion_factor. required_qty below must be
             # in stock UOM since it's compared against Inventory.
-            required_qty = float(bom_item.quantity) * float(wo.quantity) * float(bom_item.conversion_factor or 1)
+            required_qty = float(bom_item.quantity) * bom.batches_for(wo.quantity) * float(bom_item.conversion_factor or 1)
             
             # Check total available across ALL batches (read-only, no lock)
             total_available = db.session.query(
@@ -1311,13 +1312,13 @@ def get_wo_material_requirements(work_order_id):
             return error_response('Work order not found'), 404
         
         # Get BOM
-        bom = BillOfMaterials.query.filter_by(product_id=wo.product_id, is_active=True).first()
+        bom = bom_for_work_order(wo)
         if not bom:
             return jsonify({'requirements': [], 'message': 'No BOM found'}), 200
         
         requirements = []
         for bom_item in bom.items:
-            required_qty = float(bom_item.quantity) * float(wo.quantity) * float(bom_item.conversion_factor or 1)
+            required_qty = float(bom_item.quantity) * bom.batches_for(wo.quantity) * float(bom_item.conversion_factor or 1)
             
             # Get available stock
             available_stock = db.session.query(func.sum(Inventory.quantity_available)).filter(
@@ -1376,7 +1377,7 @@ def reserve_materials_for_wo(work_order_id):
         if not wo:
             return error_response('Work order not found'), 404
         
-        bom = BillOfMaterials.query.filter_by(product_id=wo.product_id, is_active=True).first()
+        bom = bom_for_work_order(wo)
         if not bom:
             return error_response('No active BOM found'), 404
         
@@ -1385,7 +1386,7 @@ def reserve_materials_for_wo(work_order_id):
         already_reserved = []  # track for rollback if any item fails
         
         for bom_item in bom.items:
-            required_qty = float(bom_item.quantity) * float(wo.quantity) * float(bom_item.conversion_factor or 1)
+            required_qty = float(bom_item.quantity) * bom.batches_for(wo.quantity) * float(bom_item.conversion_factor or 1)
 
             result = fifo_reserve_stock(
                 material_id=bom_item.material_id,

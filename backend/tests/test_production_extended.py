@@ -2599,7 +2599,7 @@ class TestCopyBOMToWorkOrder:
         """A master BOM with pack_per_carton = 5, requiring 2 KG of material per carton"""
         bom = BillOfMaterials(
             bom_number='BOM-COPY-001', product_id=test_product.id,
-            batch_uom='PCS', pack_per_carton=5, is_active=True
+            batch_uom='carton', pack_per_carton=5, is_active=True
         )
         db_session.add(bom)
         db_session.commit()

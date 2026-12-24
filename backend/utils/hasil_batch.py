@@ -118,12 +118,14 @@ def penutupan(batch_id, jenis=None):
     return (q.filter_by(jenis=jenis) if jenis else q).order_by(BatchClosing.id).all()
 
 
-def bom_per_pack(product_id):
-    """Baris BOM aktif produk ini, kebutuhan per 1 pack dalam satuan stok barangnya."""
+def bom_per_pack(product_id, bom_id=None):
+    """Baris BOM produk ini (BOM pilihan SPK kalau bom_id diisi, selain itu BOM utama), kebutuhan per 1 pack dalam satuan stok barangnya."""
     from models.production import BillOfMaterials, BOMItem
     from utils.bom_explosion import _convert_to_uom
-    bom = (BillOfMaterials.query.filter_by(product_id=product_id, is_active=True)
-           .order_by(BillOfMaterials.id.desc()).first())
+    bom = db.session.get(BillOfMaterials, bom_id) if bom_id else None
+    if not bom:
+        bom = (BillOfMaterials.query.filter_by(product_id=product_id, is_active=True)
+               .order_by(BillOfMaterials.id.desc()).first())
     if not bom:
         return None, []
     ukuran = _d(bom.batch_packs) or Decimal('1')
@@ -628,7 +630,7 @@ def usulan_lot(material_id, product_id, qty):
 def acuan_tutup(batch):
     """Isi awal layar tutup batch: teoritis, usulan aktual, lot, dan draft yang tersimpan."""
     from routes.material_usage import bahan_kimia
-    bom, baris = bom_per_pack(batch.work_order.product_id)
+    bom, baris = bom_per_pack(batch.work_order.product_id, batch.work_order.bom_id)
     fg, dev = total_fg(batch.id), untuk_development(batch)
     sudah, _ = _tercatat(batch.id)
     # Larutan selalu dibuat satu tangki penuh walaupun kartonnya dibulatkan ke bawah.
@@ -652,7 +654,7 @@ def _baca_baris(batch, masuk, fg):
     """Validasi isian konsumsi; tiap baris BOM harus terisi (atau diganti bahan lain)."""
     from models.product import Material, Product
     dev = untuk_development(batch)
-    _, bom = bom_per_pack(batch.work_order.product_id)
+    _, bom = bom_per_pack(batch.work_order.product_id, batch.work_order.bom_id)
     if not bom and not dev:
         raise HasilError('Produk SPK ini belum punya BOM aktif, pemakaian teoritisnya tidak bisa dihitung')
     per_bom = {b['bom_key']: b for b in bom}
@@ -884,7 +886,7 @@ def akhir_bulan(tanggal, user_id, simpan=False):
                 'product_name': batch.work_order.product.name, 'total_fg': float(fg), 'uom': batch.work_order.uom,
                 'masalah': None, 'tersimpan': False}
         hasil.append(info)
-        _, bom = bom_per_pack(batch.work_order.product_id)
+        _, bom = bom_per_pack(batch.work_order.product_id, batch.work_order.bom_id)
         if not bom:
             info['masalah'] = 'Belum ada BOM aktif'
             continue

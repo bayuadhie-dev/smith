@@ -175,6 +175,30 @@ def pilihan():
                                   for i in s.items]} for s in so]}), 200
 
 
+@spk_batch_bp.route('/bom', methods=['GET'])
+@jwt_required()
+@require_permission(*LIHAT)
+def pilihan_bom():
+    """BOM yang bisa dipakai SPK produk ini: BOM utama dulu, lalu alternatifnya."""
+    from models.production import BillOfMaterials as B
+    rows = (B.query.filter(B.product_id == request.args.get('product_id', type=int),
+                           db.or_(B.is_active.is_(True), B.is_alternate.is_(True)))
+            .order_by(B.is_active.desc(), B.alternate_name).all())
+    return jsonify({'bom': [{'id': b.id, 'nama': 'BOM utama' if b.is_active else b.alternate_name, 'utama': b.is_active,
+                             'versi': b.version, 'nomor': b.bom_number, 'keterangan': b.notes} for b in rows]}), 200
+
+
+def _bom_pilihan(produk, bom_id):
+    """BOM alternatif yang dipilih PPIC; None = BOM utama."""
+    from models.production import BillOfMaterials
+    if not bom_id:
+        return None
+    b = db.session.get(BillOfMaterials, bom_id)
+    if not b or b.product_id != produk.id or not (b.is_active or b.is_alternate):
+        raise HasilError('BOM yang dipilih sudah tidak berlaku untuk produk ini. Pilih ulang BOM-nya.')
+    return None if b.is_active else b
+
+
 def _hari_kerja(machine_id, tgl):
     """Tanggal kerja berikutnya mulai dari tgl. Kalender kosong: semua hari dianggap kerja."""
     from models.batch_scheduling import GlobalCalendar
@@ -188,19 +212,23 @@ def _hari_kerja(machine_id, tgl):
     return tgl
 
 
-def _wo_induk(produk, jenis, bagian, mulai, qty, isi, so_id, mesin, user_id):
-    """SPK induk: satu nomor per produk per bagian per bulan, dipakai lagi oleh SO berikutnya."""
+def _wo_induk(produk, jenis, bagian, mulai, qty, isi, so_id, mesin, user_id, bom=None):
+    """SPK induk: satu nomor per produk per BOM per bagian per bulan, dipakai lagi oleh SO berikutnya."""
     from utils.bom_snapshot import snapshot_bom_to_work_order
     from utils.helpers import generate_number
+    from models.production import BillOfMaterials
     pola = f'WO/{bagian}/{mulai:%y%m}%'
+    utama = db.session.query(BillOfMaterials.id).filter_by(product_id=produk.id, is_active=True)
+    sama_bom = WorkOrder.bom_id == bom.id if bom else db.or_(WorkOrder.bom_id.is_(None), WorkOrder.bom_id.in_(utama))
     wo = (WorkOrder.query.filter(WorkOrder.product_id == produk.id, WorkOrder.jenis_spk == jenis,
-                                 WorkOrder.kode_bagian == bagian, WorkOrder.wo_number.like(pola))
+                                 WorkOrder.kode_bagian == bagian, WorkOrder.wo_number.like(pola), sama_bom)
           .order_by(WorkOrder.id).with_for_update().first())
     if wo:
         wo.quantity = _d(wo.quantity) + qty
         return wo
     wo = WorkOrder(wo_number=generate_number(f'WO/{bagian}', WorkOrder, 'wo_number', style='spk', tanggal=mulai),
-                   product_id=produk.id, quantity=qty, uom=produk.primary_uom, pack_per_carton=isi, status='planned',
+                   product_id=produk.id, bom_id=bom.id if bom else None, quantity=qty, uom=produk.primary_uom,
+                   pack_per_carton=isi, status='planned',
                    source_type='manual', sales_order_id=so_id, machine_id=mesin.id, kode_bagian=bagian,
                    jenis_spk=jenis, scheduled_start_date=datetime.combine(mulai, datetime.min.time()),
                    created_by=user_id)
@@ -238,7 +266,8 @@ def terbitkan():
     if not mesin:
         raise HasilError('Mesin belum dipilih')
     so = db.session.get(SalesOrder, d['sales_order_id']) if d.get('sales_order_id') else None
-    if jenis == 'produksi' and not hb.bom_per_pack(produk.id)[1]:
+    bom = _bom_pilihan(produk, d.get('bom_id'))
+    if jenis == 'produksi' and not hb.bom_per_pack(produk.id, bom.id if bom else None)[1]:
         raise HasilError(f'{produk.name} belum punya BOM aktif, SPK produksi belum bisa diterbitkan')
     mulai = _tanggal(d.get('mulai'), 'Rencana mulai', boleh_depan=True)
 
@@ -266,7 +295,7 @@ def terbitkan():
             raise HasilError(f'Pesanan ini menjadi {jumlah} SPK. Periksa jumlah pesanan atau ukuran batch.')
         baris_in = d.get('baris') or [{} for _ in range(jumlah)]
     # Baris tanpa isian memakai bawaan: karton penuh, satu batch per hari kerja.
-    wo = _wo_induk(produk, jenis, bagian, mulai, qty, isi, so.id if so else None, mesin, uid)
+    wo = _wo_induk(produk, jenis, bagian, mulai, qty, isi, so.id if so else None, mesin, uid, bom)
     resep = _resep(produk.id, mesin.id)
     if not resep:
         resep = ProductionRecipe(product_id=produk.id, machine_id=mesin.id, batch_size=0, rate_per_hour=0,
@@ -392,7 +421,8 @@ def _ringkas(b):
             'tanggal': _iso(b.scheduled_date), 'isi_karton': b.isi_karton, 'karton': b.karton,
             'target': float(b.planned_qty or 0), 'fg': float(b.realized_qty or 0), 'expiry_date': _iso(b.expiry_date),
             'larutan': _f(b.larutan), 'larutan_per_karton': _f(b.larutan_per_karton), 'status': _status(b),
-            'work_order_id': wo.id}
+            'work_order_id': wo.id,
+            'bom_alternatif': (wo.bom.alternate_name if wo.bom and not wo.bom.is_active else None)}
 
 
 def _record(r):

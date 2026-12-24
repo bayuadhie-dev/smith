@@ -1,3 +1,4 @@
+import math
 from datetime import datetime
 from . import db
 
@@ -74,6 +75,11 @@ class BillOfMaterials(db.Model):
     # Premix (solution) needed for one batch, e.g. 45 cartons ~ 150 LTR. Mostly KG, a few products use LTR.
     premix_batch_size = db.Column(db.Numeric(15, 4), nullable=True)
     premix_batch_uom = db.Column(db.String(20), nullable=True)
+    # is_active = the product's one main BOM: MRP, costing and every default lookup read it.
+    # is_alternate = a usable alternate, chosen per work order. It stays is_active False so no
+    # default lookup can pick it by accident. Neither = an old version. `notes` holds the remark.
+    is_alternate = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
+    alternate_name = db.Column(db.String(100), nullable=True)
     notes = db.Column(db.Text, nullable=True)
     created_by = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
     approved_by = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
@@ -101,6 +107,14 @@ class BillOfMaterials(db.Model):
         if (self.batch_uom or '').strip().upper() in CARTON:
             return size * (self.pack_per_carton or 1)
         return size
+
+    def batches_for(self, quantity):
+        """How many times the component quantities are needed for `quantity` stock units.
+        A BOM written per carton rounds up to whole cartons."""
+        quantity, size, packs = float(quantity or 0), float(self.batch_size or 1), float(self.batch_packs)
+        if packs == size:
+            return quantity / size
+        return math.ceil(round(quantity / (packs / size), 6)) / size
 
     @property
     def total_cost(self):

@@ -30,17 +30,14 @@ from models.warehouse import Inventory
 OPEN_WO_STATUSES = ('planned', 'released')
 
 
-def _explode_material_needs(product_id, quantity):
+def _explode_material_needs(product_id, quantity, bom=None):
     """Material-line-only BOM explosion for one product+quantity: {material_id: qty_needed}.
-    Mirrors BOMItem.effective_quantity (includes scrap%), scaled by quantity/batch_size
-    the same way snapshot_bom_to_work_order does for the real WO.quantity -> bom.batch_size ratio."""
-    bom = BillOfMaterials.query.filter_by(product_id=product_id, is_active=True).first()
+    Mirrors BOMItem.effective_quantity (includes scrap%), scaled by the number of batches
+    the same way snapshot_bom_to_work_order does, from `bom` (the work order's own) or the main BOM."""
+    bom = bom or BillOfMaterials.query.filter_by(product_id=product_id, is_active=True).first()
     if not bom or not quantity:
         return {}
-    batch_size = float(bom.batch_size) if bom.batch_size else 1.0
-    if batch_size <= 0:
-        batch_size = 1.0
-    scale = float(quantity) / batch_size
+    scale = bom.batches_for(quantity)
 
     needs = {}
     for item in bom.items:
@@ -55,12 +52,12 @@ def _explode_material_needs(product_id, quantity):
     return needs
 
 
-def check_material_overcommit(product_id, quantity, exclude_wo_id=None):
+def check_material_overcommit(product_id, quantity, exclude_wo_id=None, bom=None):
     """Returns a list of warning dicts for materials where this new WO's need,
     combined with every OTHER open WO's need for the same material, would
     exceed currently available stock. Empty list = no warning, including
     when the product has no active BOM (nothing to check)."""
-    this_wo_needs = _explode_material_needs(product_id, quantity)
+    this_wo_needs = _explode_material_needs(product_id, quantity, bom)
     if not this_wo_needs:
         return []
 
@@ -71,7 +68,7 @@ def check_material_overcommit(product_id, quantity, exclude_wo_id=None):
 
     other_demand = {}
     for wo in other_wos:
-        for material_id, qty in _explode_material_needs(wo.product_id, wo.quantity).items():
+        for material_id, qty in _explode_material_needs(wo.product_id, wo.quantity, wo.bom).items():
             other_demand[material_id] = other_demand.get(material_id, 0.0) + qty
 
     warnings = []

@@ -65,9 +65,27 @@ def _add_items(bom, items, previous=()):
     for item in bom.items:
         item.percentage = round(item.total_cost / total * 100, 2) if total else 0
 
-def _premix_dict(bom):
+def _batch_dict(bom):
     return {'premix_batch_size': float(bom.premix_batch_size) if bom.premix_batch_size else None,
-            'premix_batch_uom': bom.premix_batch_uom}
+            'premix_batch_uom': bom.premix_batch_uom, 'is_alternate': bom.is_alternate,
+            'alternate_name': bom.alternate_name}
+
+
+def _main_bom(product_id):
+    return BillOfMaterials.query.filter_by(product_id=product_id, is_active=True).first()
+
+
+def _alternate_fields(product_id, name, remark, own_id=None):
+    """Name and remark of an alternate BOM. Both are required: PPIC picks by them on the work order."""
+    name, remark = (name or '').strip(), (remark or '').strip()
+    if not name or len(name) > 100:
+        raise InvalidBOMLine('Nama BOM alternatif harus diisi, paling banyak 100 huruf.')
+    if not remark:
+        raise InvalidBOMLine('Keterangan BOM alternatif harus diisi.')
+    others = BillOfMaterials.query.filter_by(product_id=product_id, is_alternate=True).all()
+    if any((b.alternate_name or '').lower() == name.lower() and b.id != own_id for b in others):
+        raise InvalidBOMLine(f'Produk ini sudah punya BOM alternatif bernama {name}.')
+    return {'is_alternate': True, 'is_active': False, 'alternate_name': name, 'notes': remark}
 
 
 def _premix_from(data, old=None):
@@ -156,7 +174,8 @@ def get_boms():
                 'batch_size': float(bom.batch_size),
                 'batch_uom': bom.batch_uom,
                 'pack_per_carton': bom.pack_per_carton,
-                **_premix_dict(bom),
+                **_batch_dict(bom),
+                'notes': bom.notes,
                 'total_materials': bom.total_materials,
                 'total_cost': float(bom.total_cost) if bom.total_cost else 0,
                 'created_by': bom.created_by_user.full_name if bom.created_by_user else None,
@@ -225,7 +244,7 @@ def get_bom_detail(bom_id):
                 'expiry_date': bom.expiry_date.isoformat() if bom.expiry_date else None,
                 'batch_size': float(bom.batch_size),
                 'batch_uom': bom.batch_uom,
-                **_premix_dict(bom),
+                **_batch_dict(bom),
                 'pack_per_carton': bom.pack_per_carton,
                 'notes': bom.notes,
                 'total_materials': bom.total_materials,
@@ -261,13 +280,15 @@ def create_bom():
         if not product:
             return jsonify(error_response('Product not found', 404)), 404
         
-        # Check if active BOM exists
-        existing_bom = BillOfMaterials.query.filter_by(
-            product_id=data['product_id'],
-            is_active=True
-        ).first()
-        
-        if existing_bom:
+        # Check if active BOM exists. An alternate sits next to the main BOM, so it needs one.
+        existing_bom = _main_bom(product.id)
+        alternate = bool(data.get('is_alternate'))
+        if alternate and not existing_bom:
+            return jsonify(error_response('Produk ini belum punya BOM utama. Buat BOM utamanya dulu.', 400)), 400
+        kind = (_alternate_fields(product.id, data.get('alternate_name'), data.get('notes')) if alternate
+                else {'is_active': data.get('is_active', True), 'notes': data.get('notes')})
+
+        if existing_bom and not alternate:
             return jsonify(error_response('Active BOM already exists for this product. Please deactivate it first or create a new version.', 400)), 400
         
         # Generate BOM number
@@ -278,13 +299,12 @@ def create_bom():
             bom_number=bom_number,
             product_id=data['product_id'],
             version=data.get('version', '1.0'),
-            is_active=data.get('is_active', True),
+            **kind,
             effective_date=datetime.fromisoformat(data['effective_date']) if data.get('effective_date') else get_local_today(),
             batch_size=data.get('batch_size', 1),
             batch_uom=data.get('batch_uom', product.primary_uom),
             pack_per_carton=data.get('pack_per_carton', 1),
             **_premix_from(data),
-            notes=data.get('notes'),
             created_by=user_id,
             created_at=get_local_now()
         )
@@ -338,8 +358,18 @@ def update_bom(bom_id):
         if not items and old_bom.items:
             return jsonify(error_response('BOM harus punya minimal satu komponen.', 400)), 400
 
+        main = _main_bom(old_bom.product_id)
+        if old_bom.is_alternate:
+            kind = _alternate_fields(old_bom.product_id, data.get('alternate_name', old_bom.alternate_name),
+                                     data.get('notes', old_bom.notes), own_id=old_bom.id)
+        elif main and main.id != old_bom.id:
+            # Saving an old version used to leave the product with two active BOMs.
+            return jsonify(error_response('Ini versi lama. Ubah BOM yang aktif, atau buat BOM alternatif.', 409)), 409
+        else:
+            kind = {'is_active': True, 'notes': data.get('notes', old_bom.notes)}
+
         # Deactivate old BOM
-        old_bom.is_active = False
+        old_bom.is_active = old_bom.is_alternate = False
         old_bom.expiry_date = get_local_today()
         
         # Create history for old BOM
@@ -373,13 +403,12 @@ def update_bom(bom_id):
             bom_number=bom_number,
             product_id=old_bom.product_id,
             version=new_version,
-            is_active=True,
+            **kind,
             effective_date=get_local_today(),
             batch_size=data.get('batch_size', old_bom.batch_size),
             batch_uom=data.get('batch_uom', old_bom.batch_uom),
             pack_per_carton=data.get('pack_per_carton', old_bom.pack_per_carton),
             **_premix_from(data, old_bom),
-            notes=data.get('notes', old_bom.notes),
             created_by=user_id,
             created_at=get_local_now()
         )
@@ -428,8 +457,12 @@ def delete_bom(bom_id):
         if not bom:
             return jsonify(error_response('BOM not found', 404)), 404
         
+        if bom.is_active and BillOfMaterials.query.filter_by(product_id=bom.product_id, is_alternate=True).count():
+            return jsonify(error_response('BOM utama ini masih punya alternatif. Jadikan salah satu alternatifnya '
+                                          'BOM utama dulu.', 409)), 409
+
         # Soft delete - deactivate
-        bom.is_active = False
+        bom.is_active = bom.is_alternate = False
         bom.expiry_date = get_local_today()
         
         # Create history record
@@ -450,6 +483,48 @@ def delete_bom(bom_id):
     except Exception as e:
         db.session.rollback()
         return jsonify(error_response(str(e), 500)), 500
+
+@bom_management_bp.route('/boms/<int:bom_id>/make-main', methods=['POST'])
+@jwt_required()
+@require_permission('bom.edit')
+def make_main_bom(bom_id):
+    """Swap an alternate with the main BOM. The former main BOM stays available as an alternate."""
+    from models import WorkOrder
+    try:
+        bom = db.session.get(BillOfMaterials, bom_id)
+        if not bom:
+            return jsonify(error_response('BOM not found', 404)), 404
+        if not bom.is_alternate:
+            return jsonify(error_response('Hanya BOM alternatif yang bisa dijadikan BOM utama.', 409)), 409
+        # Lock every BOM of the product: two swaps at once must not leave two main BOMs.
+        rows = BillOfMaterials.query.filter_by(product_id=bom.product_id).with_for_update().all()
+        main = next((b for b in rows if b.is_active), None)
+        user_id, name = get_jwt_identity(), bom.alternate_name
+        if main:
+            # Open work orders on the main BOM keep the recipe they were issued with.
+            WorkOrder.query.filter(
+                WorkOrder.product_id == bom.product_id, WorkOrder.bom_id.is_(None),
+                WorkOrder.status.notin_(('completed', 'cancelled', 'closed')),
+            ).update({'bom_id': main.id}, synchronize_session=False)
+            taken = {(b.alternate_name or '').lower() for b in rows if b.is_alternate and b.id != bom.id}
+            old_name = f'BOM utama lama v{main.version}'
+            if old_name.lower() in taken:
+                old_name = f'{old_name} ({main.bom_number})'
+            main.is_active, main.is_alternate, main.alternate_name = False, True, old_name
+            main.notes = main.notes or f'BOM utama sampai {get_local_today():%d/%m/%Y}'
+            db.session.flush()
+        bom.is_active, bom.is_alternate, bom.alternate_name = True, False, None
+        bom.expiry_date = None
+        for b, text in ((bom, f'Alternatif "{name}" dijadikan BOM utama'), (main, 'BOM utama dijadikan alternatif')):
+            if b:
+                db.session.add(BOMHistory(bom_id=b.id, version=b.version, change_type='updated', change_description=text,
+                                          changed_by=user_id, changed_at=get_local_now()))
+        db.session.commit()
+        return success_response('BOM utama diganti', {'bom_id': bom.id})
+    except Exception as e:
+        db.session.rollback()
+        return jsonify(error_response(str(e), 500)), 500
+
 
 @bom_management_bp.route('/boms/<int:bom_id>/items/<int:item_id>', methods=['DELETE'])
 @jwt_required()
@@ -546,6 +621,8 @@ def get_product_bom_versions(product_id):
                 'bom_number': bom.bom_number,
                 'version': bom.version,
                 'is_active': bom.is_active,
+                'is_alternate': bom.is_alternate,
+                'alternate_name': bom.alternate_name,
                 'effective_date': bom.effective_date.isoformat() if bom.effective_date else None,
                 'expiry_date': bom.expiry_date.isoformat() if bom.expiry_date else None,
                 'total_materials': bom.total_materials,

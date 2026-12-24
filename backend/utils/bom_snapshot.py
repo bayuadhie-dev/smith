@@ -15,10 +15,17 @@ window where the WO's effective recipe is undefined. The manual "Copy BOM"
 endpoint is kept (now a thin wrapper around this) for the rare case a WO
 was created before this fix, or its BOM was deliberately cleared.
 """
-import math
 from models import db
 from models.production import BillOfMaterials
 from models.work_order_bom import WorkOrderBOMItem
+
+
+def bom_for_work_order(wo):
+    """The BOM this work order is made with: the one chosen on it (an alternate), else the product's main BOM."""
+    bom = db.session.get(BillOfMaterials, wo.bom_id) if wo.bom_id else None
+    if not bom and wo.product_id:
+        bom = BillOfMaterials.query.filter_by(product_id=wo.product_id, is_active=True).first()
+    return bom
 
 
 def snapshot_bom_to_work_order(wo):
@@ -35,20 +42,15 @@ def snapshot_bom_to_work_order(wo):
     (same as before this fix: the live-read fallback also returned nothing
     in that case).
     """
-    bom = None
-    if wo.bom_id:
-        bom = db.session.get(BillOfMaterials, wo.bom_id)
-    if not bom and wo.product_id:
-        bom = BillOfMaterials.query.filter_by(product_id=wo.product_id, is_active=True).first()
+    bom = bom_for_work_order(wo)
     if not bom:
         return None, 0
 
-    wo_quantity = float(wo.quantity) if wo.quantity else 0
-    bom_ppc = float(bom.pack_per_carton) if bom.pack_per_carton else float(wo.pack_per_carton or 1)
-    total_cartons = math.ceil(wo_quantity / bom_ppc) if bom_ppc > 0 else 0
+    # Until 2026-12-24 every BOM was read as "per carton", whatever its batch size and unit said.
+    batches = bom.batches_for(wo.quantity)
 
     for bom_item in bom.items:
-        qty_per_ctn = float(bom_item.quantity) if bom_item.quantity else 0
+        qty_per_batch = float(bom_item.quantity) if bom_item.quantity else 0
         conversion_factor = float(bom_item.conversion_factor or 1)
         scrap_factor = 1 + (float(bom_item.scrap_percent or 0) / 100)
         # quantity_planned is consumed downstream (start_work_order's
@@ -60,7 +62,7 @@ def snapshot_bom_to_work_order(wo):
         # missing) - create_work_order's shortage-check preview already
         # included scrap, so a snapshot without it silently under-issued
         # material relative to what staff were shown at WO creation.
-        qty_planned = qty_per_ctn * total_cartons * scrap_factor * conversion_factor
+        qty_planned = qty_per_batch * batches * scrap_factor * conversion_factor
 
         unit_cost = float(bom_item.unit_cost) if bom_item.unit_cost else 0.0
         db.session.add(WorkOrderBOMItem(

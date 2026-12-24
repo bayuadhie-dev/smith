@@ -54,6 +54,9 @@ interface BOM {
   pack_per_carton?: number;
   premix_batch_size?: number | null;
   premix_batch_uom?: string | null;
+  is_alternate?: boolean;
+  alternate_name?: string | null;
+  notes?: string | null;
   total_cost: number;
   total_materials: number;
   created_by: string;
@@ -151,6 +154,7 @@ const BOMManagement: React.FC = () => {
   const filteredBOMs = boms.filter(bom =>
     bom.product_name.toLowerCase().includes(searchTerm.toLowerCase()) ||
     bom.product_code.toLowerCase().includes(searchTerm.toLowerCase()) ||
+    (bom.alternate_name || '').toLowerCase().includes(searchTerm.toLowerCase()) ||
     bom.version.toLowerCase().includes(searchTerm.toLowerCase())
   );
 
@@ -246,9 +250,21 @@ const BOMManagement: React.FC = () => {
       await axiosInstance.delete(`/api/boms/${bomId}`);
       await loadData();
       showSuccess('BOM deleted successfully!');
-    } catch (error) {
+    } catch (error: any) {
       console.error('Failed to delete BOM:', error);
-      showError('Failed to delete BOM');
+      showError(error.response?.data?.error || 'BOM gagal dihapus');
+    }
+  };
+
+  const makeMain = async (bom: BOM) => {
+    if (!(await confirmDialog(`"${bom.alternate_name}" menjadi BOM utama ${bom.product_name}. BOM utama yang sekarang menjadi alternatif. SPK yang sudah terbit tetap memakai BOM semula.`,
+      { title: 'Jadikan BOM utama', confirmText: 'Jadikan utama', cancelText: 'Kembali', danger: false }))) return;
+    try {
+      await axiosInstance.post(`/api/boms/${bom.id}/make-main`);
+      await loadData();
+      showSuccess('BOM utama diganti');
+    } catch (error: any) {
+      showError(error.response?.data?.error || 'BOM utama gagal diganti');
     }
   };
 
@@ -420,16 +436,26 @@ const BOMManagement: React.FC = () => {
                     {bom.product_name} ({bom.product_code})
                   </h3>
                   <p className="text-sm text-gray-600 dark:text-gray-300">{bom.bom_number} - Version {bom.version}</p>
+                  {bom.is_alternate && <p className="mt-1 text-sm font-medium text-gray-900 dark:text-white">Alternatif: {bom.alternate_name}</p>}
+                  {bom.notes && <p className="mt-0.5 whitespace-pre-line text-sm text-gray-600 dark:text-gray-300">Keterangan: {bom.notes}</p>}
                 </div>
               </div>
               <div className="flex items-center space-x-2 flex-wrap">
                 <span className={`px-2 py-1 text-xs font-semibold rounded-full ${
                   bom.is_active 
                     ? 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-300' 
+                    : bom.is_alternate
+                    ? 'bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-300'
                     : 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-300'
                 }`}>
-                  {bom.is_active ? 'Aktif' : 'Nonaktif'}
+                  {bom.is_active ? 'Utama' : bom.is_alternate ? 'Alternatif' : 'Nonaktif'}
                 </span>
+                {bom.is_active && (
+                  <Link to={`/app/products/boms/new?alternatif_dari=${bom.id}`} className="text-sm font-medium text-blue-600 hover:underline dark:text-blue-400">Buat alternatif</Link>
+                )}
+                {bom.is_alternate && (
+                  <button type="button" onClick={() => makeMain(bom)} className="text-sm font-medium text-blue-600 hover:underline dark:text-blue-400">Jadikan utama</button>
+                )}
                 <div className="flex space-x-1 flex-wrap">
                   <Link
                     to={`/app/products/boms/${bom.id}/edit`}

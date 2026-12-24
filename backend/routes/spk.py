@@ -93,11 +93,8 @@ def get_spk_material_breakdown(work_order_id):
     # here standalone rather than calling that endpoint's code).
     has_wo_bom = WorkOrderBOMItem.query.filter_by(work_order_id=work_order_id).first() is not None
 
-    bom = None
-    if wo.bom_id:
-        bom = db.session.get(BillOfMaterials, wo.bom_id)
-    if not bom and wo.product_id:
-        bom = BillOfMaterials.query.filter_by(product_id=wo.product_id, is_active=True).first()
+    from utils.bom_snapshot import bom_for_work_order
+    bom = bom_for_work_order(wo)
 
     if not bom:
         return jsonify({
@@ -109,10 +106,10 @@ def get_spk_material_breakdown(work_order_id):
         }), 200
 
     def scale_fn(bom_item, parent_qty, _bom):
-        return float(bom_item.effective_quantity) * parent_qty
+        return float(bom_item.effective_quantity) * _bom.batches_for(parent_qty)
 
     try:
-        exploded = explode_bom_requirements(bom.product_id, float(wo.quantity), scale_fn)
+        exploded = explode_bom_requirements(bom.product_id, float(wo.quantity), scale_fn, root_bom=bom)
     except (CircularBOMError, MaxDepthExceededError) as e:
         return jsonify({'error': str(e)}), 400
 

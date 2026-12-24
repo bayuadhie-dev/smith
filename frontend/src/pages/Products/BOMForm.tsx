@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   CalendarIcon as Calendar,
   CheckCircleIcon as CheckCircle,
@@ -58,6 +58,8 @@ interface BOMFormData {
   pack_per_carton: number;
   premix_batch_size: number | string;
   premix_batch_uom: string;
+  is_alternate: boolean;
+  alternate_name: string;
   notes: string;
   items: BomLine[];
 }
@@ -66,6 +68,9 @@ const BOMForm: React.FC = () => {
   const navigate = useNavigate();
   const { id } = useParams();
   const isEdit = Boolean(id);
+  // ?alternatif_dari=<id>: a new alternate that starts as a copy of that BOM.
+  const [query] = useSearchParams();
+  const copyFrom = isEdit ? null : query.get('alternatif_dari');
   const showCost = useBolehLihatHarga();
 
   const [formData, setFormData] = useState<BOMFormData>({
@@ -80,6 +85,8 @@ const BOMForm: React.FC = () => {
     pack_per_carton: 1,
     premix_batch_size: '',
     premix_batch_uom: 'KG',
+    is_alternate: false,
+    alternate_name: '',
     notes: '',
     items: []
   });
@@ -96,12 +103,13 @@ const BOMForm: React.FC = () => {
   useEffect(() => {
     fetchProducts();
     fetchMaterials();
-    if (isEdit) {
+    if (isEdit || copyFrom) {
       fetchBOM();
-    } else {
+    }
+    if (!isEdit) {
       generateBOMNumber();
     }
-  }, [id]);
+  }, [id, copyFrom]);
 
   const fetchProducts = async () => {
     try {
@@ -176,7 +184,7 @@ const BOMForm: React.FC = () => {
 
   const fetchBOM = async () => {
     try {
-      const response = await fetch(getApiURL(`/api/boms/${id}`), {
+      const response = await fetch(getApiURL(`/api/boms/${id || copyFrom}`), {
         headers: {
           'Authorization': `Bearer ${localStorage.getItem('token')}`
         }
@@ -186,10 +194,10 @@ const BOMForm: React.FC = () => {
         const data = responseData.bom; // API returns { bom: {...} }
         
         
-        setFormData({
-          bom_number: data.bom_number,
+        setFormData(prev => ({
+          bom_number: copyFrom ? prev.bom_number : data.bom_number,
           product_id: data.product_id,
-          version: data.version,
+          version: copyFrom ? '1.0' : data.version,
           is_active: data.is_active,
           effective_date: data.effective_date || new Date().toISOString().split('T')[0],
           expiry_date: data.expiry_date || '',
@@ -198,7 +206,9 @@ const BOMForm: React.FC = () => {
           pack_per_carton: data.pack_per_carton || 1,
           premix_batch_size: data.premix_batch_size ?? '',
           premix_batch_uom: data.premix_batch_uom || 'KG',
-          notes: data.notes || '',
+          is_alternate: Boolean(copyFrom || data.is_alternate),
+          alternate_name: copyFrom ? '' : data.alternate_name || '',
+          notes: copyFrom ? '' : data.notes || '',
           items: (data.items || []).map((item: any, index: number) => ({
             id: item.id,
             line_number: item.line_number || index + 1,
@@ -214,7 +224,7 @@ const BOMForm: React.FC = () => {
             notes: item.notes || '',
             item_code: item.material_code || item.product_code || ''
           }))
-        });
+        }));
         
       } else {
         console.error('Failed to fetch BOM:', response.status);
@@ -374,7 +384,7 @@ const BOMForm: React.FC = () => {
         <div>
           <div className="fn-label mb-1.5">PRODUK · BOM</div>
           <h1 className="text-[28px] font-semibold text-gray-900 dark:text-white tracking-tight leading-tight">
-            {isEdit ? 'Ubah BOM' : 'BOM Baru'}
+            {formData.is_alternate ? (isEdit ? 'Ubah BOM Alternatif' : 'BOM Alternatif Baru') : isEdit ? 'Ubah BOM' : 'BOM Baru'}
           </h1>
           <p className="text-gray-600 dark:text-gray-300">
             {isEdit ? 'Update BOM structure and components' : 'Create new BOM for product manufacturing'}
@@ -398,6 +408,21 @@ const BOMForm: React.FC = () => {
               <Layers className="inline h-4 w-4 mr-1" />
               BOM Information
             </h3>
+
+            {formData.is_alternate && (
+              <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+                <div>
+                  <label htmlFor="alternate_name" className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-200">Nama BOM alternatif *</label>
+                  <input id="alternate_name" name="alternate_name" value={formData.alternate_name} onChange={handleInputChange} required maxLength={100}
+                    placeholder="Misalnya: Kain supplier B" className="w-full rounded-lg border border-gray-300 px-3 py-2 focus:ring-2 focus:ring-blue-500 dark:border-gray-600" />
+                </div>
+                <div>
+                  <label htmlFor="alternate_remark" className="mb-2 block text-sm font-medium text-gray-700 dark:text-gray-200">Keterangan *</label>
+                  <textarea id="alternate_remark" name="notes" value={formData.notes} onChange={handleInputChange} required rows={2}
+                    placeholder="Kapan BOM ini dipakai dan apa bedanya dari BOM utama" className="w-full rounded-lg border border-gray-300 px-3 py-2 focus:ring-2 focus:ring-blue-500 dark:border-gray-600" />
+                </div>
+              </div>
+            )}
 
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
               <div>
@@ -572,7 +597,7 @@ const BOMForm: React.FC = () => {
               </div>
             </div>
 
-            <div className="flex items-center">
+            {!formData.is_alternate && <div className="flex items-center">
               <input
                 type="checkbox"
                 name="is_active"
@@ -584,7 +609,7 @@ const BOMForm: React.FC = () => {
                 <CheckCircle className="inline h-4 w-4 mr-1" />
                 Active BOM
               </label>
-            </div>
+            </div>}
           </div>
 
           {/* BOM Items */}
@@ -689,7 +714,8 @@ const BOMForm: React.FC = () => {
           </div>
 
           {/* Notes */}
-          <div>
+          {/* An alternate has its remark at the top. */}
+          {!formData.is_alternate && <div>
             <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-2">
               <DocumentTextIcon className="inline h-4 w-4 mr-1" />
             </label>
@@ -701,7 +727,7 @@ const BOMForm: React.FC = () => {
               className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
               placeholder="Catatan tambahan untuk BOM ini..."
             />
-          </div>
+          </div>}
 
           {/* Actions */}
           <div className="flex items-center justify-end gap-4 pt-6 border-t-2 border-gray-300 dark:border-gray-600 bg-gray-50 dark:bg-gray-900 -mx-6 -mb-6 px-6 py-4 rounded-b-lg flex-wrap">

@@ -658,7 +658,7 @@ def _bom_spk_berbatch(work_order_id, production_batch_id):
     from utils.hasil_batch import bom_per_pack, wo_per_batch
     if not wo or not wo_per_batch(wo.id):
         return set()
-    _, bom = bom_per_pack(wo.product_id)
+    _, bom = bom_per_pack(wo.product_id, wo.bom_id)
     return {(b['material_id'], b['product_id']) for b in bom}
 
 

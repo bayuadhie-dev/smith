@@ -110,7 +110,7 @@ export default function DaftarSpk() {
               <tr key={s.id} className="hover:bg-gray-50 dark:hover:bg-gray-700/40">
                 <td className={TD}><input type="checkbox" aria-label={`Pilih ${s.nomor_spk}`} checked={pilih.has(s.id)} onChange={() => setPilih((p) => { const b = new Set(p); if (!b.delete(s.id)) b.add(s.id); return b })} /></td>
                 <td className={`${TD} whitespace-nowrap font-medium`}>{s.nomor_spk}{s.sales_order && <div className="text-xs font-normal text-gray-500">{s.sales_order}</div>}</td>
-                <td className={`${TD} min-w-[200px]`}>{s.product_name}{s.jenis !== 'produksi' && <div className="text-xs text-violet-700 dark:text-violet-300">{s.jenis_nama}</div>}</td>
+                <td className={`${TD} min-w-[200px]`}>{s.product_name}{s.jenis !== 'produksi' && <div className="text-xs text-violet-700 dark:text-violet-300">{s.jenis_nama}</div>}{s.bom_alternatif && <div className="text-xs text-blue-700 dark:text-blue-300">BOM: {s.bom_alternatif}</div>}</td>
                 <td className={TD}>{s.mesin || '-'}</td>
                 <td className={`${TD} whitespace-nowrap`}>{s.batch_number || <span className="text-gray-400">Belum diisi</span>}</td>
                 <td className={`${TD} whitespace-nowrap`}>{tgl(s.tanggal)}</td>

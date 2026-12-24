@@ -10,7 +10,7 @@ export interface Spk {
   machine_id: number; mesin: string | null; sales_order: string | null; tanggal: string | null
   isi_karton: number | null; karton: number | null; target: number; fg: number; expiry_date: string | null
   larutan: number | null; larutan_per_karton: number | null; status: StatusSpk; work_order_id: number
-  perlu_koreksi?: boolean
+  perlu_koreksi?: boolean; bom_alternatif?: string | null
 }
 export interface Downtime { kategori: string; keterangan: string; frekuensi: number | string; menit: number | string; no_wo: string }
 export interface Isian {

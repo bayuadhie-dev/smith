@@ -148,7 +148,7 @@ def _build_material_code_to_active_bom_map():
     return {mid: code_to_product[code] for code, mid in material_codes.items()}
 
 
-def explode_bom_requirements(product_id, quantity, scale_fn, extra_fn=None, path=None, max_depth=10, _material_id_to_product_id=None):
+def explode_bom_requirements(product_id, quantity, scale_fn, extra_fn=None, path=None, max_depth=10, _material_id_to_product_id=None, root_bom=None):
     """Explode a product's active BOM recursively.
 
     Args:
@@ -166,6 +166,8 @@ def explode_bom_requirements(product_id, quantity, scale_fn, extra_fn=None, path
             more than one bom_item (merged/summed), the first occurrence's
             extra_fn output wins - matches the fact that required_quantity
             is already being summed across occurrences, not kept separate.
+        root_bom: the BOM to use for product_id itself (a work order's alternate);
+            default is its main BOM. Sub-assemblies always use their main BOM.
         path: internal - the product_id chain from the root call to here,
             used for cycle detection. Callers should never pass this.
         max_depth: safety cap behind cycle detection.
@@ -194,7 +196,7 @@ def explode_bom_requirements(product_id, quantity, scale_fn, extra_fn=None, path
 
     current_path = path + [product_id]
 
-    bom = BillOfMaterials.query.filter_by(product_id=product_id, is_active=True).first()
+    bom = root_bom or BillOfMaterials.query.filter_by(product_id=product_id, is_active=True).first()
 
     materials_by_id = {}
     sub_assemblies = []

@@ -1412,7 +1412,7 @@ def create_work_order():
         # against on-hand stock, let alone against what other open WOs
         # already need from the same scarce material.
         from utils.material_overcommit_check import check_material_overcommit
-        overcommit_warnings = check_material_overcommit(wo.product_id, wo.quantity, exclude_wo_id=wo.id)
+        overcommit_warnings = check_material_overcommit(wo.product_id, wo.quantity, exclude_wo_id=wo.id, bom=wo.bom)
 
         # Paket pengerjaan: SPK pasangan (Ingredient/WIP/WIPC/WIPP/WASTE) disiapkan sebagai draf, urutan input bebas.
         package_wos = []
@@ -2706,7 +2706,7 @@ def start_work_order(id):
             bom = True  # sentinel - only gates the block below, never dereferenced
             bom_items_to_issue = snapshot_items
         else:
-            bom = BillOfMaterials.query.filter_by(product_id=wo.product_id, is_active=True).first()
+            bom = wo.bom or BillOfMaterials.query.filter_by(product_id=wo.product_id, is_active=True).first()
             bom_items_to_issue = bom.items if bom else []
 
         # Bahan TIDAK lagi dikeluarkan otomatis saat SPK dimulai (2026-12-10).
@@ -6091,7 +6091,7 @@ def reset_work_order_bom(wo_id):
 
 
 def _materialize_bom_tree(wo_id, product_id, quantity, parent_item_id, depth, line_counter,
-                           max_depth=10, _path=None, _material_id_to_product_id=None, production_batch_id=None):
+                           max_depth=10, _path=None, _material_id_to_product_id=None, production_batch_id=None, bom=None):
     """Recursively walk a product's active BOM (Barang Jadi -> WIP -> Mixing) and
     persist ONE WorkOrderBOMItem row per line at EVERY level - unlike
     utils/bom_explosion.py::explode_bom_requirements() (which flattens/merges
@@ -6115,12 +6115,14 @@ def _materialize_bom_tree(wo_id, product_id, quantity, parent_item_id, depth, li
     if depth > max_depth:
         return
 
-    bom = BillOfMaterials.query.filter_by(product_id=product_id, is_active=True).first()
+    # `bom` is the work order's own at the top level; sub-assemblies use their main BOM.
+    bom = bom or BillOfMaterials.query.filter_by(product_id=product_id, is_active=True).first()
     if not bom:
         return
 
+    batches = bom.batches_for(quantity)
     for bom_item in bom.items:
-        required_qty = float(bom_item.quantity) * quantity
+        required_qty = float(bom_item.quantity) * batches
         line_counter[0] += 1
 
         matched_sub_product_id = None
@@ -6216,7 +6218,7 @@ def expand_batch_bom_tree(wo_id, batch_id):
         # existing line_number is (other batches, or legacy WO-wide rows).
         max_line = db.session.query(db.func.max(WorkOrderBOMItem.line_number)).filter_by(work_order_id=wo_id).scalar() or 0
         line_counter = [max_line]
-        _materialize_bom_tree(wo_id, wo.product_id, float(batch.planned_qty), None, 1, line_counter, production_batch_id=batch_id)
+        _materialize_bom_tree(wo_id, wo.product_id, float(batch.planned_qty), None, 1, line_counter, production_batch_id=batch_id, bom=bom)
         db.session.commit()
 
         count = WorkOrderBOMItem.query.filter_by(work_order_id=wo_id, production_batch_id=batch_id).count()
@@ -6250,7 +6252,7 @@ def expand_work_order_bom_tree(wo_id):
         db.session.flush()
 
         line_counter = [0]
-        _materialize_bom_tree(wo_id, wo.product_id, float(wo.quantity), None, 1, line_counter)
+        _materialize_bom_tree(wo_id, wo.product_id, float(wo.quantity), None, 1, line_counter, bom=bom)
         db.session.commit()
 
         count = WorkOrderBOMItem.query.filter_by(work_order_id=wo_id).count()
