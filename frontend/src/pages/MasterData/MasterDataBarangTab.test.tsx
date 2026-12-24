@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import MasterDataBarangTab from './MasterDataBarangTab'
 
 const h = vi.hoisted(() => ({ save: vi.fn(), usage: vi.fn(), confirm: vi.fn() }))
-const product = { id: 216, code: '4010129001', name: 'WETKINS 45S', description: '', material_type: 'finished_goods', primary_uom: 'PCK', is_active: true }
+const product = { id: 216, code: '4010129001', name: 'WETKINS 45S', description: '', material_type: 'finished_goods', primary_uom: 'PCK', is_active: true, cost: 1250.5, price: 2000 }
 
 vi.mock('../../contexts/PermissionContext', () => ({ usePermissions: () => ({ hasPermission: () => true, isSuperAdmin: true }) }))
 vi.mock('../../hooks/useBolehLihatHarga', () => ({ useBolehLihatHarga: () => true }))
@@ -52,6 +52,17 @@ describe('Edit barang di Master Data', () => {
     fireEvent.click(screen.getByText('Simpan'))
     await waitFor(() => expect(h.confirm).toHaveBeenCalled())
     expect(h.save).not.toHaveBeenCalled()
+  })
+
+  it('shows the product cost in the list and saves a new one', async () => {
+    h.usage.mockResolvedValue({ usage: [] })
+    await openForm()
+    expect(screen.getByText(/1\.250,50? \/ PCK/)).toBeTruthy()
+    expect(screen.getByText(/2\.000/)).toBeTruthy()
+    fireEvent.change(screen.getByLabelText(/Harga pokok per PCK/), { target: { value: '1300' } })
+    fireEvent.click(screen.getByText('Simpan'))
+    await waitFor(() => expect(h.save).toHaveBeenCalledWith(expect.objectContaining({ id: 216, cost: 1300 })))
+    expect(h.save.mock.calls[0][0]).not.toHaveProperty('price')
   })
 
   it('refuses an empty name', async () => {

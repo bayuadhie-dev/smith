@@ -166,6 +166,7 @@ export default function MasterDataBarangTab() {
       is_active: p.is_active,
       barcode: p.barcode,
       brand: p.brand,
+      harga: p.cost,
     }));
     const materials: Row[] = (materialsData?.materials || []).map((m: any) => ({
       source: 'material',
@@ -277,6 +278,7 @@ export default function MasterDataBarangTab() {
       if (editingRow.source === 'product') {
         payload.self_life_days = form.self_life_days;
         payload.retest_period_days = form.retest_period_days;
+        if (bolehHarga) payload.cost = form.cost || 0;
         await updateProduct({ id: editingRow.id, ...payload }).unwrap();
       } else {
         payload.expiry_days = form.expiry_days;
@@ -520,6 +522,29 @@ export default function MasterDataBarangTab() {
                     />
                   </div>
                 </div>
+                {editingRow.source === 'product' && bolehHarga && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label htmlFor="barang-harga-pokok" className="block text-sm mb-1">Harga pokok per {form.primary_uom} (Rp)</label>
+                      <NumberInput
+                        id="barang-harga-pokok"
+                        className="input-field"
+                        min="0"
+                        value={form.cost || ''}
+                        onChange={(e) => setForm({ ...form, cost: e.target.value === '' ? 0 : Number(e.target.value) })}
+                        placeholder="Belum diisi"
+                      />
+                      <p className="text-xs text-gray-500 mt-1 dark:text-gray-400">Per satuan stok, belum termasuk PPN. Dipakai untuk nilai persediaan dan baris BOM baru.</p>
+                    </div>
+                    {form.material_type === 'finished_goods' && (
+                      <div>
+                        <span className="block text-sm mb-1">Harga jual per {form.primary_uom}</span>
+                        <p className="py-2 text-sm tabular-nums">{form.price ? formatRupiah(form.price) : 'Belum diisi'}</p>
+                        <p className="text-xs text-gray-500 dark:text-gray-400">Hanya ditampilkan, tidak diubah dari sini.</p>
+                      </div>
+                    )}
+                  </div>
+                )}
                 {editingRow.source === 'material' && (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <SupplierUtamaSelect

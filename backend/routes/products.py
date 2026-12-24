@@ -515,10 +515,20 @@ def update_product(id):
             product.primary_uom = data['primary_uom']
         if 'material_type' in data:
             product.material_type = data['material_type']
-        if 'price' in data:
-            product.price = data['price']
-        if 'cost' in data:
-            product.cost = data['cost']
+        # Users without harga.lihat never receive prices (utils/sembunyi_harga.py), so
+        # whatever their form sends back must not overwrite the stored ones.
+        if has_permission('harga.lihat'):
+            for _f in ('price', 'cost'):
+                if _f not in data:
+                    continue
+                try:
+                    nilai = float(data[_f] or 0)
+                except (TypeError, ValueError):
+                    nilai = -1
+                if not 0 <= nilai < float('inf'):
+                    db.session.rollback()
+                    return jsonify({'error': 'Harga harus berupa angka 0 atau lebih'}), 400
+                setattr(product, _f, nilai)
         if 'is_active' in data:
             product.is_active = data['is_active']
         if 'kelompok' in data:
