@@ -109,7 +109,11 @@ def get_invoices():
         if request.args.get('status') != 'cancelled' and request.args.get('include_cancelled') not in ('1', 'true'):
             query = query.filter(Invoice.status != 'cancelled')
         invoices = query.order_by(Invoice.invoice_date.desc()).paginate(page=page, per_page=per_page)
-        
+        journaled = {(t, i) for t, i in db.session.query(AccountingEntry.reference_type, AccountingEntry.reference_id).filter(
+            AccountingEntry.reference_type.in_(['sales_invoice', 'purchase_invoice']),
+            AccountingEntry.reference_id.in_([i.id for i in invoices.items]),
+            AccountingEntry.status == 'posted').distinct()}
+
         return jsonify({
             'invoices': [{
                 'id': i.id,
@@ -125,8 +129,8 @@ def get_invoices():
                 'customer_name': i.customer.company_name if i.customer else None,
                 'supplier_name': i.supplier.company_name if i.supplier else None,
                 'status': i.status,
-                # Faktur pembelian langsung dijurnal kecuali ditahan; yang sudah
-                # dijurnal tidak bisa dihapus, jadi tombol Hapus disembunyikan.
+                # A journaled invoice can only be cancelled, so the list hides Delete for it.
+                'journaled': bool(i.posted_at) or (f'{i.invoice_type}_invoice', i.id) in journaled,
                 'on_hold': bool(getattr(i, 'on_hold', False)),
             } for i in invoices.items],
             'total': invoices.total
@@ -1668,7 +1672,7 @@ def _void_invoice_core(invoice, user_id, reason):
 
 @finance_bp.route('/invoices/<int:id>/void', methods=['POST'])
 @jwt_required()
-@require_permission('finance.create')
+@require_permission('finance.create', 'invoices.create')
 def void_invoice(id):
     """Void Sales Invoice atau Purchase Invoice (Fase 3 audit fix, 2026-09-30).
 
@@ -1695,6 +1699,15 @@ def void_invoice(id):
 
         data = request.get_json(silent=True) or {}
         number = invoice.invoice_number
+        # Sales may cancel the sales invoices they issue. Theirs stays on record with its reversing
+        # journal and reason, so Finance can see it; only Finance's own cancellation purges the invoice.
+        from utils.auth_decorators import has_permission
+        by_finance = has_permission('finance.create')
+        if not by_finance:
+            if invoice.invoice_type != 'sales':
+                return jsonify({'error': 'Faktur pembelian hanya bisa dibatalkan oleh Finance'}), 403
+            if not str(data.get('reason') or '').strip():
+                return jsonify({'error': 'Alasan pembatalan wajib diisi'}), 400
         err = _void_invoice_core(invoice, user_id, data.get('reason'))
         if err:
             return jsonify({'error': err[0]}), err[1]
@@ -1703,7 +1716,7 @@ def void_invoice(id):
         from models.purchasing import GoodsReceivedNote, GRNItem
         auto_grns = GoodsReceivedNote.query.filter(GoodsReceivedNote.notes == f'Otomatis dari faktur pembelian {number}',
                                                    GoodsReceivedNote.status == 'rejected').all()
-        purged = purge_cancelled_invoice(invoice)   # transaksi yang dibatalkan tidak disimpan
+        purged = by_finance and purge_cancelled_invoice(invoice)   # transaksi yang dibatalkan tidak disimpan
         if purged:
             for g in auto_grns:
                 GRNItem.query.filter_by(grn_id=g.id).delete()

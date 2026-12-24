@@ -5,6 +5,7 @@ import toast from 'react-hot-toast';
 import axiosInstance from '../../utils/axiosConfig';
 import { confirmDialog } from '../../components/ui/ConfirmDialog';
 import { useLanguage } from '../../contexts/LanguageContext';
+import { usePermissions } from '../../contexts/PermissionContext';
 import { useGetInvoicesQuery } from '../../services/api'
 import { useUrlState } from '../../hooks/useUrlState'
 import { useBreadcrumbTrail } from '../../components/ui/BreadcrumbTrail'
@@ -39,6 +40,9 @@ const COLUMNS: ListColumn<any>[] = [
 
 export default function InvoiceList() {
     const { t } = useLanguage();
+  const { hasPermission, isSuperAdmin } = usePermissions();
+  const canCancel = (inv: any) => isSuperAdmin || hasPermission('finance.create') || (inv.invoice_type === 'sales' && hasPermission('invoices.create'));
+  const canDelete = isSuperAdmin || hasPermission('finance.delete');
   const [sedangProses, setSedangProses] = useState<number | null>(null);
 
   /** Batalkan faktur: jurnalnya DIBALIK, fakturnya tetap tercatat sebagai
@@ -51,8 +55,8 @@ export default function InvoiceList() {
     if (!alasan.trim()) { toast.error('Alasan pembatalan wajib diisi'); return; }
     setSedangProses(inv.id);
     try {
-      await axiosInstance.post(`/api/finance/invoices/${inv.id}/void`, { reason: alasan.trim() });
-      toast.success(`Faktur ${inv.invoice_number} dibatalkan, jurnalnya dibalik`);
+      const { data } = await axiosInstance.post(`/api/finance/invoices/${inv.id}/void`, { reason: alasan.trim() });
+      toast.success(data?.message || `Faktur ${inv.invoice_number} dibatalkan`);
       refetch();
     } catch (e: any) {
       toast.error(e?.response?.data?.error || 'Gagal membatalkan faktur');
@@ -197,18 +201,18 @@ const [scope] = useUrlState<'all' | 'sales' | 'purchase'>('scope', 'all', ['all'
                         {/* Dua tindakan yang berbeda dan tidak boleh tertukar:
                             Batalkan membalik jurnalnya, Hapus hanya untuk draf
                             yang belum pernah dijurnal. */}
-                        {invoice.status !== 'cancelled' && !(invoice.paid_amount > 0) && (
+                        {canCancel(invoice) && invoice.status !== 'cancelled' && !(invoice.paid_amount > 0) && (
                           <button
                             type="button"
                             disabled={sedangProses === invoice.id}
                             onClick={() => batalkanFaktur(invoice, refetch)}
                             className="whitespace-nowrap text-sm text-amber-700 hover:text-amber-900 disabled:opacity-50 dark:text-amber-400"
-                            title="Batalkan faktur - jurnalnya dibalik, fakturnya tetap tercatat"
+                            title="Batalkan faktur: jurnalnya dibalik"
                           >
                             Batalkan
                           </button>
                         )}
-                        {invoice.status === 'draft' && !(invoice.paid_amount > 0) && (invoice.invoice_type !== 'purchase' || invoice.on_hold) && (
+                        {canDelete && invoice.status === 'draft' && !(invoice.paid_amount > 0) && !invoice.journaled && (
                           <button
                             type="button"
                             disabled={sedangProses === invoice.id}

@@ -5,6 +5,7 @@ PPIC creates weekly production schedules with material shortage checking
 from flask import Blueprint, request, jsonify, abort
 from flask_jwt_extended import jwt_required, get_jwt_identity
 from utils.auth_decorators import require_permission
+from utils.bom_explosion import planning_scale_fn
 from models import db, WeeklyProductionPlan, WeeklyProductionPlanItem, Product, Machine, WorkOrder, BillOfMaterials, BOMItem, Inventory, User
 from datetime import datetime, timedelta
 from sqlalchemy import func, and_
@@ -61,17 +62,20 @@ def check_material_availability(product_id, quantity):
     # Check each BOM item
     bom_items = BOMItem.query.filter_by(bom_id=bom.id).all()
     for item in bom_items:
-        required_qty = float(item.quantity or 0) * bom.need_for(quantity)
-        
-        # Get current stock
-        inventory = Inventory.query.filter_by(product_id=item.material_id).first()
-        available_qty = float(inventory.quantity_on_hand or 0) if inventory else 0
+        # In the item's stock unit, scrap included, so it compares with the stock below.
+        required_qty = planning_scale_fn(item, quantity, bom) * float(item.conversion_factor or 1)
+
+        # One item can have a stock row per lot and location; held or rejected stock cannot be used.
+        owner = Inventory.material_id == item.material_id if item.material_id else Inventory.product_id == item.product_id
+        available_qty = float(db.session.query(func.sum(Inventory.quantity_on_hand)).filter(
+            owner, Inventory.is_active.is_(True),
+            Inventory.stock_status.notin_(['on_hold', 'rejected', 'reject', 'quarantine'])).scalar() or 0)
         
         if available_qty < required_qty:
             shortage = {
                 'material_id': item.material_id,
-                'material_code': item.material.code if item.material else None,
-                'material_name': item.material.name if item.material else None,
+                'material_code': (item.material or item.product).code if (item.material or item.product) else None,
+                'material_name': (item.material or item.product).name if (item.material or item.product) else None,
                 'required': required_qty,
                 'available': available_qty,
                 'shortage': required_qty - available_qty
