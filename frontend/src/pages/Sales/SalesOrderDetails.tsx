@@ -454,7 +454,7 @@ const SalesOrderDetails: React.FC = () => {
               <label htmlFor="persen-proforma" className="mb-2 block text-sm font-medium text-gray-500 dark:text-gray-400">Proforma Invoice</label>
               <p className="mb-2 text-xs text-gray-400">
                 Ditagihkan ke {order.customer?.company_name || order.customer_name || 'pelanggan di SO ini'}. Tidak membuat jurnal, piutang, atau faktur pajak.
-                Nomornya tetap sama kalau dicetak ulang.
+                Nomornya tetap sama kalau dicetak ulang. Kwitansi mengikuti nilai proforma yang terakhir dibuat.
               </p>
               <div className="flex flex-wrap items-center gap-3">
                 <div className="w-24">
@@ -468,6 +468,12 @@ const SalesOrderDetails: React.FC = () => {
                   transactionNumber={`Proforma-${order.order_number}`}
                   label="Buat Proforma Invoice"
                   payload={{ percent: Number(persenDp) || 0 }}
+                />
+                <DocumentGenerateButton
+                  transactionType="proforma_kwitansi"
+                  transactionId={order.id}
+                  transactionNumber={`Kwitansi-Proforma-${order.order_number}`}
+                  label="Cetak Kwitansi"
                 />
               </div>
             </div>

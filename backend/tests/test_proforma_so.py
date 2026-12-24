@@ -118,3 +118,58 @@ def test_nominal_di_daftar_disaring_tanpa_izin_harga(client, auth_headers, pesan
     from utils.sembunyi_harga import saring
     _cetak(client, auth_headers, pesanan, percent=30)
     assert 'billed_amount' not in saring(_daftar(client, auth_headers))[0]
+
+
+def _kwitansi(client, headers, o):
+    return client.post(f'/api/documents/generate-kwitansi-from-proforma/{o.id}', headers=headers)
+
+
+def test_kwitansi_sama_dengan_proforma_tanpa_jurnal(client, auth_headers, pesanan):
+    from models.document_management import Document
+    from models.finance import AccountingEntry, Invoice
+    r = _kwitansi(client, auth_headers, pesanan)
+    assert r.status_code == 400 and 'Proforma' in r.get_json()['error']     # the proforma comes first
+    nomor = _cetak(client, auth_headers, pesanan, percent=30).get_json()['document_number']
+    sebelum = (Invoice.query.count(), AccountingEntry.query.count())
+    r = _kwitansi(client, auth_headers, pesanan)
+    assert r.status_code == 201, r.get_json()
+    d = db.session.get(Document, r.get_json()['document_id'])
+    baris = d.document_data['rows'][0]
+    assert (baris['subtotal'], baris['dpp'], baris['ppn'], baris['total']) == (
+        'Rp 261.000.000,00', 'Rp 78.300.000,00', 'Rp 8.613.000,00', 'Rp 86.913.000,00')
+    for teks in ('KWITANSI', nomor, 'No. Proforma', 'Uang muka 30%', 'HYGIENE PPN', pesanan.customer.company_name,
+                 '# Delapan Puluh Enam Juta Sembilan Ratus Tiga Belas Ribu Rupiah #'):
+        assert teks in d.html_content, teks
+    assert 'No. Faktur' not in d.html_content
+    assert (Invoice.query.count(), AccountingEntry.query.count()) == sebelum
+    # A new percentage shows on the same receipt after printing again.
+    _cetak(client, auth_headers, pesanan, percent=50)
+    lagi = _kwitansi(client, auth_headers, pesanan).get_json()
+    assert lagi['document_id'] == d.id
+    db.session.expire_all()
+    assert db.session.get(Document, d.id).document_data['total_text'] == 'Rp 144.855.000,00'
+
+
+def test_kwitansi_menolak_so_yang_berubah_atau_batal(client, auth_headers, pesanan):
+    _cetak(client, auth_headers, pesanan, percent=30)
+    asli = pesanan.total_amount
+    pesanan.total_amount = 1000
+    db.session.commit()
+    r = _kwitansi(client, auth_headers, pesanan)
+    assert r.status_code == 400 and 'berubah' in r.get_json()['error']
+    pesanan.total_amount, pesanan.status = asli, 'cancelled'
+    db.session.commit()
+    assert _kwitansi(client, auth_headers, pesanan).status_code == 400
+
+
+def test_proforma_versi_lama_tetap_terbaca(client, auth_headers, pesanan):
+    from models.document_management import Document
+    _cetak(client, auth_headers, pesanan, percent=30)
+    d = Document.query.filter_by(document_type='proforma_invoice').one()
+    d.document_data = {k: v for k, v in d.document_data.items() if k not in ('billed_amount', 'down_payment_percent')}
+    db.session.commit()
+    [p] = _daftar(client, auth_headers)
+    assert (p['billed_amount'], p['percent']) == (86913000, 30)
+    r = _kwitansi(client, auth_headers, pesanan)
+    assert r.status_code == 201
+    assert db.session.get(Document, r.get_json()['document_id']).document_data['total_text'] == 'Rp 86.913.000,00'

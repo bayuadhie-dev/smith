@@ -7,6 +7,7 @@ import AccessibleModal from '../../components/ui/AccessibleModal'
 import { PageHeader } from '../../components/ui/PageKit'
 import { ListToolbar, SortTh } from '../../components/ui/ListTools'
 import { showError } from '../../components/ui'
+import { usePermissions } from '../../contexts/PermissionContext'
 import { useListTools, type ListColumn } from '../../hooks/useListTools'
 
 /** Proforma dibuat dari detail SO; di sini hanya daftar, status penagihan, dan cetak ulang. */
@@ -39,10 +40,12 @@ const COLUMNS: ListColumn<Proforma>[] = [
 ]
 
 export default function ProformaList() {
+  const { hasPermission, isSuperAdmin } = usePermissions()
+  const bolehCetak = isSuperAdmin || hasPermission('documents.create')
   const [rows, setRows] = useState<Proforma[] | null>(null)
   const [gagal, setGagal] = useState(false)
   const [status, setStatus] = useState('')
-  const [pratinjau, setPratinjau] = useState<{ judul: string; html: string } | null>(null)
+  const [pratinjau, setPratinjau] = useState<{ id: number; judul: string; html: string } | null>(null)
   const bingkai = useRef<HTMLIFrameElement>(null)
 
   useEffect(() => {
@@ -53,19 +56,25 @@ export default function ProformaList() {
   const tools = useListTools<Proforma>((rows || []).filter((p) => !status || p.state === status), COLUMNS,
     { filename: 'Proforma_Invoice', initialSort: { key: 'date', dir: 'desc' } })
 
-  const lihat = async (p: Proforma) => {
+  const lihat = async (id: number, judul: string) => {
     try {
-      const r = await axiosInstance.get(`/api/documents/${p.id}/preview`)
-      setPratinjau({ judul: p.number, html: r.data.document.html_content })
-    } catch (e: any) { showError(e.response?.data?.error || 'Proforma gagal dibuka') }
+      const r = await axiosInstance.get(`/api/documents/${id}/preview`)
+      setPratinjau({ id, judul, html: r.data.document.html_content })
+    } catch (e: any) { showError(e.response?.data?.error || 'Dokumen gagal dibuka') }
   }
-  const unduh = async (p: Proforma) => {
+  const kwitansi = async (p: Proforma) => {
     try {
-      const r = await axiosInstance.get(`/api/documents/${p.id}/pdf`, { responseType: 'blob' })
+      const r = await axiosInstance.post(`/api/documents/generate-kwitansi-from-proforma/${p.sales_order_id}`)
+      await lihat(r.data.document_id, `Kwitansi ${p.number}`)
+    } catch (e: any) { showError(e.response?.data?.error || 'Kwitansi gagal dibuat') }
+  }
+  const unduh = async (id: number, judul: string) => {
+    try {
+      const r = await axiosInstance.get(`/api/documents/${id}/pdf`, { responseType: 'blob' })
       const url = URL.createObjectURL(r.data)
       const a = document.createElement('a')
       a.href = url
-      a.download = `${p.number}.pdf`
+      a.download = `${judul}.pdf`
       a.click()
       URL.revokeObjectURL(url)
     } catch { showError('PDF gagal diunduh') }
@@ -101,7 +110,7 @@ export default function ProformaList() {
           <tbody key={tools.rowsKey} className="ui-rows divide-y divide-gray-200 align-top text-gray-900 dark:divide-gray-700 dark:text-white">
             {tools.rows.map((p) => (
               <tr key={p.id} className="hover:bg-gray-50 dark:hover:bg-gray-700">
-                <td className="whitespace-nowrap px-4 py-3"><button type="button" onClick={() => lihat(p)} className={`font-medium ${aksi}`}>{p.number}</button></td>
+                <td className="whitespace-nowrap px-4 py-3"><button type="button" onClick={() => lihat(p.id, p.number)} className={`font-medium ${aksi}`}>{p.number}</button></td>
                 <td className="whitespace-nowrap px-4 py-3">{new Date(`${p.date}T00:00:00`).toLocaleDateString('id-ID')}</td>
                 <td className="px-4 py-3">{p.customer_name || '-'}</td>
                 <td className="px-4 py-3">
@@ -117,8 +126,9 @@ export default function ProformaList() {
                   {p.invoice_numbers.length > 0 && <span className="mt-1 block text-xs text-gray-500 dark:text-gray-400">{p.invoice_numbers.join(', ')}</span>}
                 </td>
                 <td className="whitespace-nowrap px-4 py-3"><div className="flex gap-3">
-                  <button type="button" onClick={() => lihat(p)} className={aksi}>Lihat</button>
-                  <button type="button" onClick={() => unduh(p)} className={aksi}>PDF</button>
+                  <button type="button" onClick={() => lihat(p.id, p.number)} className={aksi}>Lihat</button>
+                  <button type="button" onClick={() => unduh(p.id, p.number)} className={aksi}>PDF</button>
+                  {bolehCetak && p.sales_order_id && p.state !== 'order_cancelled' && <button type="button" onClick={() => kwitansi(p)} className={aksi}>Kwitansi</button>}
                 </div></td>
               </tr>
             ))}
@@ -133,7 +143,7 @@ export default function ProformaList() {
       </div>
       {pratinjau && (
         <AccessibleModal isOpen onClose={() => setPratinjau(null)} title={pratinjau.judul} size="xl">
-          <div className="mb-3 flex justify-end"><button type="button" className="btn-primary" onClick={() => bingkai.current?.contentWindow?.print()}>Cetak</button></div>
+          <div className="mb-3 flex justify-end gap-2"><button type="button" className="btn-secondary" onClick={() => unduh(pratinjau.id, pratinjau.judul)}>Unduh PDF</button><button type="button" className="btn-primary" onClick={() => bingkai.current?.contentWindow?.print()}>Cetak</button></div>
           <iframe ref={bingkai} title={`Pratinjau ${pratinjau.judul}`} srcDoc={pratinjau.html} className="h-[70vh] w-full bg-white" />
         </AccessibleModal>
       )}

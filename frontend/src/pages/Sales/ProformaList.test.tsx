@@ -4,6 +4,8 @@ import { afterEach, expect, it, vi } from 'vitest'
 import axiosInstance from '../../utils/axiosConfig'
 import ProformaList from './ProformaList'
 
+vi.mock('../../contexts/PermissionContext', () => ({ usePermissions: () => ({ hasPermission: () => true, isSuperAdmin: false }) }))
+
 const hariIni = new Date().toISOString().slice(0, 10)
 const baris = (id: number, isi: object) => ({
   id, number: `PRO-${id}`, date: hariIni, customer_name: `PT ${id}`, customer_po_number: `PO-${id}`, sales_order_id: id,
@@ -27,4 +29,17 @@ it('kosong: memberi tahu cara membuatnya', async () => {
   vi.spyOn(axiosInstance, 'get').mockResolvedValue({ data: { proformas: [] } } as any)
   render(<MemoryRouter><ProformaList /></MemoryRouter>)
   expect(await screen.findByText(/Belum ada proforma/)).toBeInTheDocument()
+})
+
+it('kwitansi dibuat dari SO lalu langsung ditampilkan; SO batal tidak punya tombolnya', async () => {
+  vi.spyOn(axiosInstance, 'get').mockImplementation((url: string) => Promise.resolve({ data: url.endsWith('/77/preview')
+    ? { document: { html_content: '<p>isi kwitansi</p>' } }
+    : { proformas: [baris(1, {}), baris(2, { state: 'order_cancelled' })] } } as any))
+  const post = vi.spyOn(axiosInstance, 'post').mockResolvedValue({ data: { document_id: 77 } } as any)
+  render(<MemoryRouter><ProformaList /></MemoryRouter>)
+  await screen.findByText('PRO-1')
+  expect(screen.getAllByText('Kwitansi')).toHaveLength(1)
+  fireEvent.click(screen.getByText('Kwitansi'))
+  expect(await screen.findByTitle('Pratinjau Kwitansi PRO-1')).toHaveAttribute('srcdoc', '<p>isi kwitansi</p>')
+  expect(post).toHaveBeenCalledWith('/api/documents/generate-kwitansi-from-proforma/1')
 })

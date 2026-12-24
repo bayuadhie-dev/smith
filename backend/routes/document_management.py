@@ -1389,6 +1389,21 @@ def generate_from_quotation(quotation_id):
                     'document_number': document.document_number}), 201
 
 
+@document_bp.route('/generate-kwitansi-from-proforma/<int:so_id>', methods=['POST'])
+@jwt_required()
+@require_permission('documents.create')
+def generate_kwitansi_from_proforma(so_id):
+    """Billing receipt for the proforma of a sales order."""
+    from utils.document_generator import generate_kwitansi_proforma_document
+    try:
+        document = generate_kwitansi_proforma_document(so_id, get_jwt_identity())
+    except ValueError as e:
+        db.session.rollback()
+        return jsonify({'error': str(e)}), 400
+    return jsonify({'message': 'Kwitansi siap dicetak', 'document_id': document.id,
+                    'document_number': document.document_number}), 201
+
+
 @document_bp.route('/generate-kwitansi-from-invoice/<int:invoice_id>', methods=['POST'])
 @jwt_required()
 @require_permission('documents.create')

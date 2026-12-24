@@ -1318,6 +1318,18 @@ def generate_sales_order_document(so_id, user_id, untuk_produksi=False):
     return document
 
 
+def proforma_billing(data):
+    """(amount, down payment percent) as printed on a proforma. Those printed
+    before 2026-12-24 13:20 stored only the texts, so read the figures back."""
+    amount, percent = data.get('billed_amount'), data.get('down_payment_percent')
+    if amount is None:
+        amount = ''.join(c for c in (data.get('billed_text') or '').split(',')[0] if c.isdigit()) or 0
+    if percent is None:
+        label = data.get('billed_label') or ''
+        percent = label.removeprefix('Uang Muka ').rstrip('%') if label.startswith('Uang Muka ') else 0
+    return float(amount), float(percent)
+
+
 def list_proformas():
     """Every proforma with how far its billing went. Figures are the printed ones;
     the billing state is read live from the order's invoices."""
@@ -1336,7 +1348,7 @@ def list_proformas():
     for d in docs:
         data = d.document_data or {}
         so = orders.get(d.reference_id)
-        percent = float(data.get('down_payment_percent') or 0)
+        billed, percent = proforma_billing(data)
         # A down payment proforma is settled by down payment invoices only.
         related = [i for i in invoices.get(d.reference_id, []) if i.is_down_payment or not percent]
         paid = sum(float(i.paid_amount or 0) for i in related)
@@ -1355,7 +1367,7 @@ def list_proformas():
             'date': '-'.join(reversed(date.split('-'))) if date else d.created_at.date().isoformat(),
             'customer_name': data.get('customer_name'), 'customer_po_number': data.get('customer_po_number'),
             'sales_order_id': d.reference_id if so else None, 'order_number': d.reference_number,
-            'percent': percent, 'billed_amount': float(data.get('billed_amount') or 0),
+            'percent': percent, 'billed_amount': billed,
             'state': state, 'invoice_numbers': [i.invoice_number for i in related],
         })
     return rows
@@ -1612,7 +1624,6 @@ BULAN_ID = ('Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agu
 def build_kwitansi_faktur_data(inv):
     """Kwitansi penagihan: nilainya total faktur, dikirim bersama invoice sebelum
     dibayar. Bukti uang yang SUDAH masuk tetap dicetak dari Penerimaan."""
-    from models.finance import SalesAccountSettings
     from utils.uang_muka_penjualan import nomor_po
 
     ccy = (inv.currency or 'IDR').upper()
@@ -1630,6 +1641,13 @@ def build_kwitansi_faktur_data(inv):
     tgl = inv.invoice_date
     angka = {'subtotal': uang(float(inv.subtotal or 0) - float(inv.discount_amount or 0)), 'dpp': uang(inv.dpp),
              'ppn': uang(inv.tax_amount), 'total': uang(inv.total_amount)}
+    return _isi_kwitansi(inv.invoice_number, inv.customer.company_name if inv.customer else '', tgl,
+                         ket, angka, float(inv.total_amount or 0), ccy)
+
+
+def _isi_kwitansi(nomor, pelanggan, tgl, ket, angka, total, ccy='IDR'):
+    from models.finance import SalesAccountSettings
+
     perusahaan = get_company_context()
     kota = (perusahaan.get('city') or '').strip()
     for awalan in ('Kabupaten ', 'Kab. ', 'Kota '):
@@ -1639,10 +1657,10 @@ def build_kwitansi_faktur_data(inv):
     # Rekeningnya rekening Rupiah, jadi tidak dicetak di tagihan valas.
     rekening = (atur.rekening_kwitansi or '').strip() if atur and ccy == 'IDR' else ''
     return {
-        'document_number': inv.invoice_number,
-        'customer_name': inv.customer.company_name if inv.customer else '',
-        'terbilang_text': f'# {_terbilang_uang(float(inv.total_amount or 0), ccy).title()} #',
-        'rows': [{'tanggal': tgl.strftime('%d-%m-%Y') if tgl else '', 'nomor': inv.invoice_number,
+        'document_number': nomor,
+        'customer_name': pelanggan,
+        'terbilang_text': f'# {_terbilang_uang(total, ccy).title()} #',
+        'rows': [{'tanggal': tgl.strftime('%d-%m-%Y') if tgl else '', 'nomor': nomor,
                   'keterangan': '\n'.join(ket), **angka},
                  {'tanggal': '', 'nomor': '', 'keterangan': 'Jumlah', **angka}],
         'total_text': angka['total'],
@@ -1674,6 +1692,71 @@ def generate_kwitansi_faktur_document(invoice_id, user_id):
     db.session.flush()
     db.session.add(DocumentLog(document_id=document.id, activity_type='auto_generated',
                                activity_description=f'Kwitansi dicetak dari faktur {inv.invoice_number}', user_id=user_id))
+    db.session.commit()
+    return document
+
+
+def generate_kwitansi_proforma_document(so_id, user_id):
+    """Billing receipt for a proforma, sent before the money comes in; posts nothing.
+
+    Figures and customer are the ones printed on the proforma, so the two papers
+    always agree. One receipt per proforma: printing again refreshes it.
+    """
+    from datetime import datetime
+    from models.sales import SalesOrder
+
+    so = SalesOrder.query.filter_by(id=so_id).with_for_update().first()
+    if not so:
+        raise ValueError('Sales Order tidak ditemukan')
+    if (so.status or '').lower() == 'cancelled':
+        raise ValueError('Sales Order ini sudah dibatalkan, kwitansinya tidak bisa dicetak')
+    proforma = Document.query.filter_by(document_type='proforma_invoice', reference_type='sales_order',
+                                        reference_id=so.id).order_by(Document.id).first()
+    if not proforma:
+        raise ValueError('Buat Proforma Invoice dari Sales Order ini dulu, baru cetak kwitansinya')
+    isi = proforma.document_data or {}
+    kini = build_so_document_data(so)
+    if any(isi.get(k) != kini[k] for k in ('customer_name', 'total_text', 'tax_text')):
+        raise ValueError('Sales Order berubah sejak proforma dicetak. Buat ulang proformanya dulu, '
+                         'supaya nilai kwitansi sama dengan proforma')
+
+    tagihan, persen = proforma_billing(isi)
+    total = float(so.total_amount or 0)
+    pajak = sum(float(i.tax_amount or 0) for i in so.items) + float(so.shipping_tax_amount or 0)
+    ppn = round(pajak * tagihan / total) if total else 0
+
+    def uang(v):
+        return f'{_rp(v)},00'
+
+    angka = {'subtotal': uang(total - pajak), 'dpp': uang(tagihan - ppn), 'ppn': uang(ppn), 'total': uang(tagihan)}
+    nama = list(dict.fromkeys(n for n in ((b.get('item_name') or '').split('\n')[0] for b in isi.get('line_items') or []) if n))
+    ket = ([f'Uang muka {persen:g}%'] if persen else []) + nama[:4]
+    if len(nama) > 4:
+        ket.append(f'dan {len(nama) - 4} barang lainnya')
+    if isi.get('customer_po_number'):
+        ket.append(f"No. PO: {isi['customer_po_number']}")
+    nomor = proforma.document_number
+    data = _isi_kwitansi(nomor, isi.get('customer_name') or '', datetime.strptime(isi['proforma_date'], '%d-%m-%Y'),
+                         ket, angka, tagihan)
+
+    template = ensure_default_template(user_id, 'kwitansi_proforma')
+    document = Document.query.filter_by(document_type='kwitansi_proforma', reference_type='sales_order',
+                                        reference_id=so.id).order_by(Document.id).first()
+    baru = document is None
+    if baru:
+        document = Document(document_number=generate_number('DOC-KWP', Document, 'document_number'),
+                            document_type='kwitansi_proforma', document_data=data,
+                            reference_type='sales_order', reference_id=so.id, created_by=user_id)
+        db.session.add(document)
+    document.document_title = f'Kwitansi {nomor}'
+    document.template_version_id = template.current_version_id
+    document.document_data = data
+    document.html_content = render_template_version_to_html(template.current_version, data)
+    document.reference_number = so.order_number
+    document.status = 'generated'
+    db.session.flush()
+    db.session.add(DocumentLog(document_id=document.id, activity_type='auto_generated' if baru else 'regenerated',
+                               activity_description=f'Kwitansi dicetak dari proforma {nomor}', user_id=user_id))
     db.session.commit()
     return document
 

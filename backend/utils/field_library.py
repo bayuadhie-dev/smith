@@ -226,6 +226,20 @@ _DOCUMENT_TYPE_FIELDS = {
             {'path': 'dpp', 'label': 'DPP'}, {'path': 'ppn', 'label': 'PPN'}, {'path': 'total', 'label': 'Total'},
         ]},
     ],
+    'kwitansi_proforma': [
+        {'path': 'document_number', 'label': 'Nomor Proforma', 'type': 'scalar'},
+        {'path': 'customer_name', 'label': 'Telah Terima Dari', 'type': 'scalar'},
+        {'path': 'terbilang_text', 'label': 'Uang Sejumlah (terbilang)', 'type': 'scalar'},
+        {'path': 'total_text', 'label': 'Total Tagihan', 'type': 'scalar'},
+        {'path': 'rekening_label', 'label': 'Kalimat Rekening', 'type': 'scalar'},
+        {'path': 'rekening', 'label': 'Rekening Tujuan', 'type': 'scalar'},
+        {'path': 'tempat_tanggal', 'label': 'Tempat dan Tanggal', 'type': 'scalar'},
+        {'path': 'rows', 'label': 'Rincian Tagihan', 'type': 'list', 'columns': [
+            {'path': 'tanggal', 'label': 'Tgl. Proforma'}, {'path': 'nomor', 'label': 'No. Proforma'},
+            {'path': 'keterangan', 'label': 'Keterangan'}, {'path': 'subtotal', 'label': 'Sub Total'},
+            {'path': 'dpp', 'label': 'DPP'}, {'path': 'ppn', 'label': 'PPN'}, {'path': 'total', 'label': 'Total'},
+        ]},
+    ],
     # Kwitansi = bukti pembayaran (Payment model, payment_type receipt/payment) -
     # bukan model terpisah, reuse Payment yang sudah ada.
     'kwitansi': [

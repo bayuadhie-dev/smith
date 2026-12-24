@@ -54,6 +54,7 @@ const DOCUMENT_TYPES = [
   { value: 'kwitansi', label: 'Bukti Penerimaan/Pembayaran' },
   { value: 'proforma_invoice', label: 'Proforma Invoice' },
   { value: 'kwitansi_faktur', label: 'Kwitansi Faktur Penjualan' },
+  { value: 'kwitansi_proforma', label: 'Kwitansi Proforma' },
   { value: 'quotation', label: 'Penawaran' },
 ];
 

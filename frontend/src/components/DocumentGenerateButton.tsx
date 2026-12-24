@@ -5,7 +5,7 @@ import { toast } from 'react-hot-toast';
 import PurchaseInvoicePrintDialog from './PurchaseInvoicePrintDialog';
 
 interface DocumentGenerateButtonProps {
-  transactionType: 'proforma' | 'quotation' | 'invoice_kwitansi' | 'sales_order_print' | 'sales_order_produksi' | 'work_order' | 'purchase_order' | 'invoice' | 'purchase_invoice' | 'three_way_match' | 'payment' | 'shipping_order' | 'grn' | 'purchase_requisition' | 'reimbursement' | 'material_issue' | 'stock_transfer';
+  transactionType: 'proforma' | 'proforma_kwitansi' | 'quotation' | 'invoice_kwitansi' | 'sales_order_print' | 'sales_order_produksi' | 'work_order' | 'purchase_order' | 'invoice' | 'purchase_invoice' | 'three_way_match' | 'payment' | 'shipping_order' | 'grn' | 'purchase_requisition' | 'reimbursement' | 'material_issue' | 'stock_transfer';
   transactionId: number;
   transactionNumber: string;
   label?: string;
@@ -35,6 +35,8 @@ export default function DocumentGenerateButton({
         return { type: 'Pesanan Penjualan', endpoint: 'generate-sales-order' };
       case 'proforma':
         return { type: 'Proforma Invoice', endpoint: 'generate-proforma' };
+      case 'proforma_kwitansi':
+        return { type: 'Kwitansi', endpoint: 'generate-kwitansi-from-proforma' };
       case 'sales_order_produksi':
         return { type: 'Pesanan Penjualan (Produksi)', endpoint: 'generate-sales-order-produksi' };
       case 'work_order':

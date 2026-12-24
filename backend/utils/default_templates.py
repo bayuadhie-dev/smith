@@ -705,7 +705,7 @@ def build_quotation():
     return o, 'A4', 'portrait', None, None
 
 
-def build_kwitansi_faktur():
+def build_kwitansi_faktur(tgl='Tgl. Invoice', no='No. Faktur'):
     """Kwitansi penagihan dari invoice DP / faktur penjualan (contoh Sales, 2026-12-16)."""
     INK = '#222222'
     air = IMG('company.logo_url', 88, 45, 120, 130)
@@ -722,7 +722,7 @@ def build_kwitansi_faktur():
          F('terbilang_text', 63, 52, 214, 10, fs=10),
          L('Untuk pembayaran', 20, 64, 60, 5, fs=10)]
     t = TABLE('rows', 20, 70, 257, [
-        C('tanggal', 'Tgl. Invoice', 25, 'center'), C('nomor', 'No. Faktur', 45),
+        C('tanggal', tgl, 25, 'center'), C('nomor', no, 45),
         C('keterangan', 'Keterangan', 63), C('subtotal', 'Sub Total', 31, 'right'),
         C('dpp', 'DPP', 31, 'right'), C('ppn', 'PPN', 29, 'right'), C('total', 'Total', 33, 'right', bold=True),
     ], min_rows=0, row_h=8, height=24, fs=9)
@@ -737,6 +737,11 @@ def build_kwitansi_faktur():
                L('Mengetahui,', 187, 116.5, 90, 5, fs=10, align='center'),
                L('Direktur Utama', 187, 146, 90, 5, fs=10, align='center')])
     return o, 'A4', 'landscape', 297, 210
+
+
+def build_kwitansi_proforma():
+    """The same receipt, for a proforma: there is no invoice number yet."""
+    return build_kwitansi_faktur('Tgl. Proforma', 'No. Proforma')
 
 
 def build_sj_dot_matrix():
@@ -796,6 +801,7 @@ DEFAULTS = {
     'surat_jalan_dot_matrix': ('Surat Jalan Dot Matrix', 'SJ_DM_DEFAULT', build_sj_dot_matrix),
     'packing_list_sj': ('Packing List Pengiriman', 'PL_SJ_DEFAULT', build_packing_list_sj),
     'kwitansi_faktur': ('Kwitansi Faktur Default', 'KWITANSI_FAKTUR_DEFAULT', build_kwitansi_faktur),
+    'kwitansi_proforma': ('Kwitansi Proforma Default', 'KWITANSI_PROFORMA_DEFAULT', build_kwitansi_proforma),
     'quotation': ('Penawaran Default', 'QUOTATION_DEFAULT', build_quotation),
     'invoice': ('Invoice Default', 'INVOICE_DEFAULT', build_invoice),
     'purchase_order': ('Purchase Order Default', 'PO_DEFAULT', build_po),
