@@ -434,12 +434,10 @@ def stock_by_work_order():
                             product_id=wo_obj.product_id, is_active=True
                         ).first()
                     if bom:
-                        wo_qty = float(item.wo_quantity or 0)
-                        bom_ppc = float(bom.pack_per_carton) if bom.pack_per_carton else float(wo_obj.pack_per_carton or 1)
-                        total_cartons = math.ceil(wo_qty / bom_ppc) if bom_ppc > 0 else 0
+                        batches = bom.batches_for(item.wo_quantity)
                         master_items = BOMItem.query.filter_by(bom_id=bom.id).all()
                         mat_count = len(master_items)
-                        mat_planned = sum(float(bi.quantity or 0) * total_cartons for bi in master_items)
+                        mat_planned = sum(float(bi.quantity or 0) * batches for bi in master_items)
                         mat_actual = 0
 
             results.append({
@@ -529,9 +527,7 @@ def stock_by_wo_detail(wo_id):
                 ).first()
 
             if bom:
-                wo_qty = float(wo.quantity or 0)
-                bom_ppc = float(bom.pack_per_carton) if bom.pack_per_carton else float(wo.pack_per_carton or 1)
-                total_cartons = math.ceil(wo_qty / bom_ppc) if bom_ppc > 0 else 0
+                batches = bom.batches_for(wo.quantity)
 
                 master_items = BOMItem.query.filter_by(bom_id=bom.id).order_by(BOMItem.line_number).all()
                 consumption_data = [{
@@ -541,7 +537,7 @@ def stock_by_wo_detail(wo_id):
                     'material_code': bi.item_code,
                     'material_name': bi.item_name,
                     'material_uom': bi.uom,
-                    'quantity_planned': round(float(bi.quantity or 0) * total_cartons, 2),
+                    'quantity_planned': round(float(bi.quantity or 0) * batches, 2),
                     'quantity_actual': 0,
                     'variance': 0,
                     'variance_percentage': 0,
@@ -736,9 +732,7 @@ def get_material_consumptions():
                     ).first()
                 if not bom_obj:
                     continue
-                bom_ppc = float(bom_obj.pack_per_carton) if bom_obj.pack_per_carton else float(w.pack_per_carton or 1)
-                wo_qty = float(w.quantity or 0)
-                total_cartons = math.ceil(wo_qty / bom_ppc) if bom_ppc > 0 else 0
+                batches = bom_obj.batches_for(w.quantity)
 
                 for bi in bom_obj.items:
                     all_items.append({
@@ -749,7 +743,7 @@ def get_material_consumptions():
                         'material_code': bi.item_code,
                         'material_name': bi.item_name,
                         'material_uom': bi.uom,
-                        'quantity_planned': round(float(bi.quantity or 0) * total_cartons, 2),
+                        'quantity_planned': round(float(bi.quantity or 0) * batches, 2),
                         'quantity_actual': 0,
                         'variance': 0,
                         'variance_percentage': 0,
@@ -805,14 +799,11 @@ def generate_material_consumption(wo_id):
         if not bom:
             return jsonify({'error': 'No active BOM found for this product'}), 404
 
-        wo_qty = float(wo.quantity or 0)
-        bom_ppc = float(bom.pack_per_carton) if bom.pack_per_carton else 1
-        total_cartons = math.ceil(wo_qty / bom_ppc) if bom_ppc > 0 else 0
+        batches = bom.batches_for(wo.quantity)
 
         created = []
         for item in bom.items:
-            qty_per_ctn = float(item.quantity) if item.quantity else 0
-            qty_planned = qty_per_ctn * total_cartons
+            qty_planned = float(item.quantity or 0) * batches
 
             mc = MaterialConsumption(
                 work_order_id=wo_id,

@@ -348,7 +348,7 @@ class BusinessRules:
             all_available = True
             
             for item in bom_items:
-                required_qty = item.quantity * quantity
+                required_qty = float(item.quantity) * bom.need_for(quantity)
                 material_check = BusinessRules.validate_material_availability(
                     item.material_id,
                     required_qty

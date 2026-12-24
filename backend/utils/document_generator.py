@@ -271,7 +271,7 @@ def _flatten_bom_for_print(exploded, depth=1):
     return rows
 
 
-def _build_spk_bom_rows(product_id, quantity):
+def _build_spk_bom_rows(product_id, quantity, bom=None):
     """Multi-level BOM breakdown for the SPK-per-batch print document
     (user requirement: "surat SPK per batch harus lengkap, harus ada bom
     berlapis juga"). Reuses explode_bom_requirements() directly rather than
@@ -283,15 +283,15 @@ def _build_spk_bom_rows(product_id, quantity):
     from utils.bom_explosion import explode_bom_requirements, CircularBOMError, MaxDepthExceededError
     from models.production import BillOfMaterials
 
-    bom = BillOfMaterials.query.filter_by(product_id=product_id, is_active=True).first()
+    bom = bom or BillOfMaterials.query.filter_by(product_id=product_id, is_active=True).first()
     if not bom:
         return []
 
     def scale_fn(bom_item, parent_qty, _bom):
-        return float(bom_item.effective_quantity) * parent_qty
+        return float(bom_item.effective_quantity) * _bom.batches_for(parent_qty)
 
     try:
-        exploded = explode_bom_requirements(product_id, float(quantity), scale_fn)
+        exploded = explode_bom_requirements(product_id, float(quantity), scale_fn, root_bom=bom)
     except (CircularBOMError, MaxDepthExceededError):
         return []
 
@@ -338,7 +338,7 @@ def generate_spk_from_batch(batch_id, user_id):
         'supervisor': '',
         'approved_by': '',
         'company': get_company_context(),
-        'bom_items': [dict(r, no=i, realisasi='') for i, r in enumerate(_build_spk_bom_rows(recipe.product_id, batch.planned_qty) if recipe else [], 1)],
+        'bom_items': [dict(r, no=i, realisasi='') for i, r in enumerate(_build_spk_bom_rows(recipe.product_id, batch.planned_qty, batch.work_order.bom if batch.work_order else None) if recipe else [], 1)],
     }
 
     document = Document(

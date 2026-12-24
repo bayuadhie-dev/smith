@@ -268,8 +268,8 @@ def get_production_approval_detail(id):
                 # BOM items
                 bom_items = BOMItem.query.filter_by(bom_id=bom.id).all()
                 for item in bom_items:
-                    qty_per_karton = float(item.quantity) if item.quantity else 0
-                    qty_per_pack = qty_per_karton / packs_per_karton if packs_per_karton > 0 else qty_per_karton
+                    qty_per_pack = float(item.quantity or 0) * bom.need_for(1)
+                    qty_per_karton = qty_per_pack * (packs_per_karton or 1)
                     scrap_percent = float(item.scrap_percent) if item.scrap_percent else 0
                     
                     # Calculate qty needed based on production

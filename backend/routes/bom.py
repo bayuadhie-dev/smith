@@ -386,7 +386,7 @@ def get_bom_shortage_analysis(bom_id):
         production_qty = request.args.get('production_qty', 1, type=float)
 
         def scale_fn(bom_item, parent_qty, bom):
-            return float(bom_item.effective_quantity) * parent_qty
+            return float(bom_item.effective_quantity) * bom.need_for(parent_qty)
 
         def extra_fn(bom_item):
             return {
@@ -400,7 +400,7 @@ def get_bom_shortage_analysis(bom_id):
             }
 
         try:
-            exploded = explode_bom_requirements(bom.product_id, production_qty, scale_fn, extra_fn=extra_fn)
+            exploded = explode_bom_requirements(bom.product_id, production_qty, scale_fn, extra_fn=extra_fn, root_bom=bom)
         except (CircularBOMError, MaxDepthExceededError) as e:
             return error_response(str(e)), 400
 
@@ -534,7 +534,7 @@ def create_bom_cost_analysis(bom_id):
             'cost_analysis': {
                 'analysis_date': get_local_today().isoformat(),
                 'total_material_cost': float(total_material_cost),
-                'cost_per_unit': float(total_material_cost / float(bom.batch_size)) if bom.batch_size > 0 else 0,
+                'cost_per_unit': float(total_material_cost) * bom.need_for(1),
                 'raw_material_cost': float(raw_material_cost),
                 'packaging_cost': float(packaging_cost),
                 'chemical_cost': float(chemical_cost)

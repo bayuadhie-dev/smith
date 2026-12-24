@@ -32,18 +32,8 @@ from models.sales import SalesOrder
 from utils.forecast_helper import iter_forecast_month_rows
 from models.production import BillOfMaterials
 from models.product import Material
-from utils.bom_explosion import explode_bom_requirements, get_current_stock, CircularBOMError, MaxDepthExceededError
+from utils.bom_explosion import planning_scale_fn, explode_bom_requirements, get_current_stock, CircularBOMError, MaxDepthExceededError
 from utils.timezone import get_local_today
-
-
-def _scale_fn(bom_item, parent_qty, bom):
-    """Same per-line quantity formula as check_and_create_po() - preserved
-    exactly so the two features agree on what "required_quantity" means."""
-    pack_per_carton = bom.pack_per_carton or 1
-    cartons_needed = parent_qty / pack_per_carton
-    required_qty = float(bom_item.quantity) * cartons_needed / float(bom.batch_size)
-    required_qty *= (1 + float(bom_item.scrap_percent or 0) / 100)
-    return required_qty
 
 
 def _rolling_window(anchor_date):
@@ -71,7 +61,7 @@ def _explode_so_materials(so):
         if not bom:
             continue
         try:
-            exploded = explode_bom_requirements(item.product_id, float(item.quantity), _scale_fn)
+            exploded = explode_bom_requirements(item.product_id, float(item.quantity), planning_scale_fn)
         except (CircularBOMError, MaxDepthExceededError):
             continue
         for m in exploded['materials']:
@@ -111,9 +101,8 @@ def _anchor_week(period_start):
 
 
 def _forecast_material_demand(forecast):
-    """Explode 1 forecast month-cell punya produk -> {material_id: qty}. Reuse
-    _scale_fn yang sama dipakai sisi Sales Order di file ini (bukan
-    _mrp_scale_fn punya routes/mrp.py /requirements) supaya angka dari 2
+    """Explode 1 forecast month-cell punya produk -> {material_id: qty}. Pakai
+    planning_scale_fn yang sama dengan sisi Sales Order dan layar MRP lain, supaya angka dari 2
     sisi (SO vs forecast) dihitung dengan formula yang sama sebelum
     dibandingkan MAX() (S5) - kalau beda formula, MAX() jadi bandingkan
     dua angka yang tidak apple-to-apple.
@@ -131,7 +120,7 @@ def _forecast_material_demand(forecast):
     if qty <= 0:
         return {}
     try:
-        exploded = explode_bom_requirements(forecast.product_id, qty, _scale_fn)
+        exploded = explode_bom_requirements(forecast.product_id, qty, planning_scale_fn)
     except (CircularBOMError, MaxDepthExceededError):
         return {}
     return {m['material_id']: m['required_quantity'] for m in exploded['materials']}

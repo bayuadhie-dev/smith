@@ -116,6 +116,11 @@ class BillOfMaterials(db.Model):
             return quantity / size
         return math.ceil(round(quantity / (packs / size), 6)) / size
 
+    def need_for(self, quantity):
+        """Multiplier for the component quantities to make `quantity` stock units, without rounding.
+        For planning and cost; batches_for() is the rounded one a work order is issued with."""
+        return float(quantity or 0) / float(self.batch_packs)
+
     @property
     def total_cost(self):
         """Calculate total cost of all BOM items"""

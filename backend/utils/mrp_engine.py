@@ -40,7 +40,7 @@ from models.production import BillOfMaterials, WorkOrder
 from models.product import Material, Product
 from models.purchasing import PurchaseOrder, PurchaseOrderItem, ContractItem
 from models.warehouse import Inventory
-from utils.bom_explosion import _build_material_code_to_active_bom_map
+from utils.bom_explosion import _build_material_code_to_active_bom_map, planning_scale_fn
 from utils.timezone import get_local_today
 
 
@@ -57,10 +57,6 @@ def _current_available_stock(material_id=None, product_id=None):
     for inv in q.all():
         total += float(inv.quantity_on_hand or 0)
     return total
-
-
-def _mrp_scale_fn(bom_item, parent_qty, bom):
-    return float(parent_qty) * float(bom_item.quantity) * (1 + float(bom_item.scrap_percent or 0) / 100)
 
 
 def _week_bucket(d, start_date):
@@ -237,7 +233,7 @@ def run_mrp(horizon_weeks=12, include_forecasts=True):
             return
         idx = _week_bucket(max(need_date, start_date), start_date)
         for bom_item in bom.items:
-            qty = _mrp_scale_fn(bom_item, quantity, bom)
+            qty = planning_scale_fn(bom_item, quantity, bom)
             if qty <= 0:
                 continue
 

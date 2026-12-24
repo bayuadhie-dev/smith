@@ -76,7 +76,7 @@ def sales_order_to_mrp():
             
             # BOM exists - calculate material requirements
             for bom_item in bom.items:
-                material_needed = (item.quantity / bom.batch_size) * bom_item.quantity
+                material_needed = bom.need_for(item.quantity) * float(bom_item.quantity)
                 
                 # Check current inventory
                 inventory = Inventory.query.filter_by(

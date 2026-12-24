@@ -33,7 +33,7 @@ def calculate_standard_costs_from_bom(product_id, quantity):
             # Calculate with scrap
             scrap_factor = 1 + (float(item.scrap_percent) / 100)
             # unit_cost is per stock UOM, the line may be in another unit
-            item_quantity = float(item.quantity) * quantity * scrap_factor * float(item.conversion_factor or 1)
+            item_quantity = float(item.quantity) * bom.need_for(quantity) * scrap_factor * float(item.conversion_factor or 1)
             material_cost += item_quantity * float(item.unit_cost)
     
     # Labor cost (if BOM has labor hours and rate)

@@ -67,10 +67,8 @@ def _get_bom_requirements(product_id, quantity):
     beyond "explode the BOM deeper". That's a related but separate decision,
     not made here.
 
-    Per-line quantity formula (bom_item.quantity * parent_qty, no batch_size/
-    scrap%) is kept byte-for-byte identical to before for material_id leaves -
-    this is the exact formula validated against Bagian 1's FIFO reservation
-    regression tests. See utils/bom_explosion.py for the shared tree-walker."""
+    Per-line quantity follows the BOM's batch (2026-12-24); scrap% is still left
+    out, as before. See utils/bom_explosion.py for the shared tree-walker."""
     from utils.bom_explosion import explode_bom_requirements, CircularBOMError, MaxDepthExceededError
 
     bom = BillOfMaterials.query.filter_by(product_id=product_id, is_active=True).first()
@@ -78,7 +76,7 @@ def _get_bom_requirements(product_id, quantity):
         return []
 
     def scale_fn(bom_item, parent_qty, bom):
-        return float(bom_item.quantity) * float(parent_qty)
+        return float(bom_item.quantity) * bom.need_for(parent_qty)
 
     try:
         exploded = explode_bom_requirements(product_id, quantity, scale_fn)

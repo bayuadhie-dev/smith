@@ -16,6 +16,9 @@ def test_cadangan_sqlite_masih_jalan(client, auth_headers):
 def test_pemulihan_postgres_menolak_dengan_jujur(app, client, auth_headers, monkeypatch):
     from routes import backup as modul_backup
 
+    # os.path.exists is faked below, which also stops makedirs from creating a missing parent folder.
+    with app.app_context():
+        modul_backup.get_backup_dir()
     monkeypatch.setattr(modul_backup, '_pakai_postgres', lambda: True)
     monkeypatch.setattr(modul_backup, 'load_backup_metadata',
                         lambda: {'backups': [{'id': 1, 'filename': 'backup_uji.dump'}]})

@@ -148,6 +148,15 @@ def _build_material_code_to_active_bom_map():
     return {mid: code_to_product[code] for code, mid in material_codes.items()}
 
 
+def planning_scale_fn(bom_item, parent_qty, bom):
+    """Component need for `parent_qty` stock units, scrap included, whatever unit the BOM's batch is written in.
+
+    Every planning screen uses this one. Until 2026-12-24 some read each BOM as per pack and others as per
+    carton, so the same order gave two different needs.
+    """
+    return float(bom_item.quantity) * bom.need_for(parent_qty) * (1 + float(bom_item.scrap_percent or 0) / 100)
+
+
 def explode_bom_requirements(product_id, quantity, scale_fn, extra_fn=None, path=None, max_depth=10, _material_id_to_product_id=None, root_bom=None):
     """Explode a product's active BOM recursively.
 

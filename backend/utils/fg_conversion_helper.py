@@ -65,10 +65,7 @@ def calculate_material_requirements(fg_product_id, fg_quantity):
         
         for item in bom_items:
             # Calculate quantity needed based on FG quantity
-            # BOM quantity is per batch_size, scale to fg_quantity
-            batch_size = float(bom.batch_size or 1)
-            quantity_per_unit = float(item.quantity) / batch_size
-            quantity_required = quantity_per_unit * float(fg_quantity)
+            quantity_required = float(item.quantity) * bom.need_for(fg_quantity)
             
             # Get material cost
             material = Material.query.get(item.material_id)

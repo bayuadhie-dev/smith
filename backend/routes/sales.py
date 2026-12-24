@@ -3179,11 +3179,10 @@ def get_forecast_line_inventory(line_id):
         bom = BillOfMaterials.query.filter_by(product_id=product_id, bom_level='finished_goods', is_active=True).first()
         bom_materials = []
         if bom:
-            batch_size = float(bom.batch_size or 1)
             items = BOMItem.query.filter_by(bom_id=bom.id).filter(BOMItem.material_id.isnot(None)).all()
             for item in items:
                 material = item.material
-                per_unit = float(item.quantity or 0) / batch_size if batch_size else 0
+                per_unit = float(item.quantity or 0) * bom.need_for(1)
                 stock = db.session.query(func.sum(Inventory.quantity_available)).filter(
                     Inventory.material_id == item.material_id,
                     Inventory.is_active == True,

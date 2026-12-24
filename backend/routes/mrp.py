@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, time
 from math import isnan, isinf
 import json
 from utils.timezone import get_local_now, get_local_today
+from utils.bom_explosion import planning_scale_fn
 
 mrp_bp = Blueprint('mrp', __name__)
 
@@ -270,12 +271,6 @@ def get_material_requirements():
 
         from utils.bom_explosion import explode_bom_requirements, CircularBOMError, MaxDepthExceededError
 
-        def _mrp_scale_fn(bom_item, parent_qty, bom):
-            # Matches this endpoint's original formula exactly (no batch_size/
-            # pack_per_carton division here - that's specific to
-            # check_and_create_po's cartons-based convention, not this one).
-            return float(parent_qty) * float(bom_item.quantity) * (1 + float(bom_item.scrap_percent or 0) / 100)
-
         def _merge_exploded_into_requirements(product, quantity, quantity_field, source_entry):
             """Explode `product`'s BOM (multi-layer) and merge every raw
             material - plus any leaf sub-assembly with no BOM of its own,
@@ -288,7 +283,7 @@ def get_material_requirements():
             if not bom:
                 return
             try:
-                exploded = explode_bom_requirements(product.id, quantity, _mrp_scale_fn)
+                exploded = explode_bom_requirements(product.id, quantity, planning_scale_fn)
             except (CircularBOMError, MaxDepthExceededError):
                 return  # dashboard aggregation - skip this product rather than fail the whole report
 
@@ -437,7 +432,7 @@ def create_production_plan():
 
                 for bom in boms_using_material:
                     # Calculate how many batches to produce
-                    batches_needed = shortage / bom.batch_size
+                    batches_needed = shortage / float(bom.batch_size)
 
                     production_plan.append({
                         'product_id': bom.product_id,
@@ -561,7 +556,7 @@ def run_whatif_simulation():
                     ).first()
 
                     if bom:
-                        quantity_needed = item.quantity * demand_multiplier
+                        quantity_needed = float(item.quantity) * demand_multiplier
 
                         for bom_item in bom.items:
                             material_id = bom_item.material_id or bom_item.product_id
@@ -578,7 +573,7 @@ def run_whatif_simulation():
                                     'sources': []
                                 }
 
-                            material_qty = quantity_needed * bom_item.quantity * (1 + bom_item.scrap_percent / 100)
+                            material_qty = planning_scale_fn(bom_item, quantity_needed, bom)
                             requirements[material_id]['confirmed_quantity'] += material_qty
                             requirements[material_id]['total_quantity'] += material_qty
 
@@ -638,7 +633,7 @@ def run_whatif_simulation():
                                             'sources': []
                                         }
 
-                                    material_qty = adjusted_quantity * bom_item.quantity * (1 + bom_item.scrap_percent / 100)
+                                    material_qty = planning_scale_fn(bom_item, adjusted_quantity, bom)
                                     requirements[material_id]['forecast_quantity'] += material_qty
                                     requirements[material_id]['total_quantity'] += material_qty
 
@@ -1652,13 +1647,6 @@ def check_and_create_po():
 
         all_shortages = []
 
-        def scale_fn(bom_item, parent_qty, bom):
-            pack_per_carton = bom.pack_per_carton or 1
-            cartons_needed = parent_qty / pack_per_carton
-            required_qty = float(bom_item.quantity) * cartons_needed / float(bom.batch_size)
-            required_qty *= (1 + float(bom_item.scrap_percent or 0) / 100)
-            return required_qty
-
         def extra_fn(bom_item):
             return {
                 'unit_cost': float(bom_item.unit_cost or 0),
@@ -1680,7 +1668,7 @@ def check_and_create_po():
                 continue
 
             try:
-                exploded = explode_bom_requirements(product_id, quantity, scale_fn, extra_fn=extra_fn)
+                exploded = explode_bom_requirements(product_id, quantity, planning_scale_fn, extra_fn=extra_fn)
             except (CircularBOMError, MaxDepthExceededError) as bom_err:
                 return jsonify({'error': str(bom_err)}), 400
 

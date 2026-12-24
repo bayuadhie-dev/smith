@@ -61,7 +61,7 @@ def check_material_availability(product_id, quantity):
     # Check each BOM item
     bom_items = BOMItem.query.filter_by(bom_id=bom.id).all()
     for item in bom_items:
-        required_qty = float(item.quantity or 0) * float(quantity)
+        required_qty = float(item.quantity or 0) * bom.need_for(quantity)
         
         # Get current stock
         inventory = Inventory.query.filter_by(product_id=item.material_id).first()

@@ -1269,8 +1269,7 @@ def get_work_order(id):
             response_data['packs_per_karton'] = packs_per_karton
             
             for item in bom_to_use.items:
-                # BOM quantity is per karton, convert to per pack
-                qty_per_batch_per_pack = (float(item.quantity) / packs_per_karton) if item.quantity else 0
+                qty_per_batch_per_pack = float(item.quantity or 0) * bom_to_use.need_for(1)
                 
                 material_info = {
                     'id': item.id,
@@ -1279,7 +1278,7 @@ def get_work_order(id):
                     'item_name': item.item_name,
                     'item_type': item.item_type,
                     'quantity_per_batch': round(qty_per_batch_per_pack, 6),  # per pack now
-                    'quantity_per_karton': float(item.quantity) if item.quantity else 0,  # original per karton
+                    'quantity_per_karton': round(qty_per_batch_per_pack * packs_per_karton, 6),
                     'uom': item.uom,
                     'scrap_percent': float(item.scrap_percent) if item.scrap_percent else 0,
                     'is_critical': item.is_critical,
