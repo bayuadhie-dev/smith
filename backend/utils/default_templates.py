@@ -308,6 +308,34 @@ def build_sales_order():
     return o, 'A4', 'portrait', None, None
 
 
+def build_proforma():
+    """Proforma invoice made from a sales order: billing request, not an accounting document."""
+    o = header(14, 182, 'PROFORMA INVOICE', lines=2)
+    o += [BOX(14, 33, 90, 32),
+          L('KEPADA YTH.', 16, 34, 86, 3.5, fs=7.5, color=MUTED),
+          F('customer_name', 16, 38.5, 86, 5, fs=11, bold=True),
+          F('customer_address', 16, 44.5, 86, 14, fs=8.5),
+          F('customer_tax_id', 16, 59.5, 86, 4, fs=8.5, color=MUTED)]
+    o += meta_grid(104, 33, 34, 58, [('No. PO', 'customer_po_number'), ('Tanggal Pesanan', 'document_date'),
+                                     ('Syarat Pembayaran', 'payment_terms')], 10.67)
+    o += [BOX(14, 66, 34, 9, fill=CELL), BOX(48, 66, 148, 9),
+          L('Kirim Ke', 15.5, 68.5, 32, 4, fs=9),
+          F('delivery_address', 49.5, 66.8, 145, 8, fs=8)]
+    o.append(TABLE('line_items', 14, 77, 182, [
+        C('no', 'No.', 8, 'center'), C('item_name', 'Nama Barang', 74),
+        C('quantity', 'Qty', 20, 'right', 'num'), C('uom', 'Satuan', 15),
+        C('unit_price_text', 'Harga', 30, 'right'), C('subtotal_text', 'Jumlah', 35, 'right'),
+    ], min_rows=0, row_h=6.5, height=30, fs=9))
+    o += flow(po_totals(116, 112))
+    o += flow([BOX(116, 138, 40, 6.5, fill=CELL), BOX(156, 138, 40, 6.5, fill=CELL),
+               F('billed_label', 117.5, 139.2, 38, 4, fs=9, bold=True),
+               F('billed_text', 157.5, 139.2, 37, 4, fs=9.5, bold=True, align='right')])
+    o += flow([F('rekening_label', 14, 112, 98, 8, fs=8.5), F('rekening', 14, 121, 98, 20, fs=9.5, bold=True)])
+    o += flow(words_box(14, 149, 182, 14))
+    o += flow(signatures(105, 91, 172, ['Hormat kami,'], caption_paths={0: 'company.name'}))
+    return o, 'A4', 'portrait', None, None
+
+
 def build_sales_order_produksi():
     """Cetakan Pesanan Penjualan untuk produksi - tanpa satu pun angka rupiah.
 
@@ -773,6 +801,7 @@ DEFAULTS = {
     'purchase_order': ('Purchase Order Default', 'PO_DEFAULT', build_po),
     'purchase_order_fx': ('Purchase Order (Mata Uang Asing)', 'PO_FX_DEFAULT', build_po_fx),
     'sales_order': ('Pesanan Penjualan Default', 'SO_DEFAULT', build_sales_order),
+    'proforma_invoice': ('Proforma Invoice Default', 'PROFORMA_DEFAULT', build_proforma),
     'sales_order_produksi': ('Pesanan Penjualan Produksi Default', 'SO_PROD_DEFAULT', build_sales_order_produksi),
     'purchase_invoice': ('Faktur Pembelian Default', 'PI_DEFAULT', build_purchase_invoice),
     'three_way_match': ('Pencocokan 3 Arah Default', 'TWM_DEFAULT', build_three_way_match),

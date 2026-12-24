@@ -5,11 +5,13 @@ import { toast } from 'react-hot-toast';
 import PurchaseInvoicePrintDialog from './PurchaseInvoicePrintDialog';
 
 interface DocumentGenerateButtonProps {
-  transactionType: 'quotation' | 'invoice_kwitansi' | 'sales_order' | 'sales_order_print' | 'sales_order_produksi' | 'work_order' | 'purchase_order' | 'invoice' | 'purchase_invoice' | 'three_way_match' | 'payment' | 'shipping_order' | 'grn' | 'purchase_requisition' | 'reimbursement' | 'material_issue' | 'stock_transfer';
+  transactionType: 'proforma' | 'quotation' | 'invoice_kwitansi' | 'sales_order' | 'sales_order_print' | 'sales_order_produksi' | 'work_order' | 'purchase_order' | 'invoice' | 'purchase_invoice' | 'three_way_match' | 'payment' | 'shipping_order' | 'grn' | 'purchase_requisition' | 'reimbursement' | 'material_issue' | 'stock_transfer';
   transactionId: number;
   transactionNumber: string;
   label?: string;
   detail?: boolean;
+  /** Dikirim sebagai isi permintaan, mis. persen uang muka di proforma. */
+  payload?: Record<string, unknown>;
 }
 
 export default function DocumentGenerateButton({
@@ -17,7 +19,8 @@ export default function DocumentGenerateButton({
   transactionId,
   transactionNumber,
   label,
-  detail
+  detail,
+  payload
 }: DocumentGenerateButtonProps) {
   const [loading, setLoading] = useState(false);
   const [generatedDocId, setGeneratedDocId] = useState<number | null>(null);
@@ -34,6 +37,8 @@ export default function DocumentGenerateButton({
       // membuat surat jalan dari pesanan itu.
       case 'sales_order_print':
         return { type: 'Pesanan Penjualan', endpoint: 'generate-sales-order' };
+      case 'proforma':
+        return { type: 'Proforma Invoice', endpoint: 'generate-proforma' };
       case 'sales_order_produksi':
         return { type: 'Pesanan Penjualan (Produksi)', endpoint: 'generate-sales-order-produksi' };
       case 'work_order':
@@ -76,7 +81,7 @@ export default function DocumentGenerateButton({
       
       const response = await axiosInstance.post(
         `/api/documents/${endpoint}/${transactionId}`,
-        detail ? { detail: true } : undefined
+        payload ?? (detail ? { detail: true } : undefined)
       );
       
       setGeneratedDocId(response.data.document_id);

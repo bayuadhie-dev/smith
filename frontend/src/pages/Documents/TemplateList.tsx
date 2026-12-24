@@ -52,6 +52,7 @@ const DOCUMENT_TYPES = [
   { value: 'purchase_invoice', label: 'Faktur Pembelian' },
   { value: 'faktur', label: 'Faktur Pajak' },
   { value: 'kwitansi', label: 'Bukti Penerimaan/Pembayaran' },
+  { value: 'proforma_invoice', label: 'Proforma Invoice' },
   { value: 'kwitansi_faktur', label: 'Kwitansi Faktur Penjualan' },
   { value: 'quotation', label: 'Penawaran' },
 ];

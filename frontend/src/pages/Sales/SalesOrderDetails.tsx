@@ -1,4 +1,5 @@
 import RiwayatPanel from '../../components/RiwayatPanel'
+import NumberInput from '../../components/ui/NumberInput'
 import AttachmentsPanel from '../../components/AttachmentsPanel'
 import React, { useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
@@ -29,6 +30,8 @@ const SalesOrderDetails: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const { data: order, isLoading, error, refetch } = useGetSalesOrderQuery(id!);
   const [showConfirmModal, setShowConfirmModal] = useState(false);
+  // Kosong = ikuti syarat bayar SO ("DP 30% ..."); tidak ada DP = ditagih penuh.
+  const [persenProforma, setPersenProforma] = useState<string | null>(null);
 
   if (isLoading) {
     return (
@@ -78,6 +81,8 @@ const SalesOrderDetails: React.FC = () => {
     const config = priorityConfig[priority] || priorityConfig.normal;
     return `px-2 py-1 rounded-full text-xs font-medium ${config.bg} ${config.text}`;
   };
+
+  const persenDp = persenProforma ?? (/(?:DP|uang muka)\s*(\d+(?:[.,]\d+)?)\s*%/i.exec(order.payment_terms || '')?.[1]?.replace(',', '.') || '0');
 
   return (
     <div className="space-y-6">
@@ -447,6 +452,29 @@ const SalesOrderDetails: React.FC = () => {
               label="Cetak Pesanan Penjualan"
             />
           </div>
+          {!['draft', 'cancelled'].includes(String(order.status || '').toLowerCase()) && (
+            <div>
+              <label htmlFor="persen-proforma" className="mb-2 block text-sm font-medium text-gray-500 dark:text-gray-400">Proforma Invoice</label>
+              <p className="mb-2 text-xs text-gray-400">
+                Ditagihkan ke {order.customer?.company_name || order.customer_name || 'pelanggan di SO ini'}. Tidak membuat jurnal, piutang, atau faktur pajak.
+                Nomornya tetap sama kalau dicetak ulang.
+              </p>
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="w-24">
+                  <NumberInput id="persen-proforma" className="input-field text-right" value={persenDp} onChange={(e: any) => setPersenProforma(String(e.target.value))} />
+                </div>
+                <span className="text-sm text-gray-500 dark:text-gray-400">% uang muka (0 = tagih penuh)</span>
+                <DocumentGenerateButton
+                  key={persenDp}
+                  transactionType="proforma"
+                  transactionId={order.id}
+                  transactionNumber={`Proforma-${order.order_number}`}
+                  label="Buat Proforma Invoice"
+                  payload={{ percent: Number(persenDp) || 0 }}
+                />
+              </div>
+            </div>
+          )}
           {!['draft', 'cancelled'].includes(String(order.status || '').toLowerCase()) && (
             <div>
               <label className="mb-2 block text-sm font-medium text-gray-500 dark:text-gray-400">Uang Muka</label>

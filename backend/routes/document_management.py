@@ -1323,6 +1323,25 @@ def generate_sales_order_print(so_id):
         return jsonify({'error': str(e)}), 500
 
 
+@document_bp.route('/generate-proforma/<int:so_id>', methods=['POST'])
+@jwt_required()
+@require_permission('documents.create')
+def generate_proforma(so_id):
+    """Proforma invoice from a sales order. Optional body: {"percent": 30}."""
+    try:
+        from utils.document_generator import generate_proforma_document
+        isi = request.get_json(silent=True) or {}
+        document = generate_proforma_document(so_id, get_jwt_identity(), persen=isi.get('percent'))
+        return jsonify({'message': 'Proforma invoice dibuat', 'document_id': document.id,
+                        'document_number': document.document_number}), 201
+    except ValueError as e:
+        db.session.rollback()
+        return jsonify({'error': str(e)}), 400
+    except Exception as e:
+        db.session.rollback()
+        return jsonify({'error': str(e)}), 500
+
+
 @document_bp.route('/generate-sales-order-produksi/<int:so_id>', methods=['POST'])
 @jwt_required()
 @require_permission('documents.create')

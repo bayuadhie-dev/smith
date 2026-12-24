@@ -1473,6 +1473,75 @@ def generate_sales_order_document(so_id, user_id, untuk_produksi=False):
     return document
 
 
+def generate_proforma_document(so_id, user_id, persen=0):
+    """Proforma invoice from a sales order: no journal, receivable or tax invoice.
+
+    Billed to the customer on the order. An order keeps one proforma number and
+    date; printing again refreshes the contents. `persen` > 0 bills that share
+    of the total, PPN included (Giwa, 2026-12-24); 0 bills the whole total.
+    """
+    from models.finance import SalesAccountSettings
+    from models.sales import SalesOrder
+    from utils.timezone import get_local_now
+
+    # The row lock keeps two people printing at once from issuing two numbers.
+    so = SalesOrder.query.filter_by(id=so_id).with_for_update().first()
+    if not so:
+        raise ValueError('Sales Order tidak ditemukan')
+    if (so.status or '').lower() in ('draft', 'cancelled'):
+        raise ValueError('Proforma hanya bisa dibuat dari Sales Order yang sudah disetujui')
+    try:
+        persen = float(persen or 0)
+    except (TypeError, ValueError):
+        raise ValueError('Persen uang muka harus angka')
+    if not 0 <= persen <= 100:
+        raise ValueError('Persen uang muka harus 0 sampai 100')
+
+    document = Document.query.filter_by(document_type='proforma_invoice', reference_type='sales_order',
+                                        reference_id=so.id).order_by(Document.id).first()
+    tanggal = (document.document_data or {}).get('proforma_date') if document else None
+    if not tanggal:
+        tanggal = get_local_now().strftime('%d-%m-%Y')
+    nomor = document.document_number if document else generate_number('PRO', Document, 'document_number')
+
+    template = ensure_default_template(user_id, 'proforma_invoice')
+    data = build_so_document_data(so, printed_by=db.session.get(User, user_id) if user_id else None)
+    total = float(so.total_amount or 0)
+    sebagian = 0 < persen < 100
+    tagihan = round(total * persen / 100) if sebagian else total
+    atur = SalesAccountSettings.query.first()
+    rekening = (atur.rekening_kwitansi or '').strip() if atur else ''
+    data.update({
+        'document_number': nomor, 'hdr_no': f'No. {nomor}', 'hdr_date': f'Tanggal: {tanggal}', 'hdr_extra': '',
+        'proforma_date': tanggal,
+        'payment_terms': SYARAT_BAYAR.get(so.payment_terms or '', so.payment_terms or ''),
+        'billed_label': f'Uang Muka {persen:g}%' if sebagian else 'Yang Ditagihkan',
+        'billed_text': _rp(tagihan),
+        'terbilang': (' '.join(_terbilang(tagihan).split()).capitalize() + ' rupiah') if tagihan >= 1 else 'Nol rupiah',
+        'rekening_label': 'Pembayaran dapat ditransfer ke:' if rekening else '',
+        'rekening': rekening,
+    })
+    html = render_template_version_to_html(template.current_version, data)
+    judul = f'Proforma Invoice {nomor}' + (f' - {so.customer.company_name}' if so.customer else '')
+    baru = document is None
+    if baru:
+        document = Document(document_number=nomor, document_type='proforma_invoice', document_data=data,
+                            reference_type='sales_order', reference_id=so.id, created_by=user_id)
+        db.session.add(document)
+    document.document_title = judul[:200]
+    document.template_version_id = template.current_version_id
+    document.document_data = data
+    document.html_content = html
+    document.reference_number = so.order_number
+    document.status = 'generated'
+    db.session.flush()
+    db.session.add(DocumentLog(
+        document_id=document.id, activity_type='auto_generated' if baru else 'regenerated',
+        activity_description=f'Proforma {nomor} dari {so.order_number}, ditagihkan {_rp(tagihan)}', user_id=user_id))
+    db.session.commit()
+    return document
+
+
 def generate_purchase_order_document(po_id, user_id):
     """Printable Purchase Order."""
     from models.purchasing import PurchaseOrder

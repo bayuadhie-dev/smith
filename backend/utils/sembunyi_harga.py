@@ -106,11 +106,11 @@ def _pengguna_saat_ini():
 # ditolak utuh untuk akun tanpa izin; SJ, SPK, GRN, permintaan & pemindahan
 # barang tetap bisa dicetak.
 DOKUMEN_BERHARGA = frozenset({'purchase_order', 'purchase_order_fx', 'invoice', 'purchase_invoice',
-                              'three_way_match', 'sales_order', 'kwitansi', 'kwitansi_faktur', 'quotation'})
+                              'three_way_match', 'sales_order', 'kwitansi', 'kwitansi_faktur', 'quotation', 'proforma_invoice'})
 _JALUR_DOK_ID = re.compile(r'^/api/documents/(\d+)/(preview|pdf|excel|print)/?$')
 _JALUR_DOK_BUAT = re.compile(
     r'^/api/documents/(generate-kwitansi-from-invoice|generate-from-(quotation|purchase-order|invoice|purchase-invoice|three-way-match|payment)'
-    r'|generate-sales-order|purchase-invoice)/\d+')
+    r'|generate-sales-order|generate-proforma|purchase-invoice)/\d+')
 
 
 def _dokumen_berharga():
