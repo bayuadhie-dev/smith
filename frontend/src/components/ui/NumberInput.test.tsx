@@ -160,6 +160,16 @@ describe('decimal separator from the numeric keypad', () => {
     expect(dom.get!.call(qty)).toBe('1.234,5')
     expect(screen.getByTestId('w').textContent).toBe('1234.5')
   })
+  it('keeps the caret right of the comma when the separator is typed first', () => {
+    render(<Harness />)
+    const input = screen.getByTestId('n') as HTMLInputElement
+    input.focus()
+    fireEvent.change(input, { target: { value: ',' } })
+    expect([input.value, input.selectionStart]).toEqual(['0,', 2])
+    input.setRangeText('3', 2, 2, 'end')
+    fireEvent.input(input)
+    expect(screen.getByTestId('raw').textContent).toBe('0.3')
+  })
   it('still removes digits from a grouped number without turning the dot into a decimal', async () => {
     const { default: userEvent } = await import('@testing-library/user-event')
     render(<Harness start={1234} />)

@@ -38,6 +38,15 @@ function withTypedDecimal(text: string, caret: number, native: Event, maxDecimal
 }
 
 /**
+ * How many digits and commas stand before the caret once the text is formatted. The formatter writes "0" in front
+ * of a leading comma (".3" shows as "0,3"); without counting it the caret landed left of the comma and ".3" became 3.
+ */
+function charsBeforeCaret(text: string, caret: number): number {
+  const before = text.slice(0, caret)
+  return (before.match(/[\d,]/g) || []).length + (/^[^\d,]*,/.test(before) ? 1 : 0)
+}
+
+/**
  * Text input that shows 1.234.567,89 (or "Rp 1.234.567") while typing but hands the rest of the app
  * the plain number ("1234567.89"), through a change event that looks like the native one
  * (e.target.value / e.target.name / e.target.valueAsNumber).
@@ -100,7 +109,7 @@ const NumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>(functio
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const el = e.target
     const { text, caret } = withTypedDecimal(el.value, el.selectionStart ?? el.value.length, e.nativeEvent, maxDecimals)
-    caretDigits.current = (text.slice(0, caret).match(/[\d,]/g) || []).length
+    caretDigits.current = charsBeforeCaret(text, caret)
     const next = parseDisplayNumber(text, opts)
     lastTyped.current = next
     setInner(next) // also re-renders when a controlled parent keeps the same state (e.g. 0 -> 0)
@@ -159,8 +168,7 @@ const NumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>(functio
       const el = e.target
       const desc = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!
       const text = desc.get!.call(el) as string
-      const before = text.slice(0, el.selectionStart ?? text.length)
-      const digitsBefore = (before.match(/[\d,]/g) || []).length
+      const digitsBefore = charsBeforeCaret(text, el.selectionStart ?? text.length)
       const formatted = formatRawNumber(parseDisplayNumber(text, optsRef.current), optsRef.current)
       if (formatted !== text) {
         desc.set!.call(el, formatted)
