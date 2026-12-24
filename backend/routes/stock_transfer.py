@@ -307,6 +307,44 @@ def _sisa_dokumen(source_type, source_id, from_location_id=None, abaikan_transfe
     return sisa
 
 
+def _sisa_per_baris(mi, sisa, abaikan_transfer_id=None):
+    """[(request line, remaining)] so a request split per roll stays split in the transfer.
+
+    `sisa` is the per-item remainder from _sisa_dokumen(), so the lines always add up to it.
+    What has already been moved is matched first to the line with exactly that quantity
+    (roll 3 sent before roll 1), and only the rest fills the lines in order.
+    """
+    baris = {}
+    for it in sorted(mi.items, key=lambda x: x.line_number):
+        if it.material_id or it.product_id:
+            baris.setdefault((it.material_id, it.product_id), []).append([it, _d(it.required_quantity)])
+    q = (StockTransferLine.query.join(StockTransfer, StockTransfer.id == StockTransferLine.transfer_id)
+         .filter(StockTransfer.source_type == 'material_issue', StockTransfer.source_id == mi.id,
+                 StockTransfer.status.notin_(('cancelled', 'returned'))))
+    if abaikan_transfer_id:
+        q = q.filter(StockTransfer.id != abaikan_transfer_id)
+    pindah = {}
+    for l in q.order_by(StockTransferLine.id):
+        # A closed transfer only counts for what arrived; an open one for all it carries.
+        jumlah = _d(l.received_quantity if l.transfer.status == 'received' else l.quantity)
+        pindah.setdefault((l.material_id, l.product_id), []).append(jumlah)
+
+    hasil = []
+    for k, daftar in baris.items():
+        selesai = sum((b[1] for b in daftar), Decimal('0')) - sisa.get(k, Decimal('0'))
+        for jumlah in pindah.get(k, []):
+            cocok = next((b for b in daftar if b[1] > 0 and abs(b[1] - jumlah) <= Q), None)
+            if cocok and jumlah <= selesai + Q:
+                cocok[1] = Decimal('0')
+                selesai -= jumlah
+        for b in daftar:
+            ambil = min(max(selesai, Decimal('0')), b[1])
+            b[1] -= ambil
+            selesai -= ambil
+        hasil += [(it, s) for it, s in daftar if s > Q]
+    return sorted(hasil, key=lambda x: x[0].line_number)
+
+
 # Kata status pengiriman, mengikuti Accurate ("Diterima Seluruhnya" pada kolom
 # Status Pengiriman daftar Pemindahan Barang).
 STATUS_KIRIM = {
@@ -420,18 +458,12 @@ def sources():
         # Dulu di sini yang sudah diterima DAN seluruh kiriman sama-sama
         # dikurangkan, jadi barang yang sudah sampai terhitung dua kali.
         sisa = _sisa_dokumen('material_issue', mi.id, abaikan_transfer_id=abaikan)
-        terakhir = {}
-        for it in sorted(mi.items, key=lambda x: x.line_number):
-            if it.material_id or it.product_id:
-                terakhir[(it.material_id, it.product_id)] = it
-        for k, it in terakhir.items():
-            rem = sisa.get(k, Decimal('0'))
-            if rem > Q:
-                item = db.session.get(Material, it.material_id) if it.material_id else db.session.get(Product, it.product_id)
-                lines.append({'material_id': it.material_id, 'product_id': it.product_id, 'item_code': getattr(item, 'code', None),
-                              'item_name': it.description, 'uom': it.uom, 'quantity': float(rem), 'batch_number': it.batch_number,
-                              # Satuan yang dipakai peminta - layar pemindahan memakainya sebagai satuan awal.
-                              'entered_uom': it.entered_uom})
+        for it, rem in _sisa_per_baris(mi, sisa, abaikan):
+            item = db.session.get(Material, it.material_id) if it.material_id else db.session.get(Product, it.product_id)
+            lines.append({'material_id': it.material_id, 'product_id': it.product_id, 'item_code': getattr(item, 'code', None),
+                          'item_name': it.description, 'uom': it.uom, 'quantity': float(rem), 'batch_number': it.batch_number,
+                          # Satuan yang dipakai peminta - layar pemindahan memakainya sebagai satuan awal.
+                          'entered_uom': it.entered_uom})
         if lines:
             out.append({'source_type': 'material_issue', 'source_id': mi.id, 'key': f'material_issue:{mi.id}',
                         'source_number': mi.issue_number, 'from_location_id': None, 'lines': lines})

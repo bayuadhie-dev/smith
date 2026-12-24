@@ -22,7 +22,14 @@ function pasangDraft(sumber: SrcLine[], draft: any[]) {
   sumber.forEach((_, i) => { qty[i] = '' })
   for (const d of draft) {
     const sama = (l: SrcLine) => (l.material_id || null) === (d.material_id || null) && (l.product_id || null) === (d.product_id || null)
-    let i = sumber.findIndex((l) => sama(l) && (l.batch_number || '') === (d.batch_number || ''))
+    const batch = (l: SrcLine) => sama(l) && (l.batch_number || '') === (d.batch_number || '')
+    const kosong = (i: number) => qty[i] === ''
+    // Permintaan per roll punya beberapa baris barang yang sama: isi yang
+    // jumlahnya pas dulu, lalu yang masih kosong, baru jadi pecahan.
+    let i = sumber.findIndex((l, n) => batch(l) && kosong(n) && Math.abs(l.quantity - Number(d.quantity)) < 0.0001)
+    if (i < 0) i = sumber.findIndex((l, n) => batch(l) && kosong(n))
+    if (i < 0) i = sumber.findIndex(batch)
+    if (i < 0) i = sumber.findIndex((l, n) => sama(l) && kosong(n))
     if (i < 0) i = sumber.findIndex(sama)
     if (i < 0) continue
     let k = String(i)
@@ -225,8 +232,14 @@ export default function StockTransferForm() {
       }
     }).filter((l) => l.quantity > 0)
     if (!lines.length) return showError('Isi qty minimal satu barang')
-    const lebih = src.lines.find((l, i) => totalSumber(i) > l.quantity + 0.0001)
-    if (lebih) return showError(`${lebih.item_name}: maksimal ${lebih.quantity.toLocaleString('id-ID')} ${lebih.uom || ''}`)
+    // Permintaan Barang dibatasi per BARANG, bukan per baris: berat roll yang
+    // datang boleh sedikit beda dari bonnya selama totalnya tidak lebih.
+    const sekelompok = (a: SrcLine, i: number, n: number) => (src.source_type === 'material_issue'
+      ? kunciSatuan(a) === kunciSatuan(src.lines[n]) : i === n)
+    const batas = (n: number) => src.lines.reduce((t, l, i) => t + (sekelompok(l, i, n) ? l.quantity : 0), 0)
+    const isiTotal = (n: number) => src.lines.reduce((t, l, i) => t + (sekelompok(l, i, n) ? totalSumber(i) : 0), 0)
+    const lebih = src.lines.findIndex((_, n) => isiTotal(n) > batas(n) + 0.0001)
+    if (lebih >= 0) return showError(`${src.lines[lebih].item_name}: maksimal ${batas(lebih).toLocaleString('id-ID')} ${src.lines[lebih].uom || ''}`)
     setBusy(true)
     try {
       const isi = {

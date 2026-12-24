@@ -196,9 +196,9 @@ export default function MaterialIssueForm() {
   const tambahBaris = (id: number | string | null) => {
     const b = id ? petaBahan.get(String(id)) : undefined
     if (!b) return
-    if (baris.some((x) => kunciSatuan(x) === kunciBahan(b))) {
-      return showError(`${b.name} sudah ada di daftar - ubah kuantitasnya saja`)
-    }
+    // Barang yang sudah ada = baris tambahan (mis. per roll), ditaruh di bawah kembarannya.
+    const kembar = baris.map((x) => kunciSatuan(x) === kunciBahan(b)).lastIndexOf(true)
+    if (kembar >= 0) return pecah(kembar)
     setBaris((lama) => [...lama, {
       material_id: b.produk ? null : b.id, product_id: b.produk ? b.id : null, item_code: b.code, item_name: b.name, spesifikasi: '',
       uom: b.uom || '', satuan: b.uom || '', quantity: '', tgl_diminta: tanggal,
@@ -207,6 +207,9 @@ export default function MaterialIssueForm() {
 
   const ubah = (i: number, isi: Partial<Baris>) =>
     setBaris((lama) => lama.map((b, n) => (n === i ? { ...b, ...isi } : b)))
+  /** Baris baru di bawah baris `i`: barang sama, kuantitasnya diisi sendiri. */
+  const pecah = (i: number) => setBaris((lama) => [...lama.slice(0, i + 1),
+    { ...lama[i], quantity: '', bom_quantity: undefined }, ...lama.slice(i + 1)])
   const hapus = (i: number) => setBaris((lama) => lama.filter((_, n) => n !== i))
 
   /** Ambil: mengisi barisnya dari BOM SPK, bukan membuat dokumen sendiri. */
@@ -236,6 +239,11 @@ export default function MaterialIssueForm() {
   const faktor = (b: Baris) => faktorSatuan(opsiSatuan[kunciSatuan(b)], b.satuan)
 
   const terisi = useMemo(() => baris.filter((b) => Number(b.quantity) > 0), [baris])
+  const jumlahBarang = new Set(baris.map(kunciSatuan)).size
+  /** Jumlah dasar barang ini dari baris pertama sampai baris `i`: stoknya dipakai bersama. */
+  const sampaiBaris = (i: number) => baris.slice(0, i + 1)
+    .filter((b) => kunciSatuan(b) === kunciSatuan(baris[i]))
+    .reduce((t, b) => t + (Number(b.quantity) || 0) * faktor(b), 0)
   const totalQty = terisi.reduce((t, b) => t + Number(b.quantity || 0), 0)
 
   const simpan = async (lanjutBaru: boolean) => {
@@ -441,7 +449,7 @@ export default function MaterialIssueForm() {
             <span className="text-lg font-semibold text-gray-900 dark:text-white">
               {baris.length === 0
                 ? 'Rincian Barang'
-                : `${baris.length} Barang${totalQty > 0 ? ` (${angka(totalQty)})` : ''}`}
+                : `${jumlahBarang} Barang${totalQty > 0 ? ` (${angka(totalQty)})` : ''}`}
             </span>
             <span className="text-rose-500">*</span>
           </div>
@@ -471,15 +479,18 @@ export default function MaterialIssueForm() {
                 const opsi = opsiSatuan[kunciSatuan(b)] || []
                 const f = faktor(b)
                 const q = (Number(b.quantity) || 0) * f
-                const kurang = m ? q > m.stock_available + 0.0001 : false
+                const terpakai = sampaiBaris(i)
+                const kurang = m ? q > 0 && terpakai > m.stock_available + 0.0001 : false
                 return (
-                  <tr key={kunciSatuan(b)} className="hover:bg-gray-50 dark:hover:bg-gray-700/40">
+                  <tr key={`${kunciSatuan(b)}-${i}`} className="hover:bg-gray-50 dark:hover:bg-gray-700/40">
                     <td className="min-w-[14rem] px-3 py-2">
                       {/* Nama boleh diubah seperti di PO; barangnya tetap kode master yang sama. */}
                       <input className="w-full rounded-md border border-gray-300 px-2 py-1 text-sm text-gray-800 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200"
                              value={b.item_name}
                              title={m && m.name !== b.item_name ? `Nama di master: ${m.name}` : undefined}
                              onChange={(e) => ubah(i, { item_name: e.target.value })} />
+                      <button type="button" onClick={() => pecah(i)}
+                              className="mt-1 text-xs text-primary-700 hover:underline dark:text-primary-300">+ Pecah baris</button>
                     </td>
                     <td className="px-3 py-2 tabular-nums text-gray-600 dark:text-gray-300">{b.item_code || '-'}</td>
                     <td className="w-40 px-3 py-2">
@@ -495,7 +506,7 @@ export default function MaterialIssueForm() {
                         onChange={(e: any) => ubah(i, { quantity: e.target.value })} />
                       {kurang && m && (
                         <p className="mt-0.5 text-[11px] text-amber-700 dark:text-amber-300">
-                          kurang {angka(q - m.stock_available)}
+                          kurang {angka(terpakai - m.stock_available)}
                         </p>
                       )}
                       {f !== 1 && Number(b.quantity) > 0 && (
@@ -520,7 +531,7 @@ export default function MaterialIssueForm() {
                     <td className="px-3 py-2 text-right tabular-nums">
                       {m ? (
                         <span className={kurang ? 'text-amber-700 dark:text-amber-300' : 'text-gray-600 dark:text-gray-300'}>
-                          {angka(m.stock_available - q)}
+                          {angka(m.stock_available - terpakai)}
                         </span>
                       ) : '-'}
                     </td>
