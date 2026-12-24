@@ -8,6 +8,7 @@ import { usePermissions } from '../../contexts/PermissionContext';
 import { useBolehLihatHarga } from '../../hooks/useBolehLihatHarga';
 import { formatRupiah } from '../../utils/currencyUtils';
 import axiosInstance from '../../utils/axiosConfig';
+import { confirmDialog } from '../../components/ui/ConfirmDialog';
 import { useUrlMulti, useUrlState } from '../../hooks/useUrlState';
 import {
   useGetProductsQuery,
@@ -239,8 +240,22 @@ export default function MasterDataBarangTab() {
 
   const handleSave = async () => {
     if (!editingRow) return;
+    const name = (form.name || '').trim();
+    if (!name) { toast.error('Nama barang wajib diisi'); return; }
     try {
+      if (name !== editingRow.name) {
+        // Documents read the name from this master, so a rename also changes the ones already made.
+        const res: any = editingRow.source === 'product'
+          ? await triggerGetProductUsage(editingRow.id).unwrap()
+          : await triggerGetMaterialUsage(editingRow.id).unwrap();
+        const count = (res.usage || []).reduce((n: number, u: any) => n + u.count, 0);
+        if (count > 0 && !(await confirmDialog(
+          `${editingRow.code} sudah dipakai di ${count} data. Nama di dokumen lama ikut berubah dari "${editingRow.name}" menjadi "${name}". Kalau ini barang yang berbeda, sebaiknya pakai kode baru.`,
+          { title: 'Ganti nama barang', confirmText: 'Ganti nama' }))) return;
+      }
       const payload: Record<string, any> = {
+        name,
+        description: (form.description || '').trim() || null,
         kelompok: form.kelompok || null,
         ppn_code: form.ppn_code || null,
         erp_approval: form.erp_approval,
@@ -483,6 +498,28 @@ export default function MasterDataBarangTab() {
               <div className="py-8 text-center">Memuat detail...</div>
             ) : (
               <>
+                <div className="grid grid-cols-1 gap-4">
+                  <div>
+                    <label htmlFor="barang-nama" className="block text-sm mb-1">Nama barang *</label>
+                    <input
+                      id="barang-nama"
+                      maxLength={255}
+                      className="input-field"
+                      value={form.name || ''}
+                      onChange={(e) => setForm({ ...form, name: e.target.value })}
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="barang-deskripsi" className="block text-sm mb-1">Deskripsi</label>
+                    <textarea
+                      id="barang-deskripsi"
+                      className="input-field"
+                      rows={2}
+                      value={form.description || ''}
+                      onChange={(e) => setForm({ ...form, description: e.target.value })}
+                    />
+                  </div>
+                </div>
                 {editingRow.source === 'material' && (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <SupplierUtamaSelect

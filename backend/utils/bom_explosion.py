@@ -90,8 +90,12 @@ def _convert_to_uom(qty, from_uom, to_uom, material_id=None, product_id=None):
     return qty * float(conversion.conversion_factor)
 
 
+# Held, rejected or not yet released stock cannot cover a need.
+UNUSABLE_STOCK = ('on_hold', 'rejected', 'reject', 'quarantine')
+
+
 def get_current_stock(material_id=None, product_id=None, target_uom=None):
-    """Returns Inventory.quantity_on_hand for the given material/product.
+    """Usable stock on hand of the material/product, summed over its lots and locations.
 
     Inventory is always recorded in that material/product's own
     `primary_uom` - it has no uom column of its own. When `target_uom` is
@@ -101,16 +105,14 @@ def get_current_stock(material_id=None, product_id=None, target_uom=None):
     comparisons against a BOM-line quantity are apples-to-apples instead of
     silently comparing raw numbers in different units."""
     from models.warehouse import Inventory
-    q = Inventory.query.filter_by(is_active=True)
-    q = q.filter_by(material_id=material_id) if material_id else q.filter_by(product_id=product_id)
-    inv = q.first()
-    if not inv:
-        return 0.0
-    qty = float(inv.quantity_on_hand)
-    if not target_uom:
+    from models import db
+    q = db.session.query(db.func.sum(Inventory.quantity_on_hand)).filter(
+        Inventory.is_active.is_(True), Inventory.stock_status.notin_(UNUSABLE_STOCK))
+    q = q.filter(Inventory.material_id == material_id) if material_id else q.filter(Inventory.product_id == product_id)
+    qty = float(q.scalar() or 0)
+    if not target_uom or not qty:
         return qty
 
-    from models import db
     if material_id:
         from models.product import Material
         owner = db.session.get(Material, material_id)

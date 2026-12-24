@@ -14,11 +14,7 @@ Reuses (does not reimplement):
 - utils.bom_explosion.explode_bom_requirements() - the shared BOM tree-walker,
   called once per SO item, in a loop, exactly like every other caller does.
 - utils.bom_explosion.get_current_stock() - the SAME stock source
-  check_and_create_po() uses. Do NOT use routes/mrp.py's own
-  get_current_stock() - that one sums Inventory.quantity_available
-  filtered by product_id=<material_id> (a confirmed pre-existing bug,
-  wrong column, left un-fixed - out of scope here) and would silently
-  return 0 for every material queried this way.
+  check_and_create_po() uses, summed over every usable lot and location.
 
 No new table/cache: computed fresh on every call. SO volume at SMITH's
 scale doesn't warrant persisting an intermediate explosion result, and a

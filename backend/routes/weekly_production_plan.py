@@ -5,7 +5,7 @@ PPIC creates weekly production schedules with material shortage checking
 from flask import Blueprint, request, jsonify, abort
 from flask_jwt_extended import jwt_required, get_jwt_identity
 from utils.auth_decorators import require_permission
-from utils.bom_explosion import planning_scale_fn
+from utils.bom_explosion import get_current_stock, planning_scale_fn
 from models import db, WeeklyProductionPlan, WeeklyProductionPlanItem, Product, Machine, WorkOrder, BillOfMaterials, BOMItem, Inventory, User
 from datetime import datetime, timedelta
 from sqlalchemy import func, and_
@@ -66,10 +66,7 @@ def check_material_availability(product_id, quantity):
         required_qty = planning_scale_fn(item, quantity, bom) * float(item.conversion_factor or 1)
 
         # One item can have a stock row per lot and location; held or rejected stock cannot be used.
-        owner = Inventory.material_id == item.material_id if item.material_id else Inventory.product_id == item.product_id
-        available_qty = float(db.session.query(func.sum(Inventory.quantity_on_hand)).filter(
-            owner, Inventory.is_active.is_(True),
-            Inventory.stock_status.notin_(['on_hold', 'rejected', 'reject', 'quarantine'])).scalar() or 0)
+        available_qty = get_current_stock(material_id=item.material_id, product_id=item.product_id)
         
         if available_qty < required_qty:
             shortage = {

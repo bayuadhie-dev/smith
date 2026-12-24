@@ -39,24 +39,13 @@ from models.sales import SalesOrder
 from models.production import BillOfMaterials, WorkOrder
 from models.product import Material, Product
 from models.purchasing import PurchaseOrder, PurchaseOrderItem, ContractItem
-from models.warehouse import Inventory
-from utils.bom_explosion import _build_material_code_to_active_bom_map, planning_scale_fn
+from utils.bom_explosion import _build_material_code_to_active_bom_map, get_current_stock, planning_scale_fn
 from utils.timezone import get_local_today
 
 
 def _current_available_stock(material_id=None, product_id=None):
-    """Real total on-hand across every location/batch, excluding
-    quarantine/reject (not usable for planning) - unlike
-    bom_explosion.get_current_stock(), which only reads ONE Inventory row
-    via .first() and silently ignores the rest. Kept local to this engine
-    rather than fixing the shared helper, since other callers may depend
-    on its existing (buggy) behavior and fixing it is out of scope here."""
-    q = Inventory.query.filter(Inventory.is_active == True, Inventory.stock_status.notin_(['quarantine', 'reject']))
-    q = q.filter_by(material_id=material_id) if material_id else q.filter_by(product_id=product_id)
-    total = 0.0
-    for inv in q.all():
-        total += float(inv.quantity_on_hand or 0)
-    return total
+    """Usable stock over every location and lot, the same figure as the other MRP screens."""
+    return get_current_stock(material_id=material_id, product_id=product_id)
 
 
 def _week_bucket(d, start_date):

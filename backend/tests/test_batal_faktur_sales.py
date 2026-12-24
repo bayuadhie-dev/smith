@@ -56,7 +56,7 @@ def test_sales_cannot_cancel_purchase_invoice(client, sales_headers, db_session,
     assert db_session.get(Invoice, inv.id).status == 'draft'
 
 
-def test_weekly_plan_reads_material_stock(db_session, test_user):
+def test_weekly_plan_and_mrp_read_material_stock(client, auth_headers, db_session, test_user):
     from models.warehouse import Inventory, WarehouseLocation, WarehouseZone
     from routes.weekly_production_plan import check_material_availability
     from tests.test_mrp_lot_sizing import _setup_product_with_bom
@@ -69,7 +69,7 @@ def test_weekly_plan_reads_material_stock(db_session, test_user):
     db_session.flush()
 
     def stock(qty, status, **owner):
-        db_session.add(Inventory(location_id=loc.id, quantity_on_hand=qty, stock_status=status, **owner))
+        db_session.add(Inventory(location_id=loc.id, quantity_on_hand=qty, quantity_available=qty, stock_status=status, **owner))
         db_session.commit()
     stock(999, 'available', product_id=product.id)          # must not count as the material's stock
     stock(60, 'available', material_id=material.id)
@@ -78,3 +78,11 @@ def test_weekly_plan_reads_material_stock(db_session, test_user):
     assert status == 'shortage' and (short[0]['available'], short[0]['shortage']) == (60, 40)
     stock(40, 'available', material_id=material.id)         # a second lot adds up
     assert check_material_availability(product.id, 100) == ('available', [])
+
+    # The MRP screens add up the same lots.
+    from routes.mrp import get_current_stock as mrp_stock
+    from utils.bom_explosion import get_current_stock
+    assert (mrp_stock(material.id), get_current_stock(material_id=material.id)) == (100, 100)
+    r = client.post('/api/mrp/check-and-create-po', headers=auth_headers, json={
+        'items': [{'product_id': product.id, 'quantity': 130}], 'auto_create_po': False}).get_json()
+    assert [x['shortage_quantity'] for x in r['shortage_items']] == [30]

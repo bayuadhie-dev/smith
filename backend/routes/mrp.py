@@ -10,7 +10,7 @@ from datetime import datetime, timedelta, time
 from math import isnan, isinf
 import json
 from utils.timezone import get_local_now, get_local_today
-from utils.bom_explosion import planning_scale_fn
+from utils.bom_explosion import UNUSABLE_STOCK, planning_scale_fn
 
 mrp_bp = Blueprint('mrp', __name__)
 
@@ -502,10 +502,10 @@ def get_sales_forecasts():
 def get_current_stock(material_id):
     """Helper function to get current stock level from inventory"""
     try:
-        # Sum all inventory quantities for this material/product
         total_stock = db.session.query(
             db.func.sum(Inventory.quantity_available)
-        ).filter_by(product_id=material_id).scalar()
+        ).filter(Inventory.material_id == material_id, Inventory.is_active.is_(True),
+                 Inventory.stock_status.notin_(UNUSABLE_STOCK)).scalar()
         
         return float(total_stock or 0.0)
     except Exception as e:
