@@ -12,6 +12,31 @@ const kunci = (s: Source) => s.key || `${s.source_type}:${s.source_id}`
 interface Source { source_type: string; source_id: number; key?: string; source_number: string; from_location_id: number | null; lines: SrcLine[] }
 interface Loc { id: number; location_code: string; zone_name?: string; zone_type?: string; label?: string; item_count?: number; total_qty?: number }
 
+/** Satu baris di layar. `i` menunjuk baris sumbernya; pecahan memakai kunci "i.n". */
+interface Baris { l: SrcLine; i: number; k: string }
+
+/** Isi draft dipasangkan ke baris sumber menurut barang DAN batch-nya; baris
+ *  kedua dan seterusnya untuk sumber yang sama menjadi pecahan. */
+function pasangDraft(sumber: SrcLine[], draft: any[]) {
+  const qty: Record<string, string> = {}, nama: Record<string, string> = {}, pecahan: Record<number, number[]> = {}
+  sumber.forEach((_, i) => { qty[i] = '' })
+  for (const d of draft) {
+    const sama = (l: SrcLine) => (l.material_id || null) === (d.material_id || null) && (l.product_id || null) === (d.product_id || null)
+    let i = sumber.findIndex((l) => sama(l) && (l.batch_number || '') === (d.batch_number || ''))
+    if (i < 0) i = sumber.findIndex(sama)
+    if (i < 0) continue
+    let k = String(i)
+    if (qty[k] !== '') {
+      const n = (pecahan[i] || []).length + 1
+      pecahan[i] = [...(pecahan[i] || []), n]
+      k = `${i}.${n}`
+    }
+    qty[k] = String(d.quantity)
+    nama[k] = d.item_name
+  }
+  return { qty, nama, pecahan }
+}
+
 export default function StockTransferForm() {
   const navigate = useNavigate()
   const [params] = useSearchParams()
@@ -34,12 +59,14 @@ export default function StockTransferForm() {
   // bertanggal kemarin, supaya kartu stoknya cocok dengan catatan gudang.
   const [tanggal, setTanggal] = useState(new Date().toISOString().slice(0, 10))
   // qty[i] dalam satuan[i]; satuan kosong = satuan dasar barangnya.
-  const [qty, setQty] = useState<Record<number, string>>({})
-  const [satuan, setSatuan] = useState<Record<number, string>>({})
+  const [qty, setQty] = useState<Record<string, string>>({})
+  const [satuan, setSatuan] = useState<Record<string, string>>({})
   // Nama barang boleh diubah per baris, seperti di PO/Pembelian.
-  const [nama, setNama] = useState<Record<number, string>>({})
+  const [nama, setNama] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
   const [cari, setCari] = useState('')
+  /** Baris tambahan per baris sumber: barang dan batch sama, jumlahnya dibagi. */
+  const [pecahan, setPecahan] = useState<Record<number, number[]>>({})
 
   useEffect(() => {
     axiosInstance.get('/api/stock-transfers/sources', { params: ubahMode ? { abaikan: idUbah } : {} })
@@ -105,21 +132,13 @@ export default function StockTransferForm() {
   }, [srcKind, from])
 
   useEffect(() => {
-    setSatuan({}); setNama({}); sudahDialihkan.current = new Set()
+    setSatuan({}); setNama({}); setPecahan({}); sudahDialihkan.current = new Set()
     if (!src) { setQty({}); return }
     // Mode ubah: qty-nya dari DOKUMENNYA, bukan dari sisa sumbernya - kalau
     // diisi sisa, angka yang tadi diketik orang ikut tertimpa saat dibuka.
     if (ubahMode && isiAwal) {
-      const dari = new Map((isiAwal.lines || []).map((l: any) => [
-        `${l.material_id || ''}-${l.product_id || ''}`, l.quantity]))
-      setQty(Object.fromEntries(src.lines.map((l, i) => {
-        const ada = dari.get(`${l.material_id || ''}-${l.product_id || ''}`)
-        return [i, ada === undefined ? '' : String(ada)]
-      })))
-      const namaLama = new Map((isiAwal.lines || []).map((l: any) => [
-        `${l.material_id || ''}-${l.product_id || ''}`, l.item_name]))
-      setNama(Object.fromEntries(src.lines.map((l, i) => [i,
-        (namaLama.get(`${l.material_id || ''}-${l.product_id || ''}`) as string) ?? l.item_name])))
+      const isi = pasangDraft(src.lines, isiAwal.lines || [])
+      setQty(isi.qty); setNama(isi.nama); setPecahan(isi.pecahan)
       return
     }
     // Dari dokumen: jumlahnya sudah jelas, diisikan. Dari stok gudang: dikosongkan,
@@ -128,27 +147,40 @@ export default function StockTransferForm() {
     if (srcKind !== 'stok' && src.from_location_id) setFrom(String(src.from_location_id))
   }, [src, srcKind, ubahMode, isiAwal])
 
+  const semua: Baris[] = src ? src.lines.flatMap((l, i) => [
+    { l, i, k: String(i) }, ...(pecahan[i] || []).map((n) => ({ l, i, k: `${i}.${n}` }))]) : []
   // Disaring di tampilan saja: jumlah yang sudah diisi di baris tersembunyi tetap ikut tersimpan.
-  const cocok = (l: SrcLine, i: number) => {
-    const teks = `${l.item_code || ''} ${nama[i] ?? l.item_name} ${l.item_name} ${l.batch_number || ''}`.toLowerCase()
-    return cari.toLowerCase().split(/\s+/).every((k) => teks.includes(k))
+  const cocok = ({ l, k }: Baris) => {
+    const teks = `${l.item_code || ''} ${nama[k] ?? l.item_name} ${l.item_name} ${l.batch_number || ''}`.toLowerCase()
+    return cari.toLowerCase().split(/\s+/).every((x) => teks.includes(x))
   }
-  const terisi = src ? src.lines.filter((_, i) => Number(qty[i]) > 0).length : 0
+  const terisi = semua.filter((b) => Number(qty[b.k]) > 0).length
   useEffect(() => { setCari('') }, [srcKind, srcKey, from])
 
   const opsiSatuan = useSatuanBarang(src?.lines || [])
-  const opsiBaris = (i: number) => (src ? opsiSatuan[kunciSatuan(src.lines[i])] || [] : [])
-  const satuanBaris = (i: number) => satuan[i] || src?.lines[i]?.uom || ''
-  const faktorBaris = (i: number) => faktorSatuan(opsiBaris(i), satuanBaris(i))
-  const qtyDasar = (i: number) => (Number(qty[i]) || 0) * faktorBaris(i)
+  const opsiBaris = (b: Baris) => opsiSatuan[kunciSatuan(b.l)] || []
+  const satuanBaris = (b: Baris) => satuan[b.k] || b.l.uom || ''
+  const faktorBaris = (b: Baris) => faktorSatuan(opsiBaris(b), satuanBaris(b))
+  const qtyDasar = (b: Baris) => (Number(qty[b.k]) || 0) * faktorBaris(b)
+  const totalSumber = (i: number) => semua.filter((b) => b.i === i).reduce((n, b) => n + qtyDasar(b), 0)
   /** Ganti satuan: jumlah yang sudah terisi ikut dikonversi, artinya tetap sama. */
-  const gantiSatuan = (i: number, code: string) => {
-    const dasar = qtyDasar(i)
-    const f = faktorSatuan(opsiBaris(i), code)
-    setSatuan((s) => ({ ...s, [i]: code }))
-    if (qty[i] !== undefined && qty[i] !== '') {
-      setQty((q) => ({ ...q, [i]: String(Math.round((dasar / f) * 10000) / 10000) }))
+  const gantiSatuan = (b: Baris, code: string) => {
+    const dasar = qtyDasar(b)
+    const f = faktorSatuan(opsiBaris(b), code)
+    setSatuan((s) => ({ ...s, [b.k]: code }))
+    if (qty[b.k] !== undefined && qty[b.k] !== '') {
+      setQty((q) => ({ ...q, [b.k]: String(Math.round((dasar / f) * 10000) / 10000) }))
     }
+  }
+  const pecah = (b: Baris) => {
+    const n = Math.max(0, ...(pecahan[b.i] || [])) + 1
+    setPecahan((p) => ({ ...p, [b.i]: [...(p[b.i] || []), n] }))
+    setSatuan((s) => ({ ...s, [`${b.i}.${n}`]: satuanBaris(b) }))
+  }
+  const hapusPecahan = (b: Baris) => {
+    setPecahan((p) => ({ ...p, [b.i]: (p[b.i] || []).filter((n) => `${b.i}.${n}` !== b.k) }))
+    const buang = (o: Record<string, string>) => { const { [b.k]: _, ...sisa } = o; return sisa }
+    setQty(buang); setNama(buang); setSatuan(buang)
   }
   // Baris dari Permintaan Barang yang diminta dalam ROL: begitu pilihan satuannya
   // datang, isiannya dialihkan sekali ke ROL - sama dengan yang diminta.
@@ -158,10 +190,10 @@ export default function StockTransferForm() {
     src.lines.forEach((l, i) => {
       const eu = l.entered_uom
       const opsi = opsiSatuan[kunciSatuan(l)]
-      if (!eu || !opsi || sudahDialihkan.current.has(i) || satuan[i]) return
+      if (!eu || !opsi || sudahDialihkan.current.has(i) || satuan[String(i)]) return
       if (!opsi.some((o) => o.code.toLowerCase() === eu.toLowerCase())) return
       sudahDialihkan.current.add(i)
-      gantiSatuan(i, eu)
+      gantiSatuan({ l, i, k: String(i) }, eu)
     })
   }, [src, opsiSatuan]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -182,17 +214,18 @@ export default function StockTransferForm() {
   const submit = async () => {
     if (!src) return showError('Pilih sumber pemindahan')
     if (!from || !to) return showError('Pilih gudang/lokasi asal dan tujuan')
-    const lines = src.lines.map((l, i) => {
-      const dipilih = satuanBaris(i)
+    const lines = semua.map((b) => {
+      const { l, k } = b
+      const dipilih = satuanBaris(b)
       const lain = dipilih && dipilih.toLowerCase() !== (l.uom || '').toLowerCase()
       return {
-        ...l, item_name: (nama[i] ?? l.item_name).trim() || l.item_name,
-        quantity: qtyDasar(i),
-        ...(lain ? { entered_qty: Number(qty[i]) || 0, entered_uom: dipilih } : { entered_uom: undefined }),
+        ...l, item_name: (nama[k] ?? l.item_name).trim() || l.item_name,
+        quantity: qtyDasar(b),
+        ...(lain ? { entered_qty: Number(qty[k]) || 0, entered_uom: dipilih } : { entered_uom: undefined }),
       }
     }).filter((l) => l.quantity > 0)
     if (!lines.length) return showError('Isi qty minimal satu barang')
-    const lebih = src.lines.find((l, i) => qtyDasar(i) > l.quantity + 0.0001)
+    const lebih = src.lines.find((l, i) => totalSumber(i) > l.quantity + 0.0001)
     if (lebih) return showError(`${lebih.item_name}: maksimal ${lebih.quantity.toLocaleString('id-ID')} ${lebih.uom || ''}`)
     setBusy(true)
     try {
@@ -300,7 +333,7 @@ export default function StockTransferForm() {
             <input type="search" className={`${sel} max-w-md`} value={cari} onChange={(e) => setCari(e.target.value)}
                    placeholder="Cari kode, nama, atau batch..." aria-label="Cari barang" />
             <span className="text-xs text-gray-500 dark:text-gray-400">
-              {src.lines.filter(cocok).length} dari {src.lines.length} baris · {terisi} sudah diisi jumlahnya
+              {semua.filter(cocok).length} dari {semua.length} baris · {terisi} sudah diisi jumlahnya
             </span>
           </div>
         )}
@@ -312,16 +345,19 @@ export default function StockTransferForm() {
                 <th className="px-3 py-2 text-right text-xs font-medium text-gray-500 dark:text-gray-400">{srcKind === 'stok' ? 'Stok tersedia' : 'Diminta'}</th><th className="px-3 py-2 text-right text-xs font-medium text-gray-500 dark:text-gray-400">Dipindahkan</th><th className="px-3 py-2 text-left text-xs font-medium text-gray-500 dark:text-gray-400">Satuan</th>
               </tr></thead>
               <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
-                {!src.lines.some(cocok) && (
+                {!semua.some(cocok) && (
                   <tr><td colSpan={6} className="px-3 py-6 text-center text-gray-500 dark:text-gray-400">Tidak ada barang yang cocok di gudang atau dokumen ini.</td></tr>
                 )}
-                {src.lines.map((l, i) => cocok(l, i) && (
-                  <tr key={i}>
+                {semua.filter(cocok).map((b) => { const { l, i, k } = b; return (
+                  <tr key={k}>
                     <td className="min-w-[16rem] px-3 py-2">
                       {l.item_code && <p className="text-[11px] tabular-nums text-gray-500 dark:text-gray-400">{l.item_code}</p>}
                       <input className="w-full rounded-md border border-gray-300 px-2 py-1 text-sm text-gray-800 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200"
-                             value={nama[i] ?? l.item_name} aria-label="Nama barang"
-                             onChange={(e) => setNama((n) => ({ ...n, [i]: e.target.value }))} />
+                             value={nama[k] ?? l.item_name} aria-label="Nama barang"
+                             onChange={(e) => setNama((n) => ({ ...n, [k]: e.target.value }))} />
+                      {k === String(i)
+                        ? <button type="button" className="mt-1 text-xs text-primary-700 hover:underline dark:text-primary-300" onClick={() => pecah(b)}>+ Pecah baris</button>
+                        : <button type="button" className="mt-1 text-xs text-red-600 hover:underline dark:text-red-400" onClick={() => hapusPecahan(b)}>Hapus baris</button>}
                     </td>
                     <td className="px-3 py-2 text-gray-600 dark:text-gray-300">{l.batch_number || '-'}</td>
                     <td className="px-3 py-2 text-xs">
@@ -330,26 +366,32 @@ export default function StockTransferForm() {
                               title="Status ini ikut pindah ke gudang tujuan">{(l as any).stock_status}</span>
                       ) : <span className="text-gray-400">tersedia</span>}
                     </td>
-                    <td className="px-3 py-2 text-right tabular-nums">{l.quantity.toLocaleString('id-ID', { maximumFractionDigits: 4 })} {l.uom}</td>
+                    <td className="px-3 py-2 text-right tabular-nums">{k !== String(i) ? <span className="text-xs text-gray-400">bagian dari baris di atas</span> : <>
+                      {l.quantity.toLocaleString('id-ID', { maximumFractionDigits: 4 })} {l.uom}
+                      {!!pecahan[i]?.length && (
+                        <p className={`text-[11px] ${totalSumber(i) > l.quantity + 0.0001 ? 'text-red-600 dark:text-red-400' : 'text-gray-500 dark:text-gray-400'}`}>
+                          terisi {totalSumber(i).toLocaleString('id-ID', { maximumFractionDigits: 4 })} {l.uom}
+                        </p>
+                      )}</>}</td>
                     <td className="w-40 px-3 py-2">
-                      <NumberInput className="w-full rounded-md border border-gray-300 px-2 py-1 text-right dark:border-gray-600 dark:bg-gray-800" value={qty[i] ?? ''} onChange={(e: any) => setQty((q) => ({ ...q, [i]: e.target.value }))} />
-                      {faktorBaris(i) !== 1 && Number(qty[i]) > 0 && (
+                      <NumberInput className="w-full rounded-md border border-gray-300 px-2 py-1 text-right dark:border-gray-600 dark:bg-gray-800" value={qty[k] ?? ''} onChange={(e: any) => setQty((q) => ({ ...q, [k]: e.target.value }))} />
+                      {faktorBaris(b) !== 1 && Number(qty[k]) > 0 && (
                         <p className="mt-0.5 text-right text-[11px] text-gray-500 dark:text-gray-400">
-                          = {qtyDasar(i).toLocaleString('id-ID', { maximumFractionDigits: 4 })} {l.uom}
+                          = {qtyDasar(b).toLocaleString('id-ID', { maximumFractionDigits: 4 })} {l.uom}
                         </p>
                       )}
                     </td>
                     <td className="px-3 py-2 text-gray-600 dark:text-gray-300">
-                      {opsiBaris(i).length > 1 ? (
+                      {opsiBaris(b).length > 1 ? (
                         <select className="rounded-md border border-gray-300 px-1 py-1 text-sm dark:border-gray-600 dark:bg-gray-800 dark:text-white"
-                                value={satuanBaris(i)} onChange={(e) => gantiSatuan(i, e.target.value)}
+                                value={satuanBaris(b)} onChange={(e) => gantiSatuan(b, e.target.value)}
                                 aria-label={`Satuan ${l.item_name}`}>
-                          {opsiBaris(i).map((o) => <option key={o.code} value={o.code}>{o.code}</option>)}
+                          {opsiBaris(b).map((o) => <option key={o.code} value={o.code}>{o.code}</option>)}
                         </select>
                       ) : (l.uom || '-')}
                     </td>
                   </tr>
-                ))}
+                ) })}
               </tbody>
             </table>
           </div>
