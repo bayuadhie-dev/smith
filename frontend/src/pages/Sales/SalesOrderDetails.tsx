@@ -436,9 +436,6 @@ const SalesOrderDetails: React.FC = () => {
       {/* Documents Section */}
       <div className="bg-white dark:bg-gray-800 shadow rounded-lg p-6">
         <h2 className="text-lg font-medium text-gray-900 dark:text-white mb-1">Documents</h2>
-        <p className="text-sm text-gray-500 dark:text-gray-400 mb-4">
-          Ini satu-satunya jalur pengiriman barang untuk SO ini. Generate akan mengirim seluruh sisa qty yang belum terkirim (lihat kolom "Terkirim" di atas) dan otomatis memotong stok gudang (FIFO) begitu dibuat.
-        </p>
         <div className="space-y-4">
           <div>
             <label className="mb-2 block text-sm font-medium text-gray-500 dark:text-gray-400">Cetak Pesanan Penjualan</label>
@@ -495,13 +492,9 @@ const SalesOrderDetails: React.FC = () => {
             />
           </div>
           <div>
-            <label className="text-sm font-medium text-gray-500 dark:text-gray-400 block mb-2">Surat Jalan (Delivery Note)</label>
-            <DocumentGenerateButton
-              transactionType="sales_order"
-              transactionId={order.id}
-              transactionNumber={order.order_number}
-              label="Generate Surat Jalan"
-            />
+            <label className="text-sm font-medium text-gray-500 dark:text-gray-400 block mb-2">Surat Jalan</label>
+            <p className="mb-2 text-xs text-gray-400">Dibuat di menu Surat Jalan: stok terpotong dan HPP terjurnal saat disimpan, lalu dicetak dari sana.</p>
+            <Link className="btn-secondary inline-flex" to="/app/shipping/orders/new">Buat Surat Jalan</Link>
           </div>
         </div>
       </div>

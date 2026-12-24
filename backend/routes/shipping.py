@@ -713,6 +713,9 @@ def update_shipping_order(order_id):
     try:
         order = db.session.get(ShippingOrder, order_id) or abort(404)
         data = request.get_json()
+        # Cancelling returns stock and reverses the journal, so it only goes through /status.
+        if data.get('status') != order.status and 'cancelled' in (data.get('status'), order.status) and 'status' in data:
+            return jsonify({'error': 'Pakai tombol Batalkan surat jalan; surat jalan yang sudah batal tidak bisa diaktifkan lagi'}), 400
         
         # Update order fields
         if 'customer_id' in data:
@@ -755,7 +758,7 @@ def update_shipping_order(order_id):
         order.updated_at = get_local_now()
         
         db.session.commit()
-        if data['status'] == 'delivered':
+        if data.get('status') == 'delivered':
             try:
                 from utils.notify_events import notify_shipment_delivered
                 notify_shipment_delivered(order)
@@ -773,17 +776,11 @@ def delete_shipping_order(order_id):
     try:
         order = db.session.get(ShippingOrder, order_id) or abort(404)
         
-        # Check if order can be deleted (not shipped yet)
-        if order.status in ['shipped', 'delivered']:
-            return jsonify(error_response('api.error', error_code=400)), 400
+        # Only a cancelled one: cancelling is what returns the stock and the journal.
+        if order.status != 'cancelled':
+            return jsonify({'error': 'Batalkan surat jalannya dulu, supaya stok dan jurnalnya kembali'}), 400
         
-        # Delete related items first
-        ShippingItem.query.filter_by(shipping_order_id=order_id).delete()
-        
-        # Delete tracking records
-        DeliveryTracking.query.filter_by(shipping_order_id=order_id).delete()
-        
-        # Delete the order
+        # Items and tracking go with it (cascade)
         db.session.delete(order)
         db.session.commit()
         
@@ -1039,6 +1036,13 @@ def update_shipping_status(order_id):
             return jsonify({'error': 'Status "shipped" diset lewat proses pengiriman (memotong stok dan menjurnal), bukan dari sini'}), 400
         if new not in ALLOWED_STATUS_MOVES.get(order.status, set()):
             return jsonify({'error': f'Tidak bisa mengubah status dari {order.status} ke {new}'}), 400
+        if new == 'cancelled':
+            from utils.shipment_cancel import ShipmentCancelError, cancel_shipment
+            try:
+                cancel_shipment(order.id, int(get_jwt_identity()), (request.get_json() or {}).get('reason'))
+            except ShipmentCancelError as e:
+                db.session.rollback()
+                return jsonify({'error': str(e)}), 400
         order.status = new
         now = get_local_now()
         if new == 'delivered':

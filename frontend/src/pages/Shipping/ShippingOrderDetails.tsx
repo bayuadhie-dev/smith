@@ -261,6 +261,7 @@ const ShippingOrderDetails: React.FC = () => {
   };
 
   const updateOrderStatus = async (newStatus: string) => {
+    if (newStatus === 'cancelled' && !(await confirmDialog('Batalkan surat jalan ini? Stoknya kembali ke batch asal dan jurnal HPP-nya dibalik.'))) return;
     try {
       const response = await fetch(getApiURL(`/api/shipping/orders/${id}/status`), {
         method: 'PUT',
@@ -274,7 +275,7 @@ const ShippingOrderDetails: React.FC = () => {
       if (response.ok) {
         fetchOrderDetails();
       } else {
-        showError('Failed to update order status');
+        showError((await response.json().catch(() => null))?.error || 'Status gagal diubah');
       }
     } catch (error) {
       showError('Error updating order status');
@@ -282,7 +283,7 @@ const ShippingOrderDetails: React.FC = () => {
   };
 
   const deleteOrder = async () => {
-    if (!(await confirmDialog('Are you sure you want to delete this shipping order?'))) return;
+    if (!(await confirmDialog('Hapus surat jalan yang sudah dibatalkan ini?'))) return;
 
     try {
       const response = await fetch(getApiURL(`/api/shipping/orders/${id}`), {
@@ -295,7 +296,7 @@ const ShippingOrderDetails: React.FC = () => {
       if (response.ok) {
         navigate('/app/shipping/orders');
       } else {
-        showError('Failed to delete shipping order');
+        showError((await response.json().catch(() => null))?.error || 'Surat jalan gagal dihapus');
       }
     } catch (error) {
       showError('Error deleting shipping order');
@@ -440,12 +441,15 @@ const ShippingOrderDetails: React.FC = () => {
             >
               <Edit className="h-4 w-4" />
             </Link>
-            <button
-              onClick={deleteOrder}
-              className="px-3 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 focus:ring-2 focus:ring-red-500 focus:ring-offset-2"
-            >
-              <Trash2 className="h-4 w-4" />
-            </button>
+            {order.status === 'cancelled' && (
+              <button
+                onClick={deleteOrder}
+                title="Hapus surat jalan"
+                className="px-3 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 focus:ring-2 focus:ring-red-500 focus:ring-offset-2"
+              >
+                <Trash2 className="h-4 w-4" />
+              </button>
+            )}
           </div>
         </div>
       </div>

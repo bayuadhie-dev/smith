@@ -5,7 +5,7 @@ import { toast } from 'react-hot-toast';
 import PurchaseInvoicePrintDialog from './PurchaseInvoicePrintDialog';
 
 interface DocumentGenerateButtonProps {
-  transactionType: 'proforma' | 'quotation' | 'invoice_kwitansi' | 'sales_order' | 'sales_order_print' | 'sales_order_produksi' | 'work_order' | 'purchase_order' | 'invoice' | 'purchase_invoice' | 'three_way_match' | 'payment' | 'shipping_order' | 'grn' | 'purchase_requisition' | 'reimbursement' | 'material_issue' | 'stock_transfer';
+  transactionType: 'proforma' | 'quotation' | 'invoice_kwitansi' | 'sales_order_print' | 'sales_order_produksi' | 'work_order' | 'purchase_order' | 'invoice' | 'purchase_invoice' | 'three_way_match' | 'payment' | 'shipping_order' | 'grn' | 'purchase_requisition' | 'reimbursement' | 'material_issue' | 'stock_transfer';
   transactionId: number;
   transactionNumber: string;
   label?: string;
@@ -31,10 +31,6 @@ export default function DocumentGenerateButton({
 
   const getDocumentType = () => {
     switch (transactionType) {
-      case 'sales_order':
-        return { type: 'Surat Jalan', endpoint: 'generate-from-sales-order' };
-      // Beda dengan di atas: yang ini mencetak pesanannya sendiri, bukan
-      // membuat surat jalan dari pesanan itu.
       case 'sales_order_print':
         return { type: 'Pesanan Penjualan', endpoint: 'generate-sales-order' };
       case 'proforma':
