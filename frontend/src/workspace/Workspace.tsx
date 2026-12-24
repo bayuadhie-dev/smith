@@ -15,6 +15,7 @@ import TabBar from './TabBar'
 import { TabActiveContext } from '../components/ui/BreadcrumbTrail'
 import TabRouter, { tabNavs } from './TabRouter'
 import { useWorkspace, type TabState } from './WorkspaceContext'
+import { useItemsWatch } from '../utils/itemsChanged'
 
 installClickTracker()
 installCancelGuard()
@@ -89,6 +90,7 @@ function TabPane({ tab, active, onNav }: { tab: TabState; active: boolean; onNav
 }
 
 export default function Workspace({ visible }: { visible: boolean }) {
+  useItemsWatch()
   const ws = useWorkspace()
   const { state } = ws
   const location = useLocation()

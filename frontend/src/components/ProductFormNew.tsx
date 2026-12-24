@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { reloadList, useItemsChanged } from '../utils/itemsChanged';
 import { useNavigate } from 'react-router-dom';
 import { useLanguage } from '../contexts/LanguageContext';
 import axiosInstance from '../utils/axiosConfig';
@@ -144,6 +145,8 @@ const ProductFormNew: React.FC<ProductFormNewProps> = ({ product, onSave, onCanc
       .then((r) => setAllProducts((r.data?.products || []).map((x: any) => ({ id: x.id, name: `${x.kode_produk} - ${x.nama_produk}` }))))
       .catch(() => setAllProducts([]));
   }, []);
+
+  useItemsChanged(() => reloadList('/api/products-new/?per_page=2000', (d) => setAllProducts((d.products || []).map((x: any) => ({ id: x.id, name: `${x.kode_produk} - ${x.nama_produk}` })))));
 
   // Fetch machines for dropdown
   useEffect(() => {

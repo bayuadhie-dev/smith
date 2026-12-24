@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { reloadList, useItemsChanged } from '../../utils/itemsChanged';
 import { useNavigate } from 'react-router-dom';
 import axiosInstance from '../../utils/axiosConfig';
 import SearchableSelect from '../../components/SearchableSelect';
@@ -108,6 +109,9 @@ const MonthlyProductionPlan: React.FC = () => {
   useEffect(() => {
     fetchData();
   }, [currentYear, currentMonth]);
+
+  // Items added while this form is open can be picked right away.
+  useItemsChanged(() => reloadList('/api/products-new/?per_page=1000', (d) => setProducts((d.products || []).map((p: any) => ({ id: p.id, code: p.kode_produk || p.code, name: p.nama_produk || p.name, packs_per_karton: p.pack_per_karton || p.isi_karton })))));
 
   const fetchData = async () => {
     try {

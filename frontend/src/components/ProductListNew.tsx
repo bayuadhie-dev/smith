@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useItemsChanged } from '../utils/itemsChanged';
 import { useLanguage } from '../contexts/LanguageContext';
 import { Link } from 'react-router-dom';
 import { confirmDialog, showError, showSuccess } from './ui';
@@ -119,6 +120,9 @@ const ProductListNew: React.FC<ProductListNewProps> = ({ onEdit, onView, onAdd, 
   useEffect(() => {
     fetchProducts();
   }, [currentPage, searchTerm, filters]);
+
+  // Items added while this screen is open show up right away.
+  useItemsChanged(() => fetchProducts());
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();

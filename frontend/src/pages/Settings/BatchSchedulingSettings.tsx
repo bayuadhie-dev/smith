@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import { reloadList, useItemsChanged } from '../../utils/itemsChanged';
 import axiosInstance from '../../utils/axiosConfig';
 import SearchableSelect from '../../components/SearchableSelect';
 import { confirmDialog } from '../../components/ui';
@@ -169,6 +170,9 @@ const RecipeTab: React.FC = () => {
   }, []);
 
   useEffect(() => { load(); }, [load]);
+
+  // Items added while this form is open can be picked right away.
+  useItemsChanged(() => reloadList('/api/products?status=active&per_page=1000', (d) => setProducts(d.products || [])));
 
   const machineHasNumber = (id: number | null) => {
     if (!id) return true;

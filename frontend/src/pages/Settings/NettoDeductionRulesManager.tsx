@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { reloadList, useItemsChanged } from '../../utils/itemsChanged';
 import {
   PlusIcon,
   PencilSquareIcon,
@@ -49,6 +50,9 @@ export default function NettoDeductionRulesManager() {
   useEffect(() => {
     fetchRules();
   }, []);
+
+  // Items added while this screen is open show up right away.
+  useItemsChanged(() => reloadList('/api/config/netto-deductions', (d) => setProducts(d.products || [])));
 
   const fetchRules = async () => {
     try {

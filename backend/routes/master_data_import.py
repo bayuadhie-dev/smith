@@ -45,6 +45,14 @@ AKUN_KEYS = ('gl_persediaan', 'gl_hpp', 'gl_barang_terkirim', 'gl_pembelian_belu
              'gl_penjualan', 'gl_diskon_penjualan', 'gl_retur_penjualan', 'gl_retur_pembelian')
 
 
+@master_data_import_bp.route('/items-version', methods=['GET'])
+@jwt_required()
+def get_items_version():
+    """Lets open screens notice that items changed. Holds no item data, so any signed-in user may ask."""
+    from utils.items_version import items_version
+    return jsonify({'version': items_version()}), 200
+
+
 @master_data_import_bp.route('/import-items', methods=['POST'])
 @jwt_required()
 @require_permission('products.create')

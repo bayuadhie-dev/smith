@@ -28,6 +28,7 @@
  */
 import { faktorSatuan, kunciSatuan, useSatuanBarang } from '../../hooks/useSatuanBarang'
 import { useEffect, useMemo, useState } from 'react'
+import { reloadList, useItemsChanged } from '../../utils/itemsChanged';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { MagnifyingGlassIcon, TrashIcon } from '@heroicons/react/24/outline'
 import axiosInstance from '../../utils/axiosConfig'
@@ -111,6 +112,9 @@ export default function MaterialIssueForm() {
       .catch(() => showError('Daftar barang dan gudang gagal dimuat'))
       .finally(() => setMemuat(false))
   }, [])
+
+  // Items added while this screen is open show up right away.
+  useItemsChanged(() => reloadList('/api/production/material-issues/pilihan', (d) => setBahan(d.materials || [])));
 
   // Nomornya kelihatan sejak formulirnya dibuka dan ikut periode tanggalnya.
   // Dalam mode ubah nomornya sudah ada - tidak boleh ditimpa nomor berikutnya.

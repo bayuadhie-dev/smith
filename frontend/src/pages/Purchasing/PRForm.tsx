@@ -1,6 +1,7 @@
 import { PendingAttachments, uploadAttachments } from '../../components/AttachmentsPanel'
 import { useDraftState, useClearTabDrafts } from '../../workspace/drafts'
 import { useState, useEffect, useRef } from 'react';
+import { reloadList, useItemsChanged } from '../../utils/itemsChanged';
 import { Link, useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import axiosInstance from '../../utils/axiosConfig';
 import {
@@ -148,6 +149,9 @@ export default function PRForm() {
       .then((r) => setMaterials((r.data.materials || []).filter((m: any) => m.is_active !== false)))
       .catch(() => setMaterials([]));
   }, []);
+  // Items added while this form is open can be picked right away.
+  useItemsChanged(() => reloadList('/api/materials/?per_page=2000', (d) => setMaterials((d.materials || []).filter((m: any) => m.is_active !== false))));
+
   const materialOf = (it: { item_code: string; item_name: string }) =>
     materials.find((m) => it.item_code && m.code === it.item_code) ||
     materials.find((m) => it.item_name.trim() && m.name.toLowerCase() === it.item_name.trim().toLowerCase());

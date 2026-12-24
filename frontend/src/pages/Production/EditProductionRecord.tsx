@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { reloadList, useItemsChanged } from '../../utils/itemsChanged';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { ArrowLeftIcon, CheckCircleIcon, ClockIcon, PlusIcon, TrashIcon, CogIcon, UserIcon, CubeIcon, PaintBrushIcon, EllipsisHorizontalCircleIcon } from '@heroicons/react/24/outline';
 import axiosInstance from '../../utils/axiosConfig';
@@ -304,6 +305,9 @@ export default function EditProductionRecord() {
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
+
+  // Items added while this form is open can be picked right away.
+  useItemsChanged(() => reloadList('/api/products?status=active&per_page=500', (d) => setProducts(d.products || [])));
 
   const fetchData = async () => {
     try {

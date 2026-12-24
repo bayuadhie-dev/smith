@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react'
+import { useItemsChanged } from '../../utils/itemsChanged';
 import { useNavigate, Link } from 'react-router-dom'
 import {
   ArrowLeftIcon,
@@ -67,6 +68,9 @@ export default function AddProductToInventory() {
       setShowProductDropdown(false)
     }
   }, [searchProduct, products])
+
+  // Items added while this form is open can be picked right away.
+  useItemsChanged(() => fetchProducts());
 
   const fetchProducts = async () => {
     try {

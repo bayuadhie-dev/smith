@@ -18,6 +18,7 @@ import BomItemsGrid from './BomItemsGrid';
 import { batchLabel, batchPacks, BomLine, Catalog, CatalogItem, costOf, emptyLine, hasItem, isBlank, lineErrors, priceOf } from './bomGrid';
 import { useBolehLihatHarga } from '../../hooks/useBolehLihatHarga';
 import { showSuccess } from '../../components/ui';
+import { useItemsChanged } from '../../utils/itemsChanged';
 import NumberInput from '../../components/ui/NumberInput'
 import { getApiURL } from '../../utils/apiConfig'
 interface Product {
@@ -110,6 +111,8 @@ const BOMForm: React.FC = () => {
       generateBOMNumber();
     }
   }, [id, copyFrom]);
+
+  useItemsChanged(() => { fetchProducts(); fetchMaterials(); });
 
   const fetchProducts = async () => {
     try {

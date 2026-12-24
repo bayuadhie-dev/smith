@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { reloadList, useItemsChanged } from '../../utils/itemsChanged';
 import { parseDisplayNumber } from '../../utils/numberFormat'
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { ArrowLeftIcon, PlusIcon, TrashIcon, PencilIcon, ArrowPathIcon, CheckCircleIcon, ExclamationTriangleIcon } from '@heroicons/react/24/outline';
@@ -83,6 +84,9 @@ export default function WorkOrderBOMEdit() {
   useEffect(() => {
     fetchData();
   }, [workOrderId]);
+
+  // Items added while this form is open can be picked right away.
+  useItemsChanged(() => reloadList('/api/materials?per_page=5000', (d) => setMaterials(d.materials || [])));
 
   const fetchData = async () => {
     try {

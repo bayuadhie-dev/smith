@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useItemsChanged } from '../../utils/itemsChanged';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useLanguage } from '../../contexts/LanguageContext';
 import axiosInstance from '../../utils/axiosConfig';
@@ -135,6 +136,9 @@ const InvoiceForm: React.FC = () => {
       console.error('Failed to fetch sales orders:', error);
     }
   };
+
+  // Items added while this form is open can be picked right away.
+  useItemsChanged(() => fetchProducts());
 
   const fetchProducts = async () => {
     try {

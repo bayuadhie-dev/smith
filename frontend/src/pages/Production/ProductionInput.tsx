@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { reloadList, useItemsChanged } from '../../utils/itemsChanged';
 import { useLanguage } from '../../contexts/LanguageContext';
 import SearchableSelect from '../../components/SearchableSelect';
 import {
@@ -170,6 +171,9 @@ const ProductionInput: React.FC = () => {
       .catch(() => setScheduledBatches([]))
       .finally(() => setLoadingBatches(false));
   }, [formData.machine_id, formData.production_date, formData.shift]);
+
+  // Items added while this screen is open show up right away.
+  useItemsChanged(() => reloadList('/api/production-input/products/active', (d) => setProducts(d.products || [])));
 
   const fetchMasterData = async () => {
     try {

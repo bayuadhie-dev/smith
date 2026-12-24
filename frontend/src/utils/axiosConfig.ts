@@ -2,6 +2,7 @@ import { getBaseURL as sumberAlamatApi } from './apiConfig'
 import { renewIfNeeded } from './sessionToken';
 import axios from 'axios';
 import { startRequest, finishRequest } from './netActivity';
+import { announceItemChange } from './itemsChanged';
 
 declare module 'axios' {
   export interface AxiosRequestConfig {
@@ -48,6 +49,7 @@ axiosInstance.interceptors.request.use(
 axiosInstance.interceptors.response.use(
   (response) => {
     if (!response.config?.diam) finishRequest();
+    announceItemChange(response.config?.method, response.config?.url);
     return response;
   },
   (error) => {

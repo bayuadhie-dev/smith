@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useItemsChanged } from '../../utils/itemsChanged';
 import { useBolehLihatHarga } from '../../hooks/useBolehLihatHarga';
 import { Link, useNavigate } from 'react-router-dom';
 import { useLanguage } from '../../contexts/LanguageContext';
@@ -70,6 +71,9 @@ const MaterialsList: React.FC = () => {
     { value: 'chemical_materials', label: 'Bahan kimia' },
     { value: 'packaging_materials', label: 'Bahan kemas' }
   ];
+
+  // Items added while this form is open can be picked right away.
+  useItemsChanged(() => fetchMaterials());
 
   const fetchMaterials = async () => {
     try {

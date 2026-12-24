@@ -11,6 +11,7 @@ from utils.calculations import (
     calculate_packaging_structure, convert_uom, NONWOVEN_CATEGORIES
 )
 from utils.timezone import get_local_now, get_local_today
+from utils.items_version import items_version
 from utils.master_data_usage import get_usage
 import redis
 import os
@@ -156,7 +157,7 @@ def get_products():
         is_active = request.args.get('is_active', type=bool)
         
         # Try cache
-        cache_key = f'products_list_page{page}_per{per_page}_all{all_products}_search{search}_cat{category_id or "none"}_type{material_type or "none"}_active{is_active or "all"}'
+        cache_key = f'products_list_page{page}_per{per_page}_all{all_products}_search{search}_cat{category_id or "none"}_type{material_type or "none"}_active{is_active or "all"}_v{items_version()}'
         try:
             redis_url = os.getenv('REDIS_URL', 'redis://localhost:6379/0')
             r = redis.from_url(redis_url)

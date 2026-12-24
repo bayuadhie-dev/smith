@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { reloadList, useItemsChanged } from '../../utils/itemsChanged';
 import NumberInput from '../../components/ui/NumberInput'
 import { useNavigate } from 'react-router-dom'
 import axiosInstance from '../../utils/axiosConfig'
@@ -62,6 +63,9 @@ export default function ImportCustomerPOModal({ onClose }: { onClose: () => void
       .then((r) => setSemuaProduk(r.data.products || []))
       .catch(() => { /* pemilihnya tetap jalan lewat pencarian */ })
   }, [dokumen.length])
+
+  // Items added while this screen is open show up right away.
+  useItemsChanged(() => { if (dokumen.length) reloadList('/api/sales/orders/import-po/products', (d) => setSemuaProduk(d.products || [])); });
 
   const upload = async (files: FileList) => {
     const total = Array.from(files).reduce((a, f) => a + f.size, 0)

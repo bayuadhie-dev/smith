@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
+import { reloadList, toPickerProduct, useItemsChanged } from '../../utils/itemsChanged';
 import { useParams, useNavigate, Link, Navigate } from 'react-router-dom';
 import { ArrowLeftIcon, CheckCircleIcon, ClockIcon, CogIcon, UserIcon, CubeIcon, PaintBrushIcon, EllipsisHorizontalCircleIcon, PlusIcon, TrashIcon, ExclamationTriangleIcon, WrenchScrewdriverIcon } from '@heroicons/react/24/outline';
 import axiosInstance from '../../utils/axiosConfig';
@@ -775,6 +776,9 @@ export default function WorkOrderProductionInput() {
       setRosteredOperators([]);
     }
   };
+
+  // Items added while this form is open can be picked right away.
+  useItemsChanged(() => reloadList('/api/products-new/?per_page=1000', (d) => setProducts((d.products || []).map(toPickerProduct))));
 
   const fetchData = async () => {
     try {

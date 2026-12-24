@@ -1,5 +1,6 @@
 import { PendingAttachments, uploadAttachments } from '../../components/AttachmentsPanel'
 import React, { useEffect, useMemo, useState } from 'react'
+import { reloadList, toPickerProduct, useItemsChanged } from '../../utils/itemsChanged';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import axiosInstance from '../../utils/axiosConfig'
@@ -87,6 +88,11 @@ export default function SalesInvoiceFormNew() {
 
   /** Tanpa Sales Order dan tanpa Surat Jalan, nomor batch jadi satu-satunya jejak ketelusuran. */
   const butuhBatch = !soId && picked.length === 0
+
+  // Items added while this form is open can be picked right away.
+  useItemsChanged(() => reloadList('/api/products-new/?per_page=1000', (d) => setProducts((d.products || []).map((p: any) => ({
+    ...toPickerProduct(p), uom: p.satuan || p.primary_uom || '', secondary_uom: p.secondary_uom || '', price: Number(p.harga_jual || p.price || 0),
+  })))));
 
   useEffect(() => {
     axiosInstance.get('/api/sales/customers?per_page=1000').then((r) => setCustomers(r.data?.customers || [])).catch(() => {})

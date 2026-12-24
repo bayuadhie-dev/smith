@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { reloadList, useItemsChanged } from '../../utils/itemsChanged';
 import { PlusIcon, AdjustmentsHorizontalIcon, ClockIcon, MagnifyingGlassIcon } from '@heroicons/react/24/outline';
 import axiosInstance from '../../utils/axiosConfig';
 import { useLanguage } from '../../contexts/LanguageContext';
@@ -59,6 +60,9 @@ const MaterialStockManagement: React.FC = () => {
     loadMaterials();
     loadLocations();
   }, []);
+
+  // Items added while this screen is open show up right away.
+  useItemsChanged(() => reloadList('/api/materials/inventory', (d) => setMaterials(d.materials || [])));
 
   const loadMaterials = async () => {
     try {

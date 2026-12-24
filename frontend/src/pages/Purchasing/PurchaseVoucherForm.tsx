@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react'
+import { reloadList, useItemsChanged } from '../../utils/itemsChanged';
 import { useNavigate } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import axiosInstance from '../../utils/axiosConfig'
@@ -62,6 +63,9 @@ export default function PurchaseVoucherForm() {
       .then((r) => setCari(r.data.barang || []))
       .catch(() => undefined)
   }, [])
+
+  // Items added while this screen is open show up right away.
+  useItemsChanged(() => reloadList('/api/purchase-vouchers/barang', (d) => setCari(d.barang || [])));
 
   const ubah = (kunci: number, patch: Partial<Baris>) =>
     setBaris((p) => p.map((b) => (b.kunci === kunci ? { ...b, ...patch } : b)))

@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { reloadList, toPickerProduct, useItemsChanged } from '../../utils/itemsChanged';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { ArrowLeftIcon, CheckIcon } from '@heroicons/react/24/outline';
 import axiosInstance from '../../utils/axiosConfig';
@@ -80,6 +81,9 @@ export default function WorkOrderEdit() {
   const machineOptions = eligibleMachineIds && eligibleMachineIds.length > 0
     ? machines.filter(m => eligibleMachineIds.includes(m.id))
     : machines;
+
+  // Items added while this form is open can be picked right away.
+  useItemsChanged(() => reloadList('/api/products-new/?per_page=1000', (d) => setProducts((d.products || []).map(toPickerProduct))));
 
   const fetchData = async () => {
     try {

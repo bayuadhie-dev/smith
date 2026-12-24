@@ -1,5 +1,6 @@
 import { PendingAttachments, uploadAttachments } from '../../components/AttachmentsPanel'
 import React, { useState, useEffect } from 'react'
+import { reloadList, useItemsChanged } from '../../utils/itemsChanged';
 import { useFormDraft } from '../../workspace/drafts'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useLanguage } from '../../contexts/LanguageContext';
@@ -181,6 +182,9 @@ const navigate = useNavigate()
       .then((r) => setSellable((r.data?.products || []).filter((p: any) => p.is_sellable !== false)))
       .catch(() => toast.error('Gagal memuat daftar produk'))
   }, [])
+
+  // Items added while this form is open can be picked right away.
+  useItemsChanged(() => reloadList('/api/products?all=true&is_active=true', (d) => setSellable((d.products || []).filter((p: any) => p.is_sellable !== false))));
 
   const fetchBOMProducts = async () => {
     try {

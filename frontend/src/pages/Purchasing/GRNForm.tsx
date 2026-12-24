@@ -1,5 +1,6 @@
 import { PendingAttachments, uploadAttachments } from '../../components/AttachmentsPanel'
 import { Fragment, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { reloadList, useItemsChanged } from '../../utils/itemsChanged';
 import { TabContext, clearTabDrafts, useDraftState } from '../../workspace/drafts'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { ArrowLeftIcon, ChevronDownIcon, ChevronUpIcon, ExclamationTriangleIcon } from '@heroicons/react/24/outline'
@@ -95,6 +96,9 @@ export default function GRNForm() {
         .catch(() => setMaterials([]))
     }
   }, [isEdit])
+
+  // Items added while this form is open can be picked right away.
+  useItemsChanged(() => { if (!isEdit) reloadList('/api/materials/?per_page=2000', (d) => setMaterials(d.materials || [])); });
 
   useEffect(() => {
     if (isEdit) return

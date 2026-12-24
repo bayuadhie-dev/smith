@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { useItemsChanged } from '../../utils/itemsChanged';
 import { Link } from 'react-router-dom';
 import { 
   PlusIcon, 
@@ -72,6 +73,9 @@ export default function RemainingStock() {
       setLoading(false);
     }
   };
+
+  // Items added while this screen is open show up right away.
+  useItemsChanged(() => fetchProducts());
 
   const fetchProducts = async () => {
     try {

@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react'
+import { reloadList, useItemsChanged } from '../../utils/itemsChanged';
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import axiosInstance from '../../utils/axiosConfig'
@@ -71,6 +72,14 @@ export default function ShippingOrderForm() {
       .then((r) => setOrders((r.data?.orders || []).filter((o: any) => !SHIPPABLE_EXCLUDED.includes(String(o.status || '').toLowerCase()))))
       .catch(() => setOrders([]))
   }, [])
+
+  // Items added while this form is open can be picked right away.
+  useItemsChanged(() => {
+    if (mode !== 'manual') return
+    reloadList('/api/products?status=active&per_page=2000', (d) => setProducts(d.products || d.items || []))
+    reloadList('/api/materials?per_page=2000', (d) => setMaterials(d.materials || d.items || []))
+    reloadList('/api/shipping/service-items', (d) => setServices(d.items || []))
+  });
 
   useEffect(() => {
     if (mode !== 'manual' || customers.length) return

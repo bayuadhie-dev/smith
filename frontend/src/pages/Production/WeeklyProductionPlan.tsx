@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { reloadList, toPickerProduct, useItemsChanged } from '../../utils/itemsChanged';
 import { useNavigate } from 'react-router-dom';
 import axiosInstance from '../../utils/axiosConfig';
 import SearchableSelect from '../../components/SearchableSelect';
@@ -193,6 +194,9 @@ const WeeklyProductionPlan: React.FC = () => {
 
     return dates;
   };
+
+  // Items added while this form is open can be picked right away.
+  useItemsChanged(() => reloadList('/api/products-new/?per_page=1000', (d) => setProducts((d.products || []).map(toPickerProduct))));
 
   const fetchData = async (dates?: Date[]) => {
     const effectiveDates = dates || weekDates;

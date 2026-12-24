@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import { reloadList, useItemsChanged } from '../../utils/itemsChanged'
 import toast from 'react-hot-toast'
 import { PlusIcon, ArrowPathIcon } from '@heroicons/react/24/outline'
 import axiosInstance from '../../utils/axiosConfig'
@@ -575,6 +576,8 @@ function RollForm({ roll, onClose, onSaved }: { roll: Roll | null; onClose: () =
     }).catch(() => undefined)
   }, [roll])
 
+  useItemsChanged(() => reloadList('/api/products?status=active&per_page=2000', (d) => setProduk(d.products || d.items || [])))
+
   const cone = useMemo(() => produk.find((p: any) => p.id === Number(f.product_id))?.cone_weight_kg, [produk, f.product_id])
   const usulBerat = useMemo(() => beratDariGramasi(f.gramasi_gsm, f.width_cm, f.length_m), [f.gramasi_gsm, f.width_cm, f.length_m])
   const usulMenit = useMemo(() => menitDariSpeed(f.length_m, f.speed_m_per_min), [f.length_m, f.speed_m_per_min])
@@ -778,6 +781,8 @@ function SlitForm({ roll, onClose, onSaved }: { roll: Roll; onClose: () => void;
       .then((r) => setMaterial(r.data?.materials || r.data?.items || []))
       .catch(() => setMaterial([]))
   }, [])
+
+  useItemsChanged(() => reloadList('/api/materials/?per_page=1000', (d) => setMaterial(d.materials || d.items || [])))
 
   const sisaAwal = roll.stock_remaining_kg ?? roll.net_weight_kg
   const totalPotongan = baris.reduce((s, b) => s + (Number(b.net) || 0), 0) + (Number(waste) || 0)
@@ -1002,6 +1007,8 @@ export function PemakaianForm({ onClose, onSaved }: { onClose: () => void; onSav
       .then((r) => setProduk(r.data?.products || r.data?.items || []))
       .catch(() => toast.error('Gagal memuat daftar kain'))
   }, [rolls.length, produk.length])
+
+  useItemsChanged(() => { reloadList(`${API}/meta`, (d) => setMeta(d || {})); if (produk.length) reloadList('/api/products?status=active&per_page=2000', (d) => setProduk(d.products || d.items || [])) })
 
   const totalBahan = bahan.reduce((a, b) => a + (Number(b.quantity) || 0), 0)
   const totalWaste = waste.reduce((a, b) => a + (Number(b.quantity) || 0), 0)

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { reloadList, useItemsChanged } from '../../utils/itemsChanged';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import axiosInstance from '../../utils/axiosConfig';
 import SearchableSelect from '../../components/SearchableSelect';
@@ -211,6 +212,9 @@ export default function SalesForecastGrid() {
       setProducts(res.data.products || res.data.items || []);
     }).catch(() => {});
   }, []);
+
+  // Items added while this form is open can be picked right away.
+  useItemsChanged(() => reloadList('/api/products?status=active&per_page=1000', (d) => setProducts(d.products || [])));
 
   const updateCell = (lineId: number, period: string, value: string) => {
     const num = value === '' ? 0 : parseFloat(value);

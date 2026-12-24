@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { reloadList, useItemsChanged } from '../../utils/itemsChanged';
 import { useNavigate, useParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import axiosInstance from '../../utils/axiosConfig';
@@ -95,6 +96,9 @@ const ProductionPlanningForm: React.FC = () => {
       fetchPlanData();
     }
   }, [id]);
+
+  // Items added while this form is open can be picked right away.
+  useItemsChanged(() => reloadList('/api/production-planning/production-plans/products', (d) => setProducts(d.products || [])));
 
   const fetchDropdownData = async () => {
     try {

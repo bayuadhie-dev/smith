@@ -1,4 +1,5 @@
 import { getBaseURL } from '../utils/apiConfig'
+import { announceItemChange } from '../utils/itemsChanged'
 import { createApi, fetchBaseQuery, BaseQueryFn, FetchArgs, FetchBaseQueryError } from '@reduxjs/toolkit/query/react'
 import type { RootState } from './index'
 
@@ -28,6 +29,7 @@ const baseQuery: BaseQueryFn<string | FetchArgs, unknown, FetchBaseQueryError> =
     // Dispatch custom event for session expiry
     window.dispatchEvent(new CustomEvent(SESSION_EXPIRED_EVENT));
   }
+  if (!result.error && typeof args !== 'string') announceItemChange(args.method, args.url);
   
   return result;
 };

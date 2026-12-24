@@ -11,6 +11,7 @@ import {
   TrashIcon
 } from '@heroicons/react/24/outline';
 import axiosInstance from '../../utils/axiosConfig';
+import { reloadList, useItemsChanged } from '../../utils/itemsChanged';
 import { PageHeader } from '../../components/ui/PageKit';
 import { formatRupiah } from '../../utils/currencyUtils';
 import { useLanguage } from '../../contexts/LanguageContext';
@@ -115,6 +116,11 @@ const BOMManagement: React.FC = () => {
   useEffect(() => {
     loadData();
   }, []);
+  // Only the item lists: reloading everything would close the rows the user has open.
+  useItemsChanged(() => {
+    reloadList('/api/products?per_page=1000', (d) => setProducts(d.products || []));
+    reloadList('/api/materials?per_page=1000', (d) => setMaterials(d.materials || []));
+  });
 
   const loadData = async () => {
     try {

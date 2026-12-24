@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { reloadList, toPickerProduct, useItemsChanged } from '../../utils/itemsChanged';
 import { useNavigate, useParams } from 'react-router-dom'
 import { ArrowLeftIcon, PlusIcon, TrashIcon } from '@heroicons/react/24/outline'
 import axiosInstance from '../../utils/axiosConfig'
@@ -38,6 +39,9 @@ export default function QuotationForm() {
   const satuan = useUomOptions()
   const isi = (k: keyof typeof kepala, v: any) => setKepala((s) => ({ ...s, [k]: v }))
   const ubah = (kunci: number, v: Partial<Baris>) => setBaris((s) => s.map((b) => (b.kunci === kunci ? { ...b, ...v } : b)))
+
+  // Items added while this form is open can be picked right away.
+  useItemsChanged(() => reloadList('/api/products-new/?per_page=1000', (d) => setBarang((d.products || []).map(toPickerProduct))));
 
   useEffect(() => {
     let batal = false

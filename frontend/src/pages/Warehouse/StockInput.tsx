@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useItemsChanged } from '../../utils/itemsChanged';
 import { useNavigate, Link } from 'react-router-dom';
 import { useLanguage } from '../../contexts/LanguageContext';
 import {
@@ -94,6 +95,9 @@ const StockInput: React.FC = () => {
       });
     generateReferenceNumber();
   }, []);
+
+  // Items added while this form is open can be picked right away.
+  useItemsChanged(() => { fetchProducts(); fetchMaterials(); });
 
   const fetchProducts = async () => {
     try {

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react'
+import { reloadList, useItemsChanged } from '../../utils/itemsChanged';
 import { useNavigate, useParams } from 'react-router-dom'
 import { useLanguage } from '../../contexts/LanguageContext';
 import { useForm } from 'react-hook-form'
@@ -112,6 +113,9 @@ const navigate = useNavigate()
       }
     }
   }, [selectedWorkOrderId, workOrders]);
+
+  // Items added while this form is open can be picked right away.
+  useItemsChanged(() => reloadList('/api/products?status=active&per_page=500', (d) => setProducts(d.products || [])));
 
   const loadFormData = async () => {
     try {
