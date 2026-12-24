@@ -17,6 +17,7 @@ import ForcePasswordChange from '../Auth/ForcePasswordChange'
 import SplashReveal from '../motion/SplashReveal'
 import TopProgress from '../ui/TopProgress'
 import ListFab from '../ui/ListFab'
+import UpdateNotice from '../ui/UpdateNotice'
 
 export default function Layout() {
   const [showShortcutsModal, setShowShortcutsModal] = useState(false)
@@ -119,6 +120,7 @@ export default function Layout() {
       <ForcePasswordChange />
       <TopProgress />
       <ListFab />
+      <UpdateNotice />
       {/* Skip Link for keyboard navigation */}
       <SkipLink href="#main-content" />
 
