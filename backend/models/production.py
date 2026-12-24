@@ -81,7 +81,8 @@ class BillOfMaterials(db.Model):
     # Relationships
     product = db.relationship('Product', back_populates='boms')
     output_material = db.relationship('Material', foreign_keys=[material_id])
-    items = db.relationship('BOMItem', back_populates='bom', cascade='all, delete-orphan')
+    items = db.relationship('BOMItem', back_populates='bom', cascade='all, delete-orphan',
+                            order_by='(BOMItem.line_number, BOMItem.id)')
     created_by_user = db.relationship('User', foreign_keys=[created_by])
     approved_by_user = db.relationship('User', foreign_keys=[approved_by])
     
