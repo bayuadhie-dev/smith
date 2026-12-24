@@ -72,3 +72,49 @@ def test_proforma_termasuk_dokumen_berharga():
     from utils.sembunyi_harga import DOKUMEN_BERHARGA, _JALUR_DOK_BUAT
     assert 'proforma_invoice' in DOKUMEN_BERHARGA
     assert _JALUR_DOK_BUAT.match('/api/documents/generate-proforma/7')
+
+
+def _daftar(client, headers):
+    r = client.get('/api/documents/proformas', headers=headers)
+    assert r.status_code == 200, r.get_json()
+    return r.get_json()['proformas']
+
+
+def test_daftar_mengikuti_invoice_dp(client, auth_headers, pesanan):
+    from datetime import date
+    from models.finance import Invoice
+    assert _daftar(client, auth_headers) == []
+    nomor = _cetak(client, auth_headers, pesanan, percent=30).get_json()['document_number']
+    [p] = _daftar(client, auth_headers)
+    assert (p['number'], p['percent'], p['billed_amount'], p['state']) == (nomor, 30, 86913000, 'no_invoice')
+    assert (p['sales_order_id'], p['order_number']) == (pesanan.id, pesanan.order_number)
+    date.fromisoformat(p['date'])
+
+    def faktur(nomor, dp):
+        inv = Invoice(invoice_number=nomor, invoice_type='sales', invoice_date=date.today(), status='sent',
+                      customer_id=pesanan.customer_id, sales_order_id=pesanan.id, is_down_payment=dp,
+                      total_amount=86913000, paid_amount=0)
+        db.session.add(inv)
+        db.session.commit()
+        return inv
+    faktur('INV-BIASA', False)      # an ordinary invoice does not settle a down payment proforma
+    assert _daftar(client, auth_headers)[0]['state'] == 'no_invoice'
+    dp = faktur('INV-DP-1', True)
+    assert _daftar(client, auth_headers)[0]['state'] == 'invoiced'
+    for dibayar, status in ((1000000, 'partly_paid'), (86913000, 'paid')):
+        dp.paid_amount = dibayar
+        db.session.commit()
+        assert _daftar(client, auth_headers)[0]['state'] == status
+    assert _daftar(client, auth_headers)[0]['invoice_numbers'] == ['INV-DP-1']
+    dp.status = 'cancelled'
+    db.session.commit()
+    assert _daftar(client, auth_headers)[0]['state'] == 'no_invoice'
+    pesanan.status = 'cancelled'
+    db.session.commit()
+    assert _daftar(client, auth_headers)[0]['state'] == 'order_cancelled'
+
+
+def test_nominal_di_daftar_disaring_tanpa_izin_harga(client, auth_headers, pesanan):
+    from utils.sembunyi_harga import saring
+    _cetak(client, auth_headers, pesanan, percent=30)
+    assert 'billed_amount' not in saring(_daftar(client, auth_headers))[0]

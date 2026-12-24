@@ -219,6 +219,7 @@ function SidebarContent({ collapsed = false, onToggleCollapse }: { collapsed?: b
             { name: 'Peluang Penjualan', href: '/app/sales/opportunities', icon: ChartBarIcon },
             { name: 'Penawaran Harga', href: '/app/sales/quotations', icon: DocumentTextIcon, permission: 'quotations' },
             { name: 'Pesanan Penjualan (SO)', href: '/app/sales/orders', icon: ClipboardDocumentListIcon, permission: 'sales_orders' },
+            { name: 'Proforma Invoice', description: 'Tagihan awal dan uang muka dari SO, tanpa jurnal', href: '/app/sales/proformas', icon: DocumentTextIcon, permission: 'documents' },
             { name: 'Surat Jalan', href: '/app/shipping/orders', icon: TruckIcon, permission: 'shipping' },
             { name: 'Faktur Penjualan', href: '/app/finance/invoices?scope=sales', icon: ReceiptPercentIcon, permission: 'invoices' },
             { name: 'Forecast Penjualan', href: '/app/sales/forecasts', icon: ChartPieIcon },

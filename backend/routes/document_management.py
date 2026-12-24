@@ -1303,6 +1303,14 @@ def generate_sales_order_print(so_id):
         return jsonify({'error': str(e)}), 500
 
 
+@document_bp.route('/proformas', methods=['GET'])
+@jwt_required()
+@require_permission('documents.view')
+def get_proformas():
+    from utils.document_generator import list_proformas
+    return jsonify({'proformas': list_proformas()}), 200
+
+
 @document_bp.route('/generate-proforma/<int:so_id>', methods=['POST'])
 @jwt_required()
 @require_permission('documents.create')

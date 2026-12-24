@@ -1318,6 +1318,49 @@ def generate_sales_order_document(so_id, user_id, untuk_produksi=False):
     return document
 
 
+def list_proformas():
+    """Every proforma with how far its billing went. Figures are the printed ones;
+    the billing state is read live from the order's invoices."""
+    from models.finance import Invoice
+    from models.sales import SalesOrder
+
+    docs = Document.query.filter_by(document_type='proforma_invoice').order_by(Document.id.desc()).all()
+    so_ids = [d.reference_id for d in docs if d.reference_id]
+    orders = {o.id: o for o in SalesOrder.query.filter(SalesOrder.id.in_(so_ids or [0]))}
+    invoices = {}
+    for inv in Invoice.query.filter(Invoice.sales_order_id.in_(so_ids or [0]), Invoice.invoice_type == 'sales',
+                                    Invoice.status != 'cancelled').order_by(Invoice.id):
+        invoices.setdefault(inv.sales_order_id, []).append(inv)
+
+    rows = []
+    for d in docs:
+        data = d.document_data or {}
+        so = orders.get(d.reference_id)
+        percent = float(data.get('down_payment_percent') or 0)
+        # A down payment proforma is settled by down payment invoices only.
+        related = [i for i in invoices.get(d.reference_id, []) if i.is_down_payment or not percent]
+        paid = sum(float(i.paid_amount or 0) for i in related)
+        total = sum(float(i.total_amount or 0) for i in related)
+        if not so or so.status == 'cancelled':
+            state = 'order_cancelled'
+        elif not related:
+            state = 'no_invoice'
+        elif paid >= total - 1:
+            state = 'paid'
+        else:
+            state = 'partly_paid' if paid > 0 else 'invoiced'
+        date = data.get('proforma_date') or ''
+        rows.append({
+            'id': d.id, 'number': d.document_number,
+            'date': '-'.join(reversed(date.split('-'))) if date else d.created_at.date().isoformat(),
+            'customer_name': data.get('customer_name'), 'customer_po_number': data.get('customer_po_number'),
+            'sales_order_id': d.reference_id if so else None, 'order_number': d.reference_number,
+            'percent': percent, 'billed_amount': float(data.get('billed_amount') or 0),
+            'state': state, 'invoice_numbers': [i.invoice_number for i in related],
+        })
+    return rows
+
+
 def generate_proforma_document(so_id, user_id, persen=0):
     """Proforma invoice from a sales order: no journal, receivable or tax invoice.
 
@@ -1362,6 +1405,8 @@ def generate_proforma_document(so_id, user_id, persen=0):
         'payment_terms': SYARAT_BAYAR.get(so.payment_terms or '', so.payment_terms or ''),
         'billed_label': f'Uang Muka {persen:g}%' if sebagian else 'Yang Ditagihkan',
         'billed_text': _rp(tagihan),
+        'billed_amount': tagihan,
+        'down_payment_percent': persen if sebagian else 0,
         'terbilang': (' '.join(_terbilang(tagihan).split()).capitalize() + ' rupiah') if tagihan >= 1 else 'Nol rupiah',
         'rekening_label': 'Pembayaran dapat ditransfer ke:' if rekening else '',
         'rekening': rekening,
