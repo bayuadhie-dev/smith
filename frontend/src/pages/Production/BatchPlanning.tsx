@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
+import NumberInput from '../../components/ui/NumberInput'
 import { Link, useSearchParams } from 'react-router-dom';
 import axiosInstance from '../../utils/axiosConfig';
 import RefreshCw from 'lucide-react/dist/esm/icons/refresh-cw'
@@ -381,8 +382,7 @@ const PapanBatch: React.FC<{ workOrderId: number; onClose: () => void; onSelesai
                       <tr key={b.kunci} className={lewat ? 'bg-amber-50 dark:bg-amber-900/10' : ''}>
                         <td className="px-3 py-2 text-gray-400">{i + 1}</td>
                         <td className="px-3 py-2 text-right">
-                          <input
-                            type="number"
+                          <NumberInput
                             value={b.planned_qty}
                             onChange={(e) => ubah(b.kunci, { planned_qty: parseFloat(e.target.value) || 0 })}
                             className="w-24 px-2 py-1 text-right border border-gray-300 dark:border-gray-600 rounded bg-white dark:bg-gray-900"

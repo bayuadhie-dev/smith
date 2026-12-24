@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { parseDisplayNumber } from '../../utils/numberFormat'
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { ArrowLeftIcon, PlusIcon, TrashIcon, PencilIcon, ArrowPathIcon, CheckCircleIcon, ExclamationTriangleIcon } from '@heroicons/react/24/outline';
 import axiosInstance from '../../utils/axiosConfig';
@@ -415,15 +416,14 @@ export default function WorkOrderBOMEdit() {
                     <td className="px-4 py-3 text-sm text-gray-600 dark:text-gray-300">{item.item_type || '-'}</td>
                     <td className="px-4 py-3 text-sm text-right">
                       {editingItem === item.id ? (
-                        <input
-                          type="number"
+                        <NumberInput
                           defaultValue={item.quantity_per_unit || item.quantity}
                           className="w-24 px-2 py-1 border rounded text-right"
                           onBlur={(e) => handleUpdateItem(item.id, { 
-                            quantity_per_unit: parseFloat(e.target.value),
+                            quantity_per_unit: parseFloat(parseDisplayNumber(e.target.value)) || 0,
                             modification_reason: 'Qty diubah dari lapangan'
                           })}
-                          step="0.0001"
+                          decimals={10}
                         />
                       ) : (
                         <span>{(item.quantity_per_unit || item.quantity || 0).toFixed(4)}</span>

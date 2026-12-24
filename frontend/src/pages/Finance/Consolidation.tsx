@@ -1,4 +1,6 @@
 import React, { useState, useEffect } from 'react'
+import NumberInput from '../../components/ui/NumberInput'
+import { parseDisplayNumber } from '../../utils/numberFormat'
 import { useLanguage } from '../../contexts/LanguageContext';
 import { formatRupiah } from '../../utils/currencyUtils';
 import {
@@ -452,12 +454,12 @@ const [consolidatedData, setConsolidatedData] = useState<ConsolidatedData[]>([])
                 const newEntity = {
                   entity_name: formData.get('entity_name'),
                   entity_type: formData.get('entity_type'),
-                  ownership_percentage: Number(formData.get('ownership_percentage')),
+                  ownership_percentage: Number(parseDisplayNumber(String(formData.get('ownership_percentage') || ''))),
                   functional_currency: formData.get('functional_currency'),
-                  revenue: Number(formData.get('revenue')) || 0,
-                  expenses: Number(formData.get('expenses')) || 0,
-                  assets: Number(formData.get('assets')) || 0,
-                  liabilities: Number(formData.get('liabilities')) || 0
+                  revenue: Number(parseDisplayNumber(String(formData.get('revenue') || ''))) || 0,
+                  expenses: Number(parseDisplayNumber(String(formData.get('expenses') || ''))) || 0,
+                  assets: Number(parseDisplayNumber(String(formData.get('assets') || ''))) || 0,
+                  liabilities: Number(parseDisplayNumber(String(formData.get('liabilities') || ''))) || 0
                 }
                 
                 const calculatedEquity = newEntity.assets - newEntity.liabilities
@@ -513,9 +515,8 @@ const [consolidatedData, setConsolidatedData] = useState<ConsolidatedData[]>([])
                   <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-2">
                     Ownership Percentage *
                   </label>
-                  <input 
+                  <NumberInput 
                     name="ownership_percentage"
-                    type="number" 
                     className="input w-full" 
                     placeholder="100"
                     min="0"
@@ -545,9 +546,8 @@ const [consolidatedData, setConsolidatedData] = useState<ConsolidatedData[]>([])
                     <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-2">
                       Revenue (IDR)
                     </label>
-                    <input 
+                    <NumberInput 
                       name="revenue"
-                      type="number" 
                       className="input w-full" 
                       placeholder="0"
                       min="0"
@@ -559,9 +559,8 @@ const [consolidatedData, setConsolidatedData] = useState<ConsolidatedData[]>([])
                     <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-2">
                       Expenses (IDR)
                     </label>
-                    <input 
+                    <NumberInput 
                       name="expenses"
-                      type="number" 
                       className="input w-full" 
                       placeholder="0"
                       min="0"
@@ -573,9 +572,8 @@ const [consolidatedData, setConsolidatedData] = useState<ConsolidatedData[]>([])
                     <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-2">
                       Total Assets (IDR)
                     </label>
-                    <input 
+                    <NumberInput 
                       name="assets"
-                      type="number" 
                       className="input w-full" 
                       placeholder="0"
                       min="0"
@@ -587,9 +585,8 @@ const [consolidatedData, setConsolidatedData] = useState<ConsolidatedData[]>([])
                     <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-2">
                       Total Liabilities (IDR)
                     </label>
-                    <input 
+                    <NumberInput 
                       name="liabilities"
-                      type="number" 
                       className="input w-full" 
                       placeholder="0"
                       min="0"

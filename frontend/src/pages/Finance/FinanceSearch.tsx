@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import NumberInput from '../../components/ui/NumberInput'
 import { useNavigate } from 'react-router-dom'
 import { MagnifyingGlassIcon, FunnelIcon, XMarkIcon } from '@heroicons/react/24/outline'
 import axiosInstance from '../../utils/axiosConfig'
@@ -118,8 +119,8 @@ const FinanceSearch: React.FC = () => {
               <div>
                 <label className="mb-1 block text-xs font-medium text-gray-500 dark:text-gray-400">Nilai (Rp) dari - sampai</label>
                 <div className="flex gap-1">
-                  <input type="number" className="input w-full" value={amountMin} onChange={(e) => setAmountMin(e.target.value)} placeholder="min" />
-                  <input type="number" className="input w-full" value={amountMax} onChange={(e) => setAmountMax(e.target.value)} placeholder="maks" />
+                  <NumberInput className="input w-full" value={amountMin} onChange={(e) => setAmountMin(e.target.value)} placeholder="min" />
+                  <NumberInput className="input w-full" value={amountMax} onChange={(e) => setAmountMax(e.target.value)} placeholder="maks" />
                 </div>
               </div>
             </div>

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import NumberInput from '../../components/ui/NumberInput'
 import { useNavigate } from 'react-router-dom'
 import axiosInstance from '../../utils/axiosConfig'
 import SearchableSelect from '../SearchableSelect'
@@ -337,7 +338,7 @@ export default function ImportCustomerPOModal({ onClose }: { onClose: () => void
                       </div>
                       <div>
                         <label className="text-xs text-gray-500 dark:text-gray-400">1 {p.uom} = berapa {p.chosen?.uom || 'satuan produk'}</label>
-                        <input className="input-field" type="number" min="0" step="any" value={p.factor} onChange={(e) => ubahPeta(i, { factor: e.target.value })} />
+                        <NumberInput className="input-field" min="0" value={p.factor} onChange={(e) => ubahPeta(i, { factor: e.target.value })} />
                       </div>
                     </div>
                   </div>

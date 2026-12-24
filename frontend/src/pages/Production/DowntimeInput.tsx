@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import NumberInput from '../../components/ui/NumberInput'
 import { useLanguage } from '../../contexts/LanguageContext';
 import {
   ExclamationTriangleIcon as AlertTriangle,
@@ -380,9 +381,9 @@ const DowntimeInput: React.FC = () => {
 
               <div>
                 <Label htmlFor="production_loss">Production Loss (qty)</Label>
-                <Input
+                <NumberInput
                   id="production_loss"
-                  type="number"
+                  className="input w-full"
                   step="0.01"
                   value={formData.production_loss}
                   onChange={(e) => handleInputChange('production_loss', e.target.value)}
@@ -392,9 +393,10 @@ const DowntimeInput: React.FC = () => {
 
               <div>
                 <Label htmlFor="cost_impact">Cost Impact (IDR)</Label>
-                <Input
+                <NumberInput
                   id="cost_impact"
-                  type="number"
+                  className="input w-full"
+                  currency
                   step="0.01"
                   value={formData.cost_impact}
                   onChange={(e) => handleInputChange('cost_impact', e.target.value)}

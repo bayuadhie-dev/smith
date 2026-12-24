@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import NumberInput from '../../components/ui/NumberInput'
 import { useLanguage } from '../../contexts/LanguageContext';
 import { formatRupiah } from '../../utils/currencyUtils';
 import axiosInstance from '../../utils/axiosConfig';
@@ -572,13 +573,13 @@ const [taxSummary, setTaxSummary] = useState<TaxSummary | null>(null)
                   <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-2">
                     Base Amount
                   </label>
-                  <input type="number" className="input w-full" placeholder="100000" />
+                  <NumberInput className="input w-full" placeholder="100000" />
                 </div>
                 <div>
                   <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-2">
                     Tax Rate (%)
                   </label>
-                  <input type="number" className="input w-full" placeholder="11" step="0.1" />
+                  <NumberInput className="input w-full" placeholder="11" step="0.1" />
                 </div>
               </div>
 

@@ -543,13 +543,13 @@ const MBFReportPage: React.FC = () => {
                  <div className="space-y-1.5">
                     <label className="text-[10px] font-black text-blue-600 uppercase tracking-widest ml-1 dark:text-blue-400">Target Octn (Ctn)</label>
                     <Controller name="target_octenic" control={control} render={({ field }) => (
-                       <input {...field} type="number" placeholder="0" className="w-full bg-blue-50/30 border border-blue-100 rounded-xl px-4 py-2.5 text-base font-black text-blue-900 focus:ring-2 focus:ring-blue-500 focus:bg-white dark:focus:bg-gray-800 dark:bg-gray-800 outline-none dark:text-blue-200" />
+                       <NumberInput {...field} placeholder="0" className="w-full bg-blue-50/30 border border-blue-100 rounded-xl px-4 py-2.5 text-base font-black text-blue-900 focus:ring-2 focus:ring-blue-500 focus:bg-white dark:focus:bg-gray-800 dark:bg-gray-800 outline-none dark:text-blue-200" />
                     )} />
                  </div>
                  <div className="space-y-1.5">
                     <label className="text-[10px] font-black text-indigo-600 uppercase tracking-widest ml-1 dark:text-indigo-400">Target Glvc (Ctn)</label>
                     <Controller name="target_gloveclean" control={control} render={({ field }) => (
-                       <input {...field} type="number" placeholder="0" className="w-full bg-indigo-50/30 border border-indigo-100 rounded-xl px-4 py-2.5 text-base font-black text-indigo-900 focus:ring-2 focus:ring-indigo-500 focus:bg-white dark:focus:bg-gray-800 dark:bg-gray-800 outline-none dark:text-indigo-200" />
+                       <NumberInput {...field} placeholder="0" className="w-full bg-indigo-50/30 border border-indigo-100 rounded-xl px-4 py-2.5 text-base font-black text-indigo-900 focus:ring-2 focus:ring-indigo-500 focus:bg-white dark:focus:bg-gray-800 dark:bg-gray-800 outline-none dark:text-indigo-200" />
                     )} />
                  </div>
               </div>
@@ -667,7 +667,7 @@ const MBFReportPage: React.FC = () => {
                       name="target_octenic"
                       control={control}
                       render={({ field }) => (
-                        <input {...field} type="number" onChange={e => field.onChange(parseFloat(e.target.value) || 0)} className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg px-2 py-0.5 text-[11px] font-black text-blue-900 transition-all dark:text-blue-200" disabled={!canEdit} />
+                        <NumberInput {...field} onChange={e => field.onChange(parseFloat(e.target.value) || 0)} className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg px-2 py-0.5 text-[11px] font-black text-blue-900 transition-all dark:text-blue-200" disabled={!canEdit} />
                       )}
                     />
                   </div>
@@ -677,7 +677,7 @@ const MBFReportPage: React.FC = () => {
                       name="target_gloveclean"
                       control={control}
                       render={({ field }) => (
-                        <input {...field} type="number" onChange={e => field.onChange(parseFloat(e.target.value) || 0)} className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg px-2 py-0.5 text-[11px] font-black text-purple-900 transition-all dark:text-purple-200" disabled={!canEdit} />
+                        <NumberInput {...field} onChange={e => field.onChange(parseFloat(e.target.value) || 0)} className="bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg px-2 py-0.5 text-[11px] font-black text-purple-900 transition-all dark:text-purple-200" disabled={!canEdit} />
                       )}
                     />
                   </div>

@@ -676,7 +676,7 @@ export default function PRForm() {
                   <div className="w-40">
                     <label className="mb-1 block text-xs text-gray-500 dark:text-gray-400">Termin pembayaran (hari)</label>
                     <div className="flex items-center gap-1">
-                      <input type="number" min="0" className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-sm dark:bg-gray-700 dark:text-white" value={newSup.terms} onChange={(e) => setNewSup({ ...newSup, terms: e.target.value })} />
+                      <NumberInput min="0" decimals={0} className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-sm dark:bg-gray-700 dark:text-white" value={newSup.terms} onChange={(e) => setNewSup({ ...newSup, terms: e.target.value })} />
                       <span className="text-xs text-gray-500 dark:text-gray-400">hari</span>
                     </div>
                   </div>

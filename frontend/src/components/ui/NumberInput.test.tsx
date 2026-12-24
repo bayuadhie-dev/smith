@@ -126,3 +126,46 @@ describe('NumberInput with react-hook-form register', () => {
     expect(input.value).toBe('')
   })
 })
+
+describe('decimal separator from the numeric keypad', () => {
+  it.each([['1234.56', '1.234,56', '1234.56'], ['1234567.5', '1.234.567,5', '1234567.5'], ['0.02', '0,02', '0.02'], ['1234,56', '1.234,56', '1234.56'], ['12.3.4', '12,34', '12.34']])(
+    'typing %s shows %s', async (keys, shown, raw) => {
+      const { default: userEvent } = await import('@testing-library/user-event')
+      render(<Harness />)
+      const input = screen.getByTestId('n') as HTMLInputElement
+      await userEvent.click(input)
+      await userEvent.keyboard(keys)
+      expect(input.value).toBe(shown)
+      expect(screen.getByTestId('raw').textContent).toBe(raw)
+    })
+  it('accepts a dot in the middle of a grouped number and in currency fields', async () => {
+    const { default: userEvent } = await import('@testing-library/user-event')
+    render(<Harness currency start={123456} />)
+    const input = screen.getByTestId('n') as HTMLInputElement
+    await userEvent.type(input, '.', { initialSelectionStart: 9, initialSelectionEnd: 9 })
+    expect(input.value).toBe('Rp 12.345,6')
+  })
+  it('works in react-hook-form fields', () => {
+    // user-event keeps its own copy of the value and does not see the one this field redefines, so type by hand.
+    render(<RhfHarness onSubmit={() => {}} />)
+    const qty = screen.getByTestId('qty') as HTMLInputElement
+    const dom = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!
+    const type = (ch: string) => {
+      const text = dom.get!.call(qty) + ch
+      dom.set!.call(qty, text)
+      qty.setSelectionRange(text.length, text.length)
+      fireEvent(qty, new InputEvent('input', { bubbles: true, inputType: 'insertText', data: ch }))
+    }
+    Array.from('1234.5').forEach(type)
+    expect(dom.get!.call(qty)).toBe('1.234,5')
+    expect(screen.getByTestId('w').textContent).toBe('1234.5')
+  })
+  it('still removes digits from a grouped number without turning the dot into a decimal', async () => {
+    const { default: userEvent } = await import('@testing-library/user-event')
+    render(<Harness start={1234} />)
+    const input = screen.getByTestId('n') as HTMLInputElement
+    await userEvent.click(input)
+    await userEvent.keyboard('{Backspace}')
+    expect(screen.getByTestId('raw').textContent).toBe('123')
+  })
+})

@@ -1,4 +1,6 @@
 import React, { useState, useEffect } from 'react'
+import NumberInput from '../../components/ui/NumberInput'
+import { parseDisplayNumber } from '../../utils/numberFormat'
 import { useLanguage } from '../../contexts/LanguageContext';
 import { formatRupiah } from '../../utils/currencyUtils';
 import axiosInstance from '../../utils/axiosConfig'
@@ -283,7 +285,7 @@ const [cashAccounts, setCashAccounts] = useState<CashAccount[]>([])
               <div>
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-2">
                 </label>
-                <input type="number" className="input w-full" placeholder="Enter amount" />
+                <NumberInput currency className="input w-full" placeholder="Enter amount" />
               </div>
 
               <div>
@@ -338,7 +340,7 @@ const [cashAccounts, setCashAccounts] = useState<CashAccount[]>([])
                 const accountData = {
                   account_name: formData.get('account_name'),
                   account_number: formData.get('account_number'),
-                  initial_balance: formData.get('initial_balance'),
+                  initial_balance: parseDisplayNumber(String(formData.get('initial_balance') || '')),
                   currency: formData.get('currency')
                 }
                 console.log('Adding account:', accountData)
@@ -388,9 +390,8 @@ const [cashAccounts, setCashAccounts] = useState<CashAccount[]>([])
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-2">
                   Initial Balance
                 </label>
-                <input 
+                <NumberInput 
                   name="initial_balance"
-                  type="number" 
                   className="input w-full" 
                   placeholder="0"
                   min="0"

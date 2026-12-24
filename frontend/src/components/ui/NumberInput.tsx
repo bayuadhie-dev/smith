@@ -23,6 +23,21 @@ function decimalsFor(props: { currency?: boolean; decimals?: number; step?: stri
 }
 
 /**
+ * A '.' the user just typed (numpad, main keyboard or phone keypad) means the decimal comma. The grouping dots
+ * are only ever written by the formatter, so the single character before the caret is the one that was typed.
+ */
+function withTypedDecimal(text: string, caret: number, native: Event, maxDecimals: number): { text: string; caret: number } {
+  const { inputType = '', data } = native as InputEvent
+  const typed = inputType.startsWith('insert') && inputType !== 'insertFromPaste' && inputType !== 'insertFromDrop'
+  if (!typed || !data?.endsWith('.') || text[caret - 1] !== '.') return { text, caret }
+  const before = text.slice(0, caret - 1)
+  const after = text.slice(caret)
+  // Whole-number fields and a second separator: drop the character.
+  if (maxDecimals === 0 || (before + after).includes(',')) return { text: before + after, caret: caret - 1 }
+  return { text: before + ',' + after, caret }
+}
+
+/**
  * Text input that shows 1.234.567,89 (or "Rp 1.234.567") while typing but hands the rest of the app
  * the plain number ("1234567.89"), through a change event that looks like the native one
  * (e.target.value / e.target.name / e.target.valueAsNumber).
@@ -84,9 +99,9 @@ const NumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>(functio
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const el = e.target
-    const before = el.value.slice(0, el.selectionStart ?? el.value.length)
-    caretDigits.current = (before.match(/[\d,]/g) || []).length
-    const next = parseDisplayNumber(el.value, opts)
+    const { text, caret } = withTypedDecimal(el.value, el.selectionStart ?? el.value.length, e.nativeEvent, maxDecimals)
+    caretDigits.current = (text.slice(0, caret).match(/[\d,]/g) || []).length
+    const next = parseDisplayNumber(text, opts)
     lastTyped.current = next
     setInner(next) // also re-renders when a controlled parent keeps the same state (e.g. 0 -> 0)
     emit(e, next)
@@ -125,6 +140,15 @@ const NumberInput = React.forwardRef<HTMLInputElement, NumberInputProps>(functio
         Object.defineProperty(el, 'valueAsNumber', {
           configurable: true,
           get() { const r = parseDisplayNumber(desc.get!.call(el), optsRef.current); return r === '' || r === '-' ? NaN : Number(r) },
+        })
+        // React compares the raw `value` to decide whether onChange fires, and "1.234." reads the same as "1.234".
+        // So the typed dot is turned into a comma here, before React's own listener sees the event.
+        el.addEventListener('input', (e) => {
+          const shown = desc.get!.call(el) as string
+          const next = withTypedDecimal(shown, el.selectionStart ?? shown.length, e, optsRef.current.maxDecimals ?? 6)
+          if (next.text === shown) return
+          desc.set!.call(el, next.text)
+          el.setSelectionRange(next.caret, next.caret)
         })
       }
       inputRef.current = el

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react'
+import NumberInput from '../../components/ui/NumberInput'
 import { Link } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import { PlusIcon, ReceiptPercentIcon } from '@heroicons/react/24/outline'
@@ -588,8 +589,9 @@ export default function PurchaseVoucherList() {
                                           {money(it.estimated_unit_price || 0)}
                                         </td>
                                         <td className="px-2 py-1">
-                                          <input className="input-field w-32 py-1 text-right text-xs"
-                                                 inputMode="decimal"
+                                          <NumberInput className="input-field w-32 py-1 text-right text-xs"
+                                                 min="0"
+                                                 decimals={2}
                                                  placeholder={String(it.estimated_unit_price || 0)}
                                                  value={hargaAsli[it.id] ?? ''}
                                                  onChange={(e) => setHargaAsli((pp) => ({ ...pp, [it.id]: e.target.value }))} />

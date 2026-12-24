@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import NumberInput from '../../components/ui/NumberInput'
 import axiosInstance from '../../utils/axiosConfig'
 import SearchableSelect from '../SearchableSelect'
 import AccessibleModal from '../ui/AccessibleModal'
@@ -207,11 +208,11 @@ const MachinePartsPanel = ({ machineId }: { machineId: number | string }) => {
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
               <label className={labelCls}>Jumlah terpasang</label>
-              <input type="number" min="0" step="any" className={inputCls} value={form.qty_installed} onChange={(e) => setForm({ ...form, qty_installed: e.target.value })} />
+              <NumberInput min="0" className={inputCls} value={form.qty_installed} onChange={(e) => setForm({ ...form, qty_installed: e.target.value })} />
             </div>
             <div>
               <label className={labelCls}>Interval ganti (hari)</label>
-              <input type="number" min="0" className={inputCls} placeholder="Opsional" value={form.replace_interval_days} onChange={(e) => setForm({ ...form, replace_interval_days: e.target.value })} />
+              <NumberInput min="0" decimals={0} className={inputCls} placeholder="Opsional" value={form.replace_interval_days} onChange={(e) => setForm({ ...form, replace_interval_days: e.target.value })} />
             </div>
           </div>
           {editing && (
