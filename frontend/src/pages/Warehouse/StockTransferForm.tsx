@@ -39,6 +39,7 @@ export default function StockTransferForm() {
   // Nama barang boleh diubah per baris, seperti di PO/Pembelian.
   const [nama, setNama] = useState<Record<number, string>>({})
   const [busy, setBusy] = useState(false)
+  const [cari, setCari] = useState('')
 
   useEffect(() => {
     axiosInstance.get('/api/stock-transfers/sources', { params: ubahMode ? { abaikan: idUbah } : {} })
@@ -126,6 +127,14 @@ export default function StockTransferForm() {
     setQty(srcKind === 'stok' ? {} : Object.fromEntries(src.lines.map((l, i) => [i, String(l.quantity)])))
     if (srcKind !== 'stok' && src.from_location_id) setFrom(String(src.from_location_id))
   }, [src, srcKind, ubahMode, isiAwal])
+
+  // Disaring di tampilan saja: jumlah yang sudah diisi di baris tersembunyi tetap ikut tersimpan.
+  const cocok = (l: SrcLine, i: number) => {
+    const teks = `${l.item_code || ''} ${nama[i] ?? l.item_name} ${l.item_name} ${l.batch_number || ''}`.toLowerCase()
+    return cari.toLowerCase().split(/\s+/).every((k) => teks.includes(k))
+  }
+  const terisi = src ? src.lines.filter((_, i) => Number(qty[i]) > 0).length : 0
+  useEffect(() => { setCari('') }, [srcKind, srcKey, from])
 
   const opsiSatuan = useSatuanBarang(src?.lines || [])
   const opsiBaris = (i: number) => (src ? opsiSatuan[kunciSatuan(src.lines[i])] || [] : [])
@@ -287,6 +296,15 @@ export default function StockTransferForm() {
         </div>
 
         {src && (
+          <div className="flex flex-wrap items-center gap-3">
+            <input type="search" className={`${sel} max-w-md`} value={cari} onChange={(e) => setCari(e.target.value)}
+                   placeholder="Cari kode, nama, atau batch..." aria-label="Cari barang" />
+            <span className="text-xs text-gray-500 dark:text-gray-400">
+              {src.lines.filter(cocok).length} dari {src.lines.length} baris · {terisi} sudah diisi jumlahnya
+            </span>
+          </div>
+        )}
+        {src && (
           <div className="overflow-x-auto">
             <table className="min-w-full divide-y divide-gray-200 text-sm dark:divide-gray-700">
               <thead className="bg-gray-50 dark:bg-gray-900"><tr>
@@ -294,7 +312,10 @@ export default function StockTransferForm() {
                 <th className="px-3 py-2 text-right text-xs font-medium text-gray-500 dark:text-gray-400">{srcKind === 'stok' ? 'Stok tersedia' : 'Diminta'}</th><th className="px-3 py-2 text-right text-xs font-medium text-gray-500 dark:text-gray-400">Dipindahkan</th><th className="px-3 py-2 text-left text-xs font-medium text-gray-500 dark:text-gray-400">Satuan</th>
               </tr></thead>
               <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
-                {src.lines.map((l, i) => (
+                {!src.lines.some(cocok) && (
+                  <tr><td colSpan={6} className="px-3 py-6 text-center text-gray-500 dark:text-gray-400">Tidak ada barang yang cocok di gudang atau dokumen ini.</td></tr>
+                )}
+                {src.lines.map((l, i) => cocok(l, i) && (
                   <tr key={i}>
                     <td className="min-w-[16rem] px-3 py-2">
                       {l.item_code && <p className="text-[11px] tabular-nums text-gray-500 dark:text-gray-400">{l.item_code}</p>}

@@ -37,7 +37,8 @@ import NumberInput from '../../components/ui/NumberInput'
 import { PageHeader } from '../../components/ui/PageKit'
 import { showError, showSuccess } from '../../components/ui'
 
-interface Bahan { id: number; code: string; name: string; uom: string | null; stock_available: number }
+/** Bahan, atau barang setengah jadi (kain/roll buatan sendiri) yang tercatat sebagai produk. */
+interface Bahan { id: number; produk?: boolean; code: string; name: string; uom: string | null; stock_available: number }
 interface Spk { id: number; wo_number: string; product_code: string | null; product_name: string | null }
 interface Gudang { id: number; code: string; name: string; zone_type: string | null }
 
@@ -50,7 +51,8 @@ interface BonHariIni {
 }
 
 interface Baris {
-  material_id: number
+  material_id: number | null
+  product_id?: number | null
   item_code: string
   item_name: string
   spesifikasi: string
@@ -64,6 +66,10 @@ interface Baris {
   /** Kebutuhan menurut BOM, dicetak kecil kalau angkanya diubah tangan. */
   bom_quantity?: number
 }
+
+const susunBahan = (d: any): Bahan[] => [...(d.materials || []),
+  ...(d.products || []).map((p: any) => ({ ...p, produk: true }))]
+const kunciBahan = (b: Bahan) => `${b.produk ? 'p' : 'm'}:${b.id}`
 
 const hariIni = () => new Date().toISOString().slice(0, 10)
 const angka = (n: number, d = 4) => n.toLocaleString('id-ID', { maximumFractionDigits: d })
@@ -105,7 +111,7 @@ export default function MaterialIssueForm() {
   useEffect(() => {
     axiosInstance.get('/api/production/material-issues/pilihan')
       .then((r) => {
-        setBahan(r.data.materials || [])
+        setBahan(susunBahan(r.data))
         setSpks(r.data.work_orders || [])
         setGudang(r.data.zones || [])
       })
@@ -114,7 +120,7 @@ export default function MaterialIssueForm() {
   }, [])
 
   // Items added while this screen is open show up right away.
-  useItemsChanged(() => reloadList('/api/production/material-issues/pilihan', (d) => setBahan(d.materials || [])));
+  useItemsChanged(() => reloadList('/api/production/material-issues/pilihan', (d) => setBahan(susunBahan(d))));
 
   // Nomornya kelihatan sejak formulirnya dibuka dan ikut periode tanggalnya.
   // Dalam mode ubah nomornya sudah ada - tidak boleh ditimpa nomor berikutnya.
@@ -142,7 +148,7 @@ export default function MaterialIssueForm() {
         setPrioritas(d.priority || 'normal')
         setCatatan(d.notes || '')
         setBaris((d.items || []).map((i: any) => ({
-          material_id: i.material_id, item_code: i.item_code || '',
+          material_id: i.material_id, product_id: i.product_id, item_code: i.item_code || '',
           item_name: i.description || i.material_name || '',
           spesifikasi: i.specification || '', uom: i.uom || '',
           satuan: i.entered_uom || i.uom || '',
@@ -177,24 +183,24 @@ export default function MaterialIssueForm() {
   }
   useEffect(cariBon, [dariGudang, keGudang, tanggal, gudang, ubahMode]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const petaBahan = useMemo(() => new Map(bahan.map((b) => [b.id, b])), [bahan])
+  const petaBahan = useMemo(() => new Map(bahan.map((b) => [kunciBahan(b), b])), [bahan])
   const spkDipilih = useMemo(() => spks.find((s) => s.id === spk) || null, [spks, spk])
   // Stok ikut tertulis di pilihannya - Accurate tidak punya kolom stok di
   // tabelnya, tapi yang meminta tetap perlu tahu barangnya ada atau tidak.
   const pilihanBahan = useMemo(() => bahan.map((b) => ({
-    id: b.id, code: b.code,
+    id: kunciBahan(b), code: b.code,
     name: `${b.name}${b.stock_available > 0 ? `  ·  stok ${angka(b.stock_available)} ${b.uom || ''}` : '  ·  stok kosong'}`,
   })), [bahan])
 
   /** Kotak "Cari/Pilih Barang & Jasa": yang dipilih jadi baris baru di bawah. */
   const tambahBaris = (id: number | string | null) => {
-    const b = id ? petaBahan.get(Number(id)) : undefined
+    const b = id ? petaBahan.get(String(id)) : undefined
     if (!b) return
-    if (baris.some((x) => x.material_id === b.id)) {
+    if (baris.some((x) => kunciSatuan(x) === kunciBahan(b))) {
       return showError(`${b.name} sudah ada di daftar - ubah kuantitasnya saja`)
     }
     setBaris((lama) => [...lama, {
-      material_id: b.id, item_code: b.code, item_name: b.name, spesifikasi: '',
+      material_id: b.produk ? null : b.id, product_id: b.produk ? b.id : null, item_code: b.code, item_name: b.name, spesifikasi: '',
       uom: b.uom || '', satuan: b.uom || '', quantity: '', tgl_diminta: tanggal,
     }])
   }
@@ -245,7 +251,8 @@ export default function MaterialIssueForm() {
         issue_date: tanggal, work_order_id: spk || undefined,
         priority: prioritas, notes: catatan || undefined,
         items: baris.map((b) => ({
-          material_id: b.material_id, description: b.item_name.trim() || petaBahan.get(b.material_id)?.name,
+          material_id: b.material_id || undefined, product_id: b.material_id ? undefined : b.product_id,
+          description: b.item_name.trim() || petaBahan.get(kunciSatuan(b))?.name,
           // Jumlah dasar dikirim juga untuk server lama; server menghitung ulang
           // dari entered_* dan tidak mempercayai angka ini.
           required_quantity: Number(b.quantity) * faktor(b), uom: b.uom,
@@ -460,13 +467,13 @@ export default function MaterialIssueForm() {
                 </td></tr>
               )}
               {baris.map((b, i) => {
-                const m = petaBahan.get(b.material_id)
+                const m = petaBahan.get(kunciSatuan(b))
                 const opsi = opsiSatuan[kunciSatuan(b)] || []
                 const f = faktor(b)
                 const q = (Number(b.quantity) || 0) * f
                 const kurang = m ? q > m.stock_available + 0.0001 : false
                 return (
-                  <tr key={b.material_id} className="hover:bg-gray-50 dark:hover:bg-gray-700/40">
+                  <tr key={kunciSatuan(b)} className="hover:bg-gray-50 dark:hover:bg-gray-700/40">
                     <td className="min-w-[14rem] px-3 py-2">
                       {/* Nama boleh diubah seperti di PO; barangnya tetap kode master yang sama. */}
                       <input className="w-full rounded-md border border-gray-300 px-2 py-1 text-sm text-gray-800 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-200"

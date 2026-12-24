@@ -17,6 +17,16 @@ material_issue_bp = Blueprint('material_issue', __name__)
 
 # ============= MATERIAL ISSUE =============
 
+def _barang(it):
+    """The item a request line points at: a material, or a semi-finished product
+    (own-made fabric and rolls live in the product master)."""
+    from models.product import Product
+    if it.get('material_id'):
+        return db.session.get(Material, it['material_id'])
+    p = db.session.get(Product, it['product_id']) if it.get('product_id') else None
+    return p if p and (p.material_type or '').lower() == 'wip' else None
+
+
 def _satuan_isian(it):
     """Baris yang diisi dalam satuan lain (entered_uom) diubah ke satuan dasar
     di sini - jumlah dasarnya dihitung server, bukan dipercaya dari layar.
@@ -25,10 +35,11 @@ def _satuan_isian(it):
     satuan = (it.get('entered_uom') or '').strip()
     if not satuan:
         return None
-    m = db.session.get(Material, it.get('material_id'))
+    m = _barang(it)
     qty = it.get('entered_qty', it.get('required_quantity'))
     try:
-        dasar, base, eq, eu = ke_satuan_dasar(m.name, m.id, None, qty, satuan)
+        dasar, base, eq, eu = ke_satuan_dasar(m.name, it.get('material_id') or None,
+                                              None if it.get('material_id') else it.get('product_id'), qty, satuan)
     except ValueError as e:
         return str(e)
     except Exception:
@@ -151,7 +162,7 @@ def tambah_baris(id):
         if not items_data:
             return error_response('Isi minimal satu barang yang diminta'), 400
         for n, it in enumerate(items_data, 1):
-            if not db.session.get(Material, it.get('material_id')):
+            if not _barang(it):
                 return error_response(f'Baris {n}: barangnya belum dipilih atau tidak ditemukan'), 400
             try:
                 if float(it.get('required_quantity') or it.get('entered_qty') or 0) <= 0:
@@ -165,14 +176,15 @@ def tambah_baris(id):
         mulai = max((x.line_number for x in mi.items), default=0)
         sekarang = get_local_now()
         for idx, d in enumerate(items_data, mulai + 1):
-            m = db.session.get(Material, d['material_id'])
+            m = _barang(d)
             item = MaterialIssueItem(
-                material_issue_id=mi.id, line_number=idx, material_id=m.id,
+                material_issue_id=mi.id, line_number=idx, material_id=d.get('material_id') or None,
+                product_id=None if d.get('material_id') else m.id,
                 description=(d.get('description') or '').strip() or m.name,
                 required_quantity=d['required_quantity'], uom=d.get('uom') or m.primary_uom,
                 entered_qty=d.get('_entered_qty'), entered_uom=d.get('_entered_uom'),
                 specification=(d.get('specification') or '').strip() or None,
-                opening_balance=_stok_di_gudang(mi.from_zone_id, m.id) if mi.from_zone_id else None,
+                opening_balance=_stok_di_gudang(mi.from_zone_id, d.get('material_id'), d.get('product_id')) if mi.from_zone_id else None,
                 required_date=(tanggal_dokumen(d.get('required_date')) or sekarang).date(),
                 unit_cost=getattr(m, 'unit_cost', None), status='pending')
             if item.unit_cost:
@@ -297,8 +309,10 @@ def get_material_issue(id):
                     'id': item.id,
                     'line_number': item.line_number,
                     'material_id': item.material_id,
-                    'material_code': item.material.code if item.material else None,
-                    'material_name': item.material.name if item.material else None,
+                    'product_id': item.product_id,
+                    'item_code': getattr(item.material or item.product, 'code', None),
+                    'material_code': getattr(item.material or item.product, 'code', None),
+                    'material_name': getattr(item.material or item.product, 'name', None),
                     'description': item.description,
                     'specification': item.specification,
                     'required_date': item.required_date.isoformat() if item.required_date else None,
@@ -336,12 +350,12 @@ def _spk_printed(work_order_id):
 _SPK_FIRST = 'SPK belum dicetak. Urutannya: Cetak SPK, lalu Permintaan Barang. Cetak SPK dulu dari halaman SPK.'
 
 
-def _stok_di_gudang(zone_id, material_id):
+def _stok_di_gudang(zone_id, material_id, product_id=None):
     """Stok satu barang di seluruh lokasi milik satu gudang."""
     total = (db.session.query(func.coalesce(func.sum(Inventory.quantity_on_hand), 0))
              .join(WarehouseLocation, WarehouseLocation.id == Inventory.location_id)
              .filter(WarehouseLocation.zone_id == zone_id,
-                     Inventory.material_id == material_id,
+                     Inventory.material_id == material_id if material_id else Inventory.product_id == product_id,
                      Inventory.is_active == True).scalar() or 0)  # noqa: E712
     return float(total)
 
@@ -441,7 +455,7 @@ def create_material_issue():
         if not items_data:
             return error_response('Isi minimal satu barang yang diminta'), 400
         for n, it in enumerate(items_data, 1):
-            if not db.session.get(Material, it.get('material_id')):
+            if not _barang(it):
                 return error_response(f'Baris {n}: barangnya belum dipilih atau '
                                       'tidak ditemukan'), 400
             try:
@@ -499,11 +513,12 @@ def create_material_issue():
         
         # Add items
         for idx, item_data in enumerate(items_data, 1):
-            material = db.session.get(Material, item_data['material_id'])
+            material = _barang(item_data)
             item = MaterialIssueItem(
                 material_issue_id=mi.id,
                 line_number=idx,
-                material_id=item_data['material_id'],
+                material_id=item_data.get('material_id') or None,
+                product_id=None if item_data.get('material_id') else item_data['product_id'],
                 description=item_data.get('description', material.name),
                 required_quantity=item_data['required_quantity'],
                 uom=item_data.get('uom', material.primary_uom),
@@ -511,7 +526,7 @@ def create_material_issue():
                 specification=(item_data.get('specification') or '').strip() or None,
                 # Opening Balance = stok di gudang pengirim SAAT INI, dibekukan
                 # sebagai angka permintaan ini (lihat migrasi f1c4b8e26a37).
-                opening_balance=_stok_di_gudang(zona_asal.id, item_data['material_id']),
+                opening_balance=_stok_di_gudang(zona_asal.id, item_data.get('material_id'), item_data.get('product_id')),
                 required_date=(tanggal_dokumen(item_data.get('required_date')) or tgl).date(),
                 warehouse_location_id=item_data.get('warehouse_location_id'),
                 batch_number=item_data.get('batch_number'),
@@ -603,7 +618,7 @@ def update_material_issue(id):
             if not items_data:
                 return error_response('Isi minimal satu barang yang diminta'), 400
             for n, it in enumerate(items_data, 1):
-                if not db.session.get(Material, it.get('material_id')):
+                if not _barang(it):
                     return error_response(f'Baris {n}: barangnya belum dipilih atau '
                                           'tidak ditemukan'), 400
                 try:
@@ -650,11 +665,12 @@ def update_material_issue(id):
                 db.session.delete(it)
             db.session.flush()
             for idx, item_data in enumerate(items_data, 1):
-                material = db.session.get(Material, item_data['material_id'])
+                material = _barang(item_data)
                 item = MaterialIssueItem(
                     material_issue_id=mi.id,
                     line_number=idx,
-                    material_id=item_data['material_id'],
+                    material_id=item_data.get('material_id') or None,
+                product_id=None if item_data.get('material_id') else item_data['product_id'],
                     description=item_data.get('description', material.name),
                     required_quantity=item_data['required_quantity'],
                     uom=item_data.get('uom', material.primary_uom),
@@ -663,7 +679,7 @@ def update_material_issue(id):
                     # Dihitung ulang dari gudang asal yang BERLAKU SEKARANG -
                     # kalau gudangnya diganti, saldo awal gudang lama tidak ada
                     # hubungannya lagi dengan permintaan ini.
-                    opening_balance=_stok_di_gudang(zona_asal.id, item_data['material_id']),
+                    opening_balance=_stok_di_gudang(zona_asal.id, item_data.get('material_id'), item_data.get('product_id')),
                     required_date=(tanggal_dokumen(item_data.get('required_date')) or tgl).date(),
                     warehouse_location_id=item_data.get('warehouse_location_id'),
                     batch_number=item_data.get('batch_number'),
@@ -734,6 +750,19 @@ def pilihan_permintaan():
     } for m in Material.query.filter(Material.is_active == True)  # noqa: E712
         .order_by(Material.code).all()]
 
+    # Own-made fabric and rolls. A separate key: the return form reads this
+    # endpoint too and only knows materials.
+    from models.product import Product
+    stok_wip = dict(db.session.query(
+        Inventory.product_id, func.coalesce(func.sum(Inventory.quantity_available), 0)).filter(
+        Inventory.product_id.isnot(None), Inventory.is_active == True).group_by(Inventory.product_id).all())  # noqa: E712
+    setengah_jadi = [{
+        'id': p.id, 'code': p.code, 'name': p.name, 'uom': p.primary_uom,
+        'category': p.category, 'material_type': p.material_type,
+        'stock_available': round(float(stok_wip.get(p.id, 0) or 0), 4),
+    } for p in Product.query.filter(Product.is_active == True,  # noqa: E712
+                                    func.lower(Product.material_type) == 'wip').order_by(Product.code).all()]
+
     spk = [{
         'id': w.id, 'wo_number': w.wo_number, 'status': w.status,
         'quantity': float(w.quantity or 0), 'uom': w.uom,
@@ -756,7 +785,7 @@ def pilihan_permintaan():
               for z in WarehouseZone.query.filter(WarehouseZone.is_active == True)  # noqa: E712
               .order_by(WarehouseZone.name).all()]
 
-    return jsonify({'materials': bahan, 'work_orders': spk, 'locations': lokasi,
+    return jsonify({'materials': bahan, 'products': setengah_jadi, 'work_orders': spk, 'locations': lokasi,
                     'zones': gudang}), 200
 
 
