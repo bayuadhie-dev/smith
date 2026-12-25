@@ -530,6 +530,42 @@ def build_surat_jalan():
     return o, 'A4', 'portrait', None, None
 
 
+def build_izin_keluar():
+    """Surat Ijin Keluar Barang: made by Inventory, checked by Security at the gate. No prices."""
+    o = header(14, 182, 'SURAT IJIN KELUAR BARANG')
+    o += [BOX(14, 33, 90, 27),
+          L('TUJUAN', 16, 34, 86, 3.5, fs=7.5, color=MUTED),
+          F('customer_name', 16, 38.5, 86, 5, fs=11, bold=True),
+          F('customer_address', 16, 44.5, 86, 14, fs=9)]
+    o += meta_grid(104, 33, 34, 58, [('No. PO', 'po_number'), ('Ekspedisi', 'expedition'),
+                                     ('Sopir', 'driver_name'), ('No. Kendaraan', 'vehicle')], 6.75)
+    o.append(TABLE('items', 14, 64, 182, [
+        C('no', 'No.', 9, 'center'), C('code', 'Kode', 24), C('product_name', 'Nama Barang', 53),
+        C('batch_text', 'Batch', 30), C('karton', 'Karton', 16, 'right'),
+        C('quantity', 'Qty', 18, 'right', 'num'), C('uom', 'Satuan', 15), C('cek', 'Cek', 17, 'center'),
+    ], min_rows=0, row_h=6.5, height=30, fs=9))
+    o += flow([BOX(14, 99, 40, 7, fill=CELL), BOX(54, 99, 50, 7),
+               L('TOTAL KARTON', 15.5, 100.5, 36, 4, fs=9.5, bold=True),
+               F('total_karton', 55.5, 100.5, 47, 4, fs=9.5, bold=True, align='right'),
+               BOX(116, 99, 32, 7, fill=CELL), BOX(148, 99, 48, 7),
+               L('TOTAL QTY', 117.5, 100.5, 29, 4, fs=9.5, bold=True),
+               F('total_text', 149.5, 100.5, 45, 4, fs=9.5, bold=True, align='right')])
+    o += flow(notes_line(14, 110, 182))
+    # Filled in by hand at the gate.
+    o += flow([BOX(14, 124, 182, 24),
+               L('PEMERIKSAAN DI GERBANG (diisi Security)', 16, 125.5, 178, 4, fs=8, bold=True, color=MUTED),
+               L('Jam keluar: ........................', 16, 131.5, 58, 4, fs=9),
+               L('No. polisi: ........................', 76, 131.5, 58, 4, fs=9),
+               L('No. segel: ........................', 136, 131.5, 58, 4, fs=9),
+               BOX(16, 139, 4, 4), L('Surat Jalan', 22, 139, 30, 4, fs=9),
+               BOX(54, 139, 4, 4), L('Packing List', 60, 139, 30, 4, fs=9),
+               BOX(92, 139, 4, 4), L('Muatan sesuai', 98, 139, 34, 4, fs=9),
+               BOX(136, 139, 4, 4), L('Tidak sesuai, ditahan', 142, 139, 50, 4, fs=9)])
+    o += flow(signatures(14, 182, 154, ['Dibuat oleh,', 'Diperiksa oleh,', 'Dibawa oleh,', 'Diizinkan keluar,'],
+                         captions={0: 'Inventory', 1: 'Checker', 2: 'Ekspedisi', 3: 'Security'}))
+    return o, 'A4', 'portrait', None, None
+
+
 def _spk_product_box(width_box=66):
     return [BOX(14, 33, width_box, 28),
             L('PRODUK YANG DIKERJAKAN', 16, 34, width_box - 4, 3.5, fs=7.5, color=MUTED),
@@ -815,6 +851,7 @@ DEFAULTS = {
     'reimbursement': ('Bukti Reimbursement Default', 'REIMB_DEFAULT', build_reimbursement),
     'grn': ('Penerimaan Barang Default', 'GRN_DEFAULT', build_grn),
     'surat_jalan': ('Surat Jalan Default', 'SJ_DEFAULT', build_surat_jalan),
+    'izin_keluar': ('Surat Ijin Keluar Barang Default', 'SIK_DEFAULT', build_izin_keluar),
     'spk': ('SPK Default', 'SPK_DEFAULT', build_spk),
     'spk_batch': ('SPK Batch Default', 'SPK_BATCH_DEFAULT', build_spk_batch),
     'kwitansi': ('Kwitansi Default', 'KWITANSI_DEFAULT', build_kwitansi),

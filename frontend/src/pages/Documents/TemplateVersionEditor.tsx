@@ -76,7 +76,7 @@ const CUSTOM_PROPS = [
 // "Purchase_order" on screen.
 const GROUP_LABELS: Record<string, string> = {
   company: 'Perusahaan', spk: 'SPK', spk_batch: 'SPK Batch',
-  surat_jalan: 'Surat Jalan', invoice: 'Faktur Penjualan',
+  surat_jalan: 'Surat Jalan', izin_keluar: 'Surat Ijin Keluar Barang', invoice: 'Faktur Penjualan',
   purchase_order: 'Pesanan Pembelian', purchase_invoice: 'Faktur Pembelian',
   kwitansi: 'Bukti Penerimaan/Pembayaran', kwitansi_faktur: 'Kwitansi Faktur Penjualan', kwitansi_proforma: 'Kwitansi Proforma', quotation: 'Penawaran', faktur: 'Faktur Pajak',
 };

@@ -92,6 +92,7 @@ const extraTypes = [
   { value: 'kwitansi', label: 'Kuitansi', Icon: ReceiptPercentIcon },
   { value: 'proforma_invoice', label: 'Proforma Invoice', Icon: BanknotesIcon },
   { value: 'kwitansi_faktur', label: 'Kwitansi Faktur', Icon: ReceiptPercentIcon },
+  { value: 'izin_keluar', label: 'Surat Ijin Keluar', Icon: TruckIcon },
   { value: 'kwitansi_proforma', label: 'Kwitansi Proforma', Icon: ReceiptPercentIcon },
   { value: 'three_way_match', label: 'Three-way Match', Icon: ClipboardDocumentListIcon },
 ];

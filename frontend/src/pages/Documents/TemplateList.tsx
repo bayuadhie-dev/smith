@@ -47,6 +47,7 @@ const DOCUMENT_TYPES = [
   { value: 'spk', label: 'SPK' },
   { value: 'spk_batch', label: 'SPK Batch' },
   { value: 'surat_jalan', label: 'Surat Jalan' },
+  { value: 'izin_keluar', label: 'Surat Ijin Keluar Barang' },
   { value: 'invoice', label: 'Faktur Penjualan' },
   { value: 'purchase_order', label: 'Pesanan Pembelian' },
   { value: 'purchase_invoice', label: 'Faktur Pembelian' },

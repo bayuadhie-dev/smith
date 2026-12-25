@@ -1261,9 +1261,25 @@ def generate_from_invoice(invoice_id):
         return jsonify({'error': str(e)}), 500
 
 
+@document_bp.route('/generate-exit-permit/<int:shipping_id>', methods=['POST'])
+@jwt_required()
+@require_permission('documents.create', 'shipping.create', 'shipping.dispatch')
+def generate_exit_permit(shipping_id):
+    """Surat Ijin Keluar Barang of a delivery note, for Security at the gate."""
+    from utils.document_generator import generate_izin_keluar_document
+    try:
+        document = generate_izin_keluar_document(shipping_id, get_jwt_identity())
+    except ValueError as e:
+        db.session.rollback()
+        return jsonify({'error': str(e)}), 400
+    return jsonify({'message': 'Surat Ijin Keluar Barang siap dicetak', 'document_id': document.id,
+                    'document_number': document.document_number}), 201
+
+
+# The warehouse writes delivery notes (shipping.create) but has no documents.create.
 @document_bp.route('/generate-from-shipping-order/<int:shipping_id>', methods=['POST'])
 @jwt_required()
-@require_permission('documents.create')
+@require_permission('documents.create', 'shipping.create', 'shipping.dispatch')
 def generate_from_shipping_order(shipping_id):
     """Print Surat Jalan for an existing shipping order (no stock movement)."""
     try:

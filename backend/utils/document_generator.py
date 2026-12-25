@@ -350,11 +350,48 @@ def generate_invoice_document(invoice_id, user_id):
     return document
 
 
+def _baris_surat_jalan(so_ship):
+    """(rows, total qty, carton lines) of a delivery note, one row per ordered item with its batches."""
+    from utils.karton import hitung_karton, isi_karton, teks_karton
+
+    grouped = {}
+    for it in so_ship.items:
+        # Lines without a product (waste, services) are told apart by material and text;
+        # keyed on the product alone they were all printed as one nameless row.
+        key = (it.sales_order_item_id or 0, it.product_id, it.material_id, None if it.product_id else it.description, it.uom)
+        g = grouped.setdefault(key, {'item': it, 'qty': 0.0, 'batches': []})
+        g['qty'] += float(it.quantity)
+        if it.batch_number:
+            g['batches'].append((it.batch_number, float(it.quantity)))
+    items_data, total_qty, karton_baris = [], 0.0, []
+    for g in grouped.values():
+        it = g['item']
+        prod = it.product
+        barang = prod or it.material
+        so_item = it.sales_order_item
+        total_qty += g['qty']
+        karton = hitung_karton(prod, g['qty'], it.uom)
+        karton_baris.append((karton, it.uom))
+        items_data.append({
+            'no': len(items_data) + 1,
+            'code': barang.code if barang else '',
+            'product_name': barang.name if barang else (it.description or ''),
+            'pack': isi_karton(prod),
+            'karton': teks_karton(karton, it.uom),
+            'quantity': g['qty'],
+            'uom': it.uom,
+            'batch_text': ', '.join(f"{b} ({_format_value(q, 'num')})" for b, q in g['batches']),
+            # Keterangan baris hanya dicetak bila berbeda dari nama barang (bawaannya sama dengan nama barang).
+            'description': ((so_item.description or '').strip() if so_item and (so_item.description or '').strip() != (prod.name if prod else '').strip() else ''),
+        })
+    return items_data, total_qty, karton_baris
+
+
 def generate_surat_jalan_from_shipping_order(shipping_id, user_id):
     """Printable Surat Jalan for an existing ShippingOrder. Stock was already deducted when the
     shipping order was created, so this only renders - it never touches inventory."""
     from models.shipping import ShippingOrder
-    from utils.karton import hitung_karton, isi_karton, teks_karton, total_karton
+    from utils.karton import total_karton
 
     so_ship = db.session.get(ShippingOrder, shipping_id)
     if not so_ship:
@@ -364,33 +401,7 @@ def generate_surat_jalan_from_shipping_order(shipping_id, user_id):
     sales_order = so_ship.sales_order
     customer = so_ship.customer
 
-    grouped = {}
-    for it in so_ship.items:
-        key = (it.sales_order_item_id or 0, it.product_id)
-        g = grouped.setdefault(key, {'item': it, 'qty': 0.0, 'batches': []})
-        g['qty'] += float(it.quantity)
-        if it.batch_number:
-            g['batches'].append((it.batch_number, float(it.quantity)))
-    items_data, total_qty, karton_baris = [], 0.0, []
-    for g in grouped.values():
-        it = g['item']
-        prod = it.product
-        so_item = it.sales_order_item
-        total_qty += g['qty']
-        karton = hitung_karton(prod, g['qty'], it.uom)
-        karton_baris.append((karton, it.uom))
-        items_data.append({
-            'no': len(items_data) + 1,
-            'code': prod.code if prod else '',
-            'product_name': prod.name if prod else '',
-            'pack': isi_karton(prod),
-            'karton': teks_karton(karton, it.uom),
-            'quantity': g['qty'],
-            'uom': it.uom,
-            'batch_text': ', '.join(f"{b} ({_format_value(q, 'num')})" for b, q in g['batches']),
-            # Keterangan baris hanya dicetak bila berbeda dari nama barang (bawaannya sama dengan nama barang).
-            'description': ((so_item.description or '').strip() if so_item and (so_item.description or '').strip() != (prod.name if prod else '').strip() else ''),
-        })
+    items_data, total_qty, karton_baris = _baris_surat_jalan(so_ship)
     d = so_ship.shipping_date.strftime('%d-%m-%Y') if so_ship.shipping_date else ''
     document_data = {
         'document_number': so_ship.shipping_number,
@@ -429,6 +440,61 @@ def generate_surat_jalan_from_shipping_order(shipping_id, user_id):
                                activity_description=f'Surat Jalan dicetak dari pengiriman {so_ship.shipping_number}', user_id=user_id))
     db.session.commit()
     return document
+
+
+def generate_izin_keluar_document(shipping_id, user_id):
+    """Exit permit handed to Security before goods leave (SOP Made to Order, steps 18-22).
+
+    One permit per delivery note, numbered after it, so it exists as soon as the delivery note does
+    (president director, 2026-12-24). Printing again refreshes the same document.
+    """
+    from models.shipping import ShippingOrder
+    from utils.karton import total_karton
+
+    sj = db.session.get(ShippingOrder, shipping_id)
+    if not sj:
+        raise ValueError('Surat Jalan tidak ditemukan')
+    if sj.status == 'cancelled':
+        raise ValueError(f'{sj.shipping_number} sudah dibatalkan, jadi izin keluarnya tidak bisa dicetak')
+    rows, total_qty, karton = _baris_surat_jalan(sj)
+    so, customer = sj.sales_order, sj.customer
+    nomor = 'SIK-' + (sj.shipping_number[4:] if sj.shipping_number.startswith('SHP-') else sj.shipping_number)
+    tanggal = sj.shipping_date.strftime('%d-%m-%Y') if sj.shipping_date else ''
+    satuan = {r['uom'] for r in rows}
+    data = {
+        'document_number': nomor, 'document_date': tanggal,
+        'hdr_no': f'No. {nomor}', 'hdr_date': f'Tanggal: {tanggal}', 'hdr_extra': f'Surat Jalan: {sj.shipping_number}',
+        'delivery_note_number': sj.shipping_number,
+        'sales_order_number': so.order_number if so else '', 'po_number': ', '.join(p.po_number for p in so.customer_pos) or so.customer_po_number or '' if so else '',
+        'customer_name': customer.company_name if customer else '',
+        'customer_address': sj.shipping_address or (so.delivery_address if so else None) or (customer.billing_address if customer else ''),
+        'expedition': (sj.logistics_provider.company_name if sj.logistics_provider else '')
+                      or ('Diambil sendiri' if sj.delivery_method == 'self_pickup' else ''),
+        'driver_name': sj.driver_name or sj.pickup_person_name or '',
+        'vehicle': ' / '.join(filter(None, [sj.vehicle_number, sj.vehicle_type])),
+        'items': rows,
+        # Adding KG to PCS says nothing; the total only appears when every row shares a unit.
+        'total_text': f"{_format_value(total_qty, 'num')} {satuan.pop() or ''}".strip() if len(satuan) == 1 else '-',
+        'total_karton': total_karton(karton),
+        'notes': sj.notes or '', 'company': get_company_context(),
+    }
+    template = ensure_default_template(user_id, 'izin_keluar')
+    doc = Document.query.filter_by(document_type='izin_keluar', reference_type='shipping_order', reference_id=sj.id).first()
+    baru = doc is None
+    if baru:
+        doc = Document(document_number=nomor, document_type='izin_keluar', reference_type='shipping_order',
+                       reference_id=sj.id, status='generated', created_by=user_id)
+        db.session.add(doc)
+    doc.document_title = f'Surat Ijin Keluar Barang {nomor}'
+    doc.reference_number = sj.shipping_number
+    doc.template_version_id = template.current_version_id
+    doc.document_data = data
+    doc.html_content = render_template_version_to_html(template.current_version, data)
+    db.session.flush()
+    db.session.add(DocumentLog(document_id=doc.id, activity_type='auto_generated' if baru else 'regenerated', user_id=user_id,
+                               activity_description=f'Surat Ijin Keluar Barang untuk {sj.shipping_number}'))
+    db.session.commit()
+    return doc
 
 
 def _nama_user(u):
