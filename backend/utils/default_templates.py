@@ -15,7 +15,7 @@ from datetime import datetime
 from models import db
 from models.document_management import DocumentTemplate, TemplateVersion
 
-LAYOUT = 'v2-2026-12h'  # 12h: kolom Karton di invoice dan surat jalan (Pipit, 23 Des); 12g: surat jalan dot matrix tanpa kalimat 'mohon dikirim kembali' (17 Des); 12f: invoice 'Diserahkan oleh' (Pak Giwa, 15 Des); 12e: kolom Harga invoice dilebarkan; 12d: baris Uang Muka di invoice penjualan; 12c: pemindahan di kertas A4 tegak, ruang tanda tangan lebih besar
+LAYOUT = 'v2-2026-12i'  # 12i: surat jalan memakai No. PO dan tanda tangan Inventory, Checker, Ekspedisi, Pembeli (SOP Made to Order, 25 Des); 12h: kolom Karton di invoice dan surat jalan (Pipit, 23 Des); 12g: surat jalan dot matrix tanpa kalimat 'mohon dikirim kembali' (17 Des); 12f: invoice 'Diserahkan oleh' (Pak Giwa, 15 Des); 12e: kolom Harga invoice dilebarkan; 12d: baris Uang Muka di invoice penjualan; 12c: pemindahan di kertas A4 tegak, ruang tanda tangan lebih besar
 AUTO_NOTE_PREFIX = 'Auto-generated'
 AUTO_NOTE_PREFIXES = ('Auto-generated', 'Migrasi otomatis')  # the font-unit migration only rescales values of auto-generated layouts
 
@@ -511,7 +511,8 @@ def build_surat_jalan():
           F('customer_name', 16, 38.5, 86, 5, fs=11, bold=True),
           F('customer_address', 16, 44.5, 86, 9, fs=9),
           F('customer_phone', 16, 54, 86, 4, fs=9)]
-    o += meta_grid(104, 33, 34, 58, [('Sopir', 'driver_name'), ('No. Kendaraan', 'vehicle_number')], 13)
+    o += meta_grid(104, 33, 34, 58, [('No. PO', 'po_number'), ('Sopir', 'driver_name'),
+                                     ('No. Kendaraan', 'vehicle_number')], 8.67)
     o.append(TABLE('items', 14, 63, 182, [
         C('no', 'No.', 9, 'center'), C('code', 'Kode', 22), C('product_name', 'Nama Produk', 43),
         C('pack', 'Isi/Krt', 12, 'right', 'num'), C('karton', 'Karton', 15, 'right'),
@@ -526,7 +527,34 @@ def build_surat_jalan():
                F('total_quantity', 157.5, 99.5, 37, 4, fs=9.5, bold=True, align='right', fmt='num')])
     o += flow(notes_line(14, 109, 182))
     o += flow([L('Barang diterima dalam keadaan baik dan jumlah sesuai.', 14, 122, 182, 4, fs=8, color=MUTED)])
-    o += flow(signatures(14, 182, 130, ['Disiapkan oleh,', 'Sopir,', 'Diterima oleh,']))
+    o += flow(signatures(14, 182, 130, ['Dibuat oleh,', 'Diperiksa oleh,', 'Dibawa oleh,', 'Diterima oleh,'],
+                         captions={0: 'Inventory', 1: 'Checker', 2: 'Ekspedisi', 3: 'Pembeli'}))
+    return o, 'A4', 'portrait', None, None
+
+
+def build_packing_list():
+    """Packing list that travels with the delivery note: one row per batch, no prices."""
+    o = header(14, 182, 'PACKING LIST')
+    o += [BOX(14, 33, 90, 26),
+          L('KEPADA', 16, 34, 86, 3.5, fs=7.5, color=MUTED),
+          F('customer_name', 16, 38.5, 86, 5, fs=11, bold=True),
+          F('customer_address', 16, 44.5, 86, 14, fs=9)]
+    o += meta_grid(104, 33, 34, 58, [('No. PO', 'po_number'), ('Ekspedisi', 'expedition'),
+                                     ('No. Kendaraan', 'vehicle')], 8.67)
+    o.append(TABLE('batches', 14, 63, 182, [
+        C('no', 'No.', 9, 'center'), C('code', 'Kode', 24), C('product_name', 'Nama Barang', 59),
+        C('batch', 'Batch', 34), C('pack', 'Isi/Krt', 13, 'right', 'num'), C('karton', 'Karton', 16, 'right'),
+        C('quantity', 'Qty', 14, 'right', 'num'), C('uom', 'Satuan', 13),
+    ], min_rows=0, row_h=6.5, height=30, fs=9))
+    o += flow([BOX(14, 98, 40, 7, fill=CELL), BOX(54, 98, 50, 7),
+               L('TOTAL KARTON', 15.5, 99.5, 36, 4, fs=9.5, bold=True),
+               F('total_karton', 55.5, 99.5, 47, 4, fs=9.5, bold=True, align='right'),
+               BOX(116, 98, 32, 7, fill=CELL), BOX(148, 98, 48, 7),
+               L('TOTAL QTY', 117.5, 99.5, 29, 4, fs=9.5, bold=True),
+               F('total_text', 149.5, 99.5, 45, 4, fs=9.5, bold=True, align='right')])
+    o += flow(notes_line(14, 109, 182))
+    o += flow(signatures(14, 182, 124, ['Dibuat oleh,', 'Diperiksa oleh,', 'Diterima oleh,'],
+                         captions={0: 'Inventory', 1: 'Checker', 2: 'Pembeli'}))
     return o, 'A4', 'portrait', None, None
 
 
@@ -851,6 +879,7 @@ DEFAULTS = {
     'reimbursement': ('Bukti Reimbursement Default', 'REIMB_DEFAULT', build_reimbursement),
     'grn': ('Penerimaan Barang Default', 'GRN_DEFAULT', build_grn),
     'surat_jalan': ('Surat Jalan Default', 'SJ_DEFAULT', build_surat_jalan),
+    'packing_list': ('Packing List Surat Jalan Default', 'PL_DEFAULT', build_packing_list),
     'izin_keluar': ('Surat Ijin Keluar Barang Default', 'SIK_DEFAULT', build_izin_keluar),
     'spk': ('SPK Default', 'SPK_DEFAULT', build_spk),
     'spk_batch': ('SPK Batch Default', 'SPK_BATCH_DEFAULT', build_spk_batch),

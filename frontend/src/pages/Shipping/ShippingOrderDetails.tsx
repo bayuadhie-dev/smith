@@ -424,7 +424,10 @@ const ShippingOrderDetails: React.FC = () => {
           <div className="flex items-center gap-2 flex-wrap">
             <DocumentGenerateButton transactionType="shipping_order" transactionId={order.id} transactionNumber={order.shipping_number} label="Cetak Surat Jalan" />
             {order.status !== 'cancelled' && (
-              <DocumentGenerateButton transactionType="exit_permit" transactionId={order.id} transactionNumber={`Izin-Keluar-${order.shipping_number}`} label="Cetak Surat Ijin Keluar" />
+              <>
+                <DocumentGenerateButton transactionType="packing_list" transactionId={order.id} transactionNumber={`Packing-List-${order.shipping_number}`} label="Cetak Packing List" />
+                <DocumentGenerateButton transactionType="exit_permit" transactionId={order.id} transactionNumber={`Izin-Keluar-${order.shipping_number}`} label="Cetak Surat Ijin Keluar" />
+              </>
             )}
             <button
               onClick={printShippingLabel}

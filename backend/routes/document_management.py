@@ -1261,18 +1261,19 @@ def generate_from_invoice(invoice_id):
         return jsonify({'error': str(e)}), 500
 
 
-@document_bp.route('/generate-exit-permit/<int:shipping_id>', methods=['POST'])
+@document_bp.route('/generate-exit-permit/<int:shipping_id>', methods=['POST'], defaults={'jenis': 'izin_keluar'})
+@document_bp.route('/generate-packing-list/<int:shipping_id>', methods=['POST'], defaults={'jenis': 'packing_list'})
 @jwt_required()
 @require_permission('documents.create', 'shipping.create', 'shipping.dispatch')
-def generate_exit_permit(shipping_id):
-    """Surat Ijin Keluar Barang of a delivery note, for Security at the gate."""
-    from utils.document_generator import generate_izin_keluar_document
+def generate_papers_of_delivery_note(shipping_id, jenis):
+    """Surat Ijin Keluar Barang (for Security at the gate) or Packing List of a delivery note."""
+    from utils.document_generator import generate_pengiring_surat_jalan
     try:
-        document = generate_izin_keluar_document(shipping_id, get_jwt_identity())
+        document = generate_pengiring_surat_jalan(shipping_id, get_jwt_identity(), jenis)
     except ValueError as e:
         db.session.rollback()
         return jsonify({'error': str(e)}), 400
-    return jsonify({'message': 'Surat Ijin Keluar Barang siap dicetak', 'document_id': document.id,
+    return jsonify({'message': f'{document.document_title} siap dicetak', 'document_id': document.id,
                     'document_number': document.document_number}), 201
 
 

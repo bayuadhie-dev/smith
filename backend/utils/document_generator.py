@@ -417,6 +417,7 @@ def generate_surat_jalan_from_shipping_order(shipping_id, user_id):
         'total_quantity': total_qty,
         'total_karton': total_karton(karton_baris),
         'notes': so_ship.notes or '',
+        'po_number': _po_pelanggan(sales_order),
         'driver_name': so_ship.driver_name or '',
         'vehicle_number': so_ship.vehicle_number or '',
         'company': get_company_context(),
@@ -442,10 +443,39 @@ def generate_surat_jalan_from_shipping_order(shipping_id, user_id):
     return document
 
 
-def generate_izin_keluar_document(shipping_id, user_id):
-    """Exit permit handed to Security before goods leave (SOP Made to Order, steps 18-22).
+def _po_pelanggan(so):
+    if not so:
+        return ''
+    return ', '.join(p.po_number for p in so.customer_pos) or so.customer_po_number or ''
 
-    One permit per delivery note, numbered after it, so it exists as soon as the delivery note does
+
+def _baris_per_batch(sj):
+    """Packing list rows: one per item and batch."""
+    from utils.karton import hitung_karton, isi_karton, teks_karton
+
+    grouped = {}
+    for it in sj.items:
+        key = (it.product_id, it.material_id, None if it.product_id else it.description, it.uom, it.batch_number)
+        g = grouped.setdefault(key, {'item': it, 'qty': 0.0})
+        g['qty'] += float(it.quantity)
+    rows = []
+    for n, g in enumerate(grouped.values(), 1):
+        it = g['item']
+        barang = it.product or it.material
+        rows.append({'no': n, 'code': barang.code if barang else '', 'product_name': barang.name if barang else (it.description or ''),
+                     'batch': it.batch_number or '-', 'pack': isi_karton(it.product),
+                     'karton': teks_karton(hitung_karton(it.product, g['qty'], it.uom), it.uom), 'quantity': g['qty'], 'uom': it.uom})
+    return rows
+
+
+# Papers that go out with a delivery note: (number prefix, printed name).
+PENGIRING_SURAT_JALAN = {'izin_keluar': ('SIK', 'Surat Ijin Keluar Barang'), 'packing_list': ('PL', 'Packing List')}
+
+
+def generate_pengiring_surat_jalan(shipping_id, user_id, jenis):
+    """Exit permit for Security, or packing list, of a delivery note (SOP Made to Order, steps 18-22).
+
+    One of each per delivery note, numbered after it, so both exist as soon as the delivery note does
     (president director, 2026-12-24). Printing again refreshes the same document.
     """
     from models.shipping import ShippingOrder
@@ -454,45 +484,46 @@ def generate_izin_keluar_document(shipping_id, user_id):
     sj = db.session.get(ShippingOrder, shipping_id)
     if not sj:
         raise ValueError('Surat Jalan tidak ditemukan')
+    kode, nama = PENGIRING_SURAT_JALAN[jenis]
     if sj.status == 'cancelled':
-        raise ValueError(f'{sj.shipping_number} sudah dibatalkan, jadi izin keluarnya tidak bisa dicetak')
+        raise ValueError(f'{sj.shipping_number} sudah dibatalkan, jadi {nama} tidak bisa dicetak')
     rows, total_qty, karton = _baris_surat_jalan(sj)
     so, customer = sj.sales_order, sj.customer
-    nomor = 'SIK-' + (sj.shipping_number[4:] if sj.shipping_number.startswith('SHP-') else sj.shipping_number)
+    nomor = f'{kode}-' + (sj.shipping_number[4:] if sj.shipping_number.startswith('SHP-') else sj.shipping_number)
     tanggal = sj.shipping_date.strftime('%d-%m-%Y') if sj.shipping_date else ''
     satuan = {r['uom'] for r in rows}
     data = {
         'document_number': nomor, 'document_date': tanggal,
         'hdr_no': f'No. {nomor}', 'hdr_date': f'Tanggal: {tanggal}', 'hdr_extra': f'Surat Jalan: {sj.shipping_number}',
         'delivery_note_number': sj.shipping_number,
-        'sales_order_number': so.order_number if so else '', 'po_number': ', '.join(p.po_number for p in so.customer_pos) or so.customer_po_number or '' if so else '',
+        'sales_order_number': so.order_number if so else '', 'po_number': _po_pelanggan(so),
         'customer_name': customer.company_name if customer else '',
         'customer_address': sj.shipping_address or (so.delivery_address if so else None) or (customer.billing_address if customer else ''),
         'expedition': (sj.logistics_provider.company_name if sj.logistics_provider else '')
                       or ('Diambil sendiri' if sj.delivery_method == 'self_pickup' else ''),
         'driver_name': sj.driver_name or sj.pickup_person_name or '',
         'vehicle': ' / '.join(filter(None, [sj.vehicle_number, sj.vehicle_type])),
-        'items': rows,
+        'items': rows, 'batches': _baris_per_batch(sj),
         # Adding KG to PCS says nothing; the total only appears when every row shares a unit.
         'total_text': f"{_format_value(total_qty, 'num')} {satuan.pop() or ''}".strip() if len(satuan) == 1 else '-',
         'total_karton': total_karton(karton),
         'notes': sj.notes or '', 'company': get_company_context(),
     }
-    template = ensure_default_template(user_id, 'izin_keluar')
-    doc = Document.query.filter_by(document_type='izin_keluar', reference_type='shipping_order', reference_id=sj.id).first()
+    template = ensure_default_template(user_id, jenis)
+    doc = Document.query.filter_by(document_type=jenis, reference_type='shipping_order', reference_id=sj.id).first()
     baru = doc is None
     if baru:
-        doc = Document(document_number=nomor, document_type='izin_keluar', reference_type='shipping_order',
+        doc = Document(document_number=nomor, document_type=jenis, reference_type='shipping_order',
                        reference_id=sj.id, status='generated', created_by=user_id)
         db.session.add(doc)
-    doc.document_title = f'Surat Ijin Keluar Barang {nomor}'
+    doc.document_title = f'{nama} {nomor}'
     doc.reference_number = sj.shipping_number
     doc.template_version_id = template.current_version_id
     doc.document_data = data
     doc.html_content = render_template_version_to_html(template.current_version, data)
     db.session.flush()
     db.session.add(DocumentLog(document_id=doc.id, activity_type='auto_generated' if baru else 'regenerated', user_id=user_id,
-                               activity_description=f'Surat Ijin Keluar Barang untuk {sj.shipping_number}'))
+                               activity_description=f'{nama} untuk {sj.shipping_number}'))
     db.session.commit()
     return doc
 
