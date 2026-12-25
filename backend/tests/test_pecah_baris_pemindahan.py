@@ -74,3 +74,21 @@ def test_permintaan_per_roll_ikut_terpisah_di_pemindahan(client, auth_headers, k
     assert r.status_code == 400                                  # 252 of the remaining 250.5
     kirim([{**sumber()[0], 'quantity': 105.5}, {**sumber()[1], 'quantity': 145}])   # weights differ, total fits
     assert sumber() == []
+
+
+def test_baris_berbatch_diambil_sebelum_baris_tanpa_batch(client, auth_headers, kain):  # noqa: F811
+    from models.warehouse import Inventory
+    db.session.add(Inventory(product_id=kain['kain'].id, location_id=kain['lok'].id, batch_number='BR571',
+                             quantity_on_hand=100, quantity_available=100, stock_status='available', is_active=True))
+    db.session.commit()
+    r = client.post('/api/stock-transfers', headers=auth_headers, json={
+        'source_type': 'manual', 'from_location_id': kain['lok'].id, 'to_location_id': kain['lam'].id,
+        'transfer_date': date.today().isoformat(),
+        'lines': [{'product_id': kain['kain'].id, 'item_name': 'KAIN', 'quantity': q, 'batch_number': b}
+                  for q, b in ((90, None), (900, 'BR570'))]})
+    assert r.status_code == 201, r.get_json()
+    url = f"/api/stock-transfers/{r.get_json()['id']}"
+    r = client.post(f'{url}/ship', headers=auth_headers, json={})
+    assert r.status_code == 200, r.get_json()
+    d = client.get(url, headers=auth_headers).get_json()
+    assert sorted((x['batch_number'], x['quantity']) for x in d['lines']) == [('BR570', 900), ('BR571', 90)]

@@ -880,7 +880,9 @@ def ship_transfer(tid):
             if lock['locked']:
                 return jsonify({'error': lock['message']}), 423
         new_lines = []
-        for l in list(t.lines):
+        # Lines that name a batch take theirs first; a line without one would
+        # otherwise use up the very batch another line asked for.
+        for l in sorted(t.lines, key=lambda x: not x.batch_number):
             need = _d(l.quantity)
             # Satuan isian ikut terbelah bersama barisnya (mis. 2 ROL dari dua batch
             # jadi 1,5 + 0,5 ROL), supaya tiap potongan tetap terbaca dalam ROL.

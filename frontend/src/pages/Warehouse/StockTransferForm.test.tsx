@@ -84,3 +84,27 @@ test('ubah draft: jumlah tiap batch dan pecahannya kembali ke baris masing-masin
   await waitFor(() => expect(put).toHaveBeenCalled())
   expect(put.mock.calls[0][1].lines.map((l: any) => [l.batch_number, l.quantity])).toEqual([['B1', 100], ['B2', 40], ['B2', 60]])
 })
+
+test('draft dari permintaan: batch tiap roll bisa dipilih dan dibatasi stok batch-nya', async () => {
+  const bawaan = get.getMockImplementation()!
+  const roll = (q: number) => ({ ...baris(119, '3022001006', 'MR PEARL DOT', ''), batch_number: null, quantity: q })
+  get.mockImplementation((url: string) => url.endsWith('/stock-transfers/7')
+    ? Promise.resolve({ data: { id: 7, status: 'draft', source_type: 'material_issue', source_id: 40, from_location_id: 11, to_location_id: 13,
+      transfer_date: '2026-12-24', lines: [roll(90), roll(85.2), roll(60)] } })
+    : url.includes('/location-stock/')
+      ? Promise.resolve({ data: { lines: [{ ...roll(100), batch_number: 'B23' }, { ...roll(900), batch_number: 'B28' }] } })
+      : url.endsWith('/sources')
+        ? Promise.resolve({ data: { sources: [{ source_type: 'material_issue', source_id: 40, key: 'material_issue:40', source_number: '015A', from_location_id: null, lines: [roll(235.2)] }] } })
+        : bawaan(url))
+  put.mockReset(); put.mockResolvedValue({ data: { id: 7 } })
+  render(<MemoryRouter initialEntries={['/t/7/edit']}><Routes><Route path="/t/:id/edit" element={<StockTransferForm />} /><Route path="*" element={null} /></Routes></MemoryRouter>)
+  await waitFor(() => expect(screen.getAllByLabelText(/^Batch /)).toHaveLength(3))
+  const pilih = (n: number, v: string) => fireEvent.change(screen.getAllByLabelText(/^Batch /)[n], { target: { value: v } })
+  pilih(0, 'B23'); pilih(1, 'B23')
+  fireEvent.click(screen.getByText('Simpan draft'))
+  expect(put).not.toHaveBeenCalled()                       // 175.2 of the 100 in B23
+  pilih(1, 'B28')
+  fireEvent.click(screen.getByText('Simpan draft'))
+  await waitFor(() => expect(put).toHaveBeenCalled())
+  expect(put.mock.calls[0][1].lines.map((l: any) => [l.batch_number, l.quantity])).toEqual([['B23', 90], ['B28', 85.2], [null, 60]])
+})

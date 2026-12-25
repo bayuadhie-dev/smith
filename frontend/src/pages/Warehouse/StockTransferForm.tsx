@@ -17,12 +17,12 @@ interface Baris { l: SrcLine; i: number; k: string }
 
 /** Isi draft dipasangkan ke baris sumber menurut barang DAN batch-nya; baris
  *  kedua dan seterusnya untuk sumber yang sama menjadi pecahan. */
-function pasangDraft(sumber: SrcLine[], draft: any[]) {
-  const qty: Record<string, string> = {}, nama: Record<string, string> = {}, pecahan: Record<number, number[]> = {}
+function pasangDraft(sumber: SrcLine[], draft: any[], batchBebas: boolean) {
+  const qty: Record<string, string> = {}, batchPilih: Record<string, string> = {}, nama: Record<string, string> = {}, pecahan: Record<number, number[]> = {}
   sumber.forEach((_, i) => { qty[i] = '' })
   for (const d of draft) {
     const sama = (l: SrcLine) => (l.material_id || null) === (d.material_id || null) && (l.product_id || null) === (d.product_id || null)
-    const batch = (l: SrcLine) => sama(l) && (l.batch_number || '') === (d.batch_number || '')
+    const batch = (l: SrcLine) => sama(l) && ((l.batch_number || '') === (d.batch_number || '') || (batchBebas && !l.batch_number))
     const kosong = (i: number) => qty[i] === ''
     // Permintaan per roll punya beberapa baris barang yang sama: isi yang
     // jumlahnya pas dulu, lalu yang masih kosong, baru jadi pecahan.
@@ -40,8 +40,9 @@ function pasangDraft(sumber: SrcLine[], draft: any[]) {
     }
     qty[k] = String(d.quantity)
     nama[k] = d.item_name
+    if (!sumber[i].batch_number && d.batch_number) batchPilih[k] = d.batch_number
   }
-  return { qty, nama, pecahan }
+  return { qty, nama, pecahan, batchPilih }
 }
 
 export default function StockTransferForm() {
@@ -74,6 +75,8 @@ export default function StockTransferForm() {
   const [cari, setCari] = useState('')
   /** Baris tambahan per baris sumber: barang dan batch sama, jumlahnya dibagi. */
   const [pecahan, setPecahan] = useState<Record<number, number[]>>({})
+  /** Batch yang dipilih per baris, untuk dokumen yang belum menyebut batch-nya. */
+  const [batch, setBatch] = useState<Record<string, string>>({})
 
   useEffect(() => {
     axiosInstance.get('/api/stock-transfers/sources', { params: ubahMode ? { abaikan: idUbah } : {} })
@@ -128,24 +131,25 @@ export default function StockTransferForm() {
     return list.find((s) => kunci(s) === srcKey) || null
   }, [list, srcKey, srcKind, stokAsal, from])
 
-  // Stok gudang asal dimuat ulang tiap gudangnya diganti.
+  // Stok gudang asal dimuat ulang tiap gudangnya diganti. Sumber dokumen juga
+  // memakainya: dari sini pilihan batch per baris berasal.
   useEffect(() => {
-    if (srcKind !== 'stok' || !from) { setStokAsal([]); return }
-    setMemuatStok(true)
+    if (!from) { setStokAsal([]); return }
+    setMemuatStok(true); setStokAsal([])
     axiosInstance.get(`/api/stock-transfers/location-stock/${from}`)
       .then((r) => setStokAsal(r.data.lines || []))
       .catch(() => showError('Isi gudang asal gagal dimuat'))
       .finally(() => setMemuatStok(false))
-  }, [srcKind, from])
+  }, [from])
 
   useEffect(() => {
-    setSatuan({}); setNama({}); setPecahan({}); sudahDialihkan.current = new Set()
+    setSatuan({}); setNama({}); setPecahan({}); setBatch({}); sudahDialihkan.current = new Set()
     if (!src) { setQty({}); return }
     // Mode ubah: qty-nya dari DOKUMENNYA, bukan dari sisa sumbernya - kalau
     // diisi sisa, angka yang tadi diketik orang ikut tertimpa saat dibuka.
     if (ubahMode && isiAwal) {
-      const isi = pasangDraft(src.lines, isiAwal.lines || [])
-      setQty(isi.qty); setNama(isi.nama); setPecahan(isi.pecahan)
+      const isi = pasangDraft(src.lines, isiAwal.lines || [], src.source_type !== 'manual')
+      setQty(isi.qty); setNama(isi.nama); setPecahan(isi.pecahan); setBatch(isi.batchPilih)
       return
     }
     // Dari dokumen: jumlahnya sudah jelas, diisikan. Dari stok gudang: dikosongkan,
@@ -179,15 +183,25 @@ export default function StockTransferForm() {
       setQty((q) => ({ ...q, [b.k]: String(Math.round((dasar / f) * 10000) / 10000) }))
     }
   }
+  /** Batch barang ini yang ada di gudang asal, dengan stok tersedianya. */
+  const opsiBatch = (l: SrcLine) => {
+    const isi = new Map<string, number>()
+    for (const s of stokAsal) {
+      if (s.batch_number && kunciSatuan(s) === kunciSatuan(l)) isi.set(s.batch_number, (isi.get(s.batch_number) || 0) + s.quantity)
+    }
+    return isi
+  }
+  const batchBaris = (b: Baris) => b.l.batch_number || batch[b.k] || ''
   const pecah = (b: Baris) => {
     const n = Math.max(0, ...(pecahan[b.i] || [])) + 1
     setPecahan((p) => ({ ...p, [b.i]: [...(p[b.i] || []), n] }))
     setSatuan((s) => ({ ...s, [`${b.i}.${n}`]: satuanBaris(b) }))
+    if (batch[b.k]) setBatch((s) => ({ ...s, [`${b.i}.${n}`]: batch[b.k] }))
   }
   const hapusPecahan = (b: Baris) => {
     setPecahan((p) => ({ ...p, [b.i]: (p[b.i] || []).filter((n) => `${b.i}.${n}` !== b.k) }))
     const buang = (o: Record<string, string>) => { const { [b.k]: _, ...sisa } = o; return sisa }
-    setQty(buang); setNama(buang); setSatuan(buang)
+    setQty(buang); setNama(buang); setSatuan(buang); setBatch(buang)
   }
   // Baris dari Permintaan Barang yang diminta dalam ROL: begitu pilihan satuannya
   // datang, isiannya dialihkan sekali ke ROL - sama dengan yang diminta.
@@ -227,6 +241,7 @@ export default function StockTransferForm() {
       const lain = dipilih && dipilih.toLowerCase() !== (l.uom || '').toLowerCase()
       return {
         ...l, item_name: (nama[k] ?? l.item_name).trim() || l.item_name,
+        batch_number: batchBaris(b) || null,
         quantity: qtyDasar(b),
         ...(lain ? { entered_qty: Number(qty[k]) || 0, entered_uom: dipilih } : { entered_uom: undefined }),
       }
@@ -240,6 +255,19 @@ export default function StockTransferForm() {
     const isiTotal = (n: number) => src.lines.reduce((t, l, i) => t + (sekelompok(l, i, n) ? totalSumber(i) : 0), 0)
     const lebih = src.lines.findIndex((_, n) => isiTotal(n) > batas(n) + 0.0001)
     if (lebih >= 0) return showError(`${src.lines[lebih].item_name}: maksimal ${batas(lebih).toLocaleString('id-ID')} ${src.lines[lebih].uom || ''}`)
+    // Batch yang dipilih sendiri tidak boleh melebihi stok batch itu di gudang asal.
+    const perBatch = new Map<string, { b: Baris; n: number }>()
+    for (const b of semua) {
+      if (b.l.batch_number || !batch[b.k] || !(qtyDasar(b) > 0)) continue
+      const id = `${kunciSatuan(b.l)}|${batch[b.k]}`
+      perBatch.set(id, { b, n: (perBatch.get(id)?.n || 0) + qtyDasar(b) })
+    }
+    for (const { b, n } of perBatch.values()) {
+      const ada = opsiBatch(b.l).get(batch[b.k]) || 0
+      if (n > ada + 0.0001) {
+        return showError(`Batch ${batch[b.k]}: diisi ${n.toLocaleString('id-ID')}, stoknya hanya ${ada.toLocaleString('id-ID')} ${b.l.uom || ''}`)
+      }
+    }
     setBusy(true)
     try {
       const isi = {
@@ -372,7 +400,19 @@ export default function StockTransferForm() {
                         ? <button type="button" className="mt-1 text-xs text-primary-700 hover:underline dark:text-primary-300" onClick={() => pecah(b)}>+ Pecah baris</button>
                         : <button type="button" className="mt-1 text-xs text-red-600 hover:underline dark:text-red-400" onClick={() => hapusPecahan(b)}>Hapus baris</button>}
                     </td>
-                    <td className="px-3 py-2 text-gray-600 dark:text-gray-300">{l.batch_number || '-'}</td>
+                    <td className="px-3 py-2 text-gray-600 dark:text-gray-300">
+                      {l.batch_number || (src.source_type !== 'manual' && (opsiBatch(l).size > 0 || batch[k]) ? (
+                        <select className="rounded-md border border-gray-300 px-1 py-1 text-sm dark:border-gray-600 dark:bg-gray-800 dark:text-white"
+                                value={batch[k] || ''} aria-label={`Batch ${l.item_name}`}
+                                onChange={(e) => setBatch((s) => ({ ...s, [k]: e.target.value }))}>
+                          <option value="">Otomatis (stok terlama)</option>
+                          {batch[k] && !opsiBatch(l).has(batch[k]) && <option value={batch[k]}>{batch[k]} (tidak ada di gudang ini)</option>}
+                          {[...opsiBatch(l)].map(([no, n]) => (
+                            <option key={no} value={no}>{no} ({n.toLocaleString('id-ID', { maximumFractionDigits: 4 })} {l.uom})</option>
+                          ))}
+                        </select>
+                      ) : '-')}
+                    </td>
                     <td className="px-3 py-2 text-xs">
                       {(l as any).stock_status && (l as any).stock_status !== 'available' ? (
                         <span className="rounded-full bg-amber-50 px-2 py-0.5 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300"
