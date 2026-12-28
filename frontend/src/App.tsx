@@ -4,6 +4,8 @@ import { useAppSelector, useAppDispatch } from './hooks/redux'
 import { checkAuth } from './store/slices/authSlice'
 import { useDocumentTitle } from './hooks/useDocumentTitle'
 import axiosInstance from './utils/axiosConfig'
+import { simpanProduk } from './utils/simpanProduk'
+import { showError } from './components/ui'
 import { ThemeProvider } from './contexts/ThemeContext'
 import { LanguageProvider } from './contexts/LanguageContext'
 import { PermissionProvider } from './contexts/PermissionContext'
@@ -470,23 +472,22 @@ const ProductFormNewWrapper = () => {
   const navigate = useNavigate()
   const { id } = useParams<{ id: string }>()
   const [product, setProduct] = useState<any>(null)
-  const [loading, setLoading] = useState(false)
+  const [loading, setLoading] = useState(!!id)
 
   useEffect(() => {
     if (id) {
       setLoading(true)
       axiosInstance.get(`/api/products-new/${id}`)
-        .then(res => setProduct(res.data))
-        .catch(err => console.error('Error loading product:', err))
+        .then(res => setProduct(res.data.product))
+        .catch(() => showError('Produk gagal dimuat'))
         .finally(() => setLoading(false))
     }
   }, [id])
 
-  const handleSave = () => {
-    navigate('/app/products/list')
-  }
-  const handleCancel = () => {
-    navigate(-1)
+  // This page often opens as its own tab, with nothing to go back to.
+  const keDaftar = () => navigate('/app/products/list?view=list', { replace: true })
+  const handleSave = async (isi: any) => {
+    if (await simpanProduk(isi)) keDaftar()
   }
 
   if (loading) {
@@ -495,7 +496,8 @@ const ProductFormNewWrapper = () => {
     </div>
   }
 
-  return <ProductFormNew product={product} onSave={handleSave} onCancel={handleCancel} />
+  if (id && !product) return <div className="p-6"><button type="button" className="btn-secondary" onClick={keDaftar}>Kembali ke daftar produk</button></div>
+  return <ProductFormNew product={product || undefined} onSave={handleSave} onCancel={keDaftar} />
 }
 
 

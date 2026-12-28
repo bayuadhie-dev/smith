@@ -245,6 +245,7 @@ class Product(db.Model):
             'id': self.id,
             'kode_produk': self.code,
             'nama_produk': self.name,
+            'material_type': self.material_type,
             # Satuan ikut dikirim supaya form transaksi bisa membatasi pilihannya
             # ke satuan yang memang didaftarkan untuk barang ini.
             'primary_uom': self.primary_uom,

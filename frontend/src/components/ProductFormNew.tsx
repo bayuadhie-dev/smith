@@ -1,6 +1,5 @@
 import React, { useState, useEffect } from 'react';
 import { reloadList, useItemsChanged } from '../utils/itemsChanged';
-import { useNavigate } from 'react-router-dom';
 import { useLanguage } from '../contexts/LanguageContext';
 import axiosInstance from '../utils/axiosConfig';
 import Plus from 'lucide-react/dist/esm/icons/plus'
@@ -9,6 +8,8 @@ import Trash2 from 'lucide-react/dist/esm/icons/trash-2'
 import X from 'lucide-react/dist/esm/icons/x'
 import AccountSlotSelector from './Finance/AccountSlotSelector';
 import NumberInput from './ui/NumberInput'
+import { showError } from './ui'
+import { useUomOptions } from '../hooks/useUomOptions'
 import SearchableSelect from './SearchableSelect'
 
 interface Machine {
@@ -18,8 +19,13 @@ interface Machine {
   machine_type: string;
   status: string;
 }
+/** Barang jadi, WIP, premix, waste: jenisnya menentukan gudang dan modul yang memakainya. */
+const JENIS: [string, string][] = [['finished_goods', 'Barang jadi'], ['wip', 'WIP (setengah jadi)'], ['premix', 'Premix'], ['waste', 'Waste']];
+
 interface ProductNew {
   id?: number;
+  material_type?: string;
+  primary_uom?: string;
   kode_produk: string;
   nama_produk: string;
   gramasi?: number;
@@ -86,10 +92,11 @@ const ACCOUNT_PREFERENCE_SLOTS: { key: string; label: string }[] = [
 const ProductFormNew: React.FC<ProductFormNewProps> = ({ product, onSave, onCancel }) => {
   const { t } = useLanguage();
 
-  const navigate = useNavigate();
   const [formData, setFormData] = useState<ProductNew>({
     kode_produk: '',
     nama_produk: '',
+    material_type: 'finished_goods',
+    primary_uom: '',
     gramasi: undefined,
     cd: undefined,
     md: undefined,
@@ -134,6 +141,7 @@ const ProductFormNew: React.FC<ProductFormNewProps> = ({ product, onSave, onCanc
     ...product
   });
 
+  const uomOptions = useUomOptions(formData.primary_uom);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [machines, setMachines] = useState<Machine[]>([]);
@@ -190,6 +198,10 @@ const ProductFormNew: React.FC<ProductFormNewProps> = ({ product, onSave, onCanc
       newErrors.nama_produk = 'Nama Produk harus diisi';
     }
 
+    if (!product && !formData.primary_uom) {
+      newErrors.primary_uom = 'Satuan harus dipilih';
+    }
+
     // Validate material composition totals
     const rayon = formData.rayon || 0;
     const polyester = formData.polyester || 0;
@@ -201,6 +213,9 @@ const ProductFormNew: React.FC<ProductFormNewProps> = ({ product, onSave, onCanc
     }
 
     setErrors(newErrors);
+    // The form is long: the message next to the field may be off screen.
+    const pesan = Object.values(newErrors);
+    if (pesan.length) showError(`Belum disimpan. ${pesan.join('. ')}`);
     return Object.keys(newErrors).length === 0;
   };
 
@@ -239,14 +254,16 @@ const ProductFormNew: React.FC<ProductFormNewProps> = ({ product, onSave, onCanc
   ];
 
   return (
-    <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
-      <div className="fn-card-xl w-full max-w-6xl max-h-[90vh] overflow-y-auto">
+    <div className="mx-auto w-full max-w-6xl p-4">
+      <div className="fn-card-xl w-full">
         {/* Header */}
-        <div className="sticky top-0 bg-white dark:bg-gray-800 border-b px-6 py-4 flex items-center justify-between">
+        <div className="border-b px-6 py-4 flex items-center justify-between">
           <h2 className="text-xl font-semibold text-gray-900 dark:text-white">
             {product ? 'Edit Produk' : 'Tambah Produk Baru'}
           </h2>
           <button
+            type="button"
+            aria-label="Tutup"
             onClick={onCancel}
             className="text-gray-400 hover:text-gray-600 dark:text-gray-300 transition-colors dark:hover:text-white"
           >
@@ -271,6 +288,7 @@ const ProductFormNew: React.FC<ProductFormNewProps> = ({ product, onSave, onCanc
                 <input
                   type="text"
                   value={formData.kode_produk}
+                  disabled={!!product}
                   onChange={(e) => handleInputChange('kode_produk', e.target.value)}
                   className={`w-full px-3 py-2 border rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500 ${
                     errors.kode_produk ? 'border-red-500' : 'border-gray-300 dark:border-gray-600'
@@ -300,6 +318,26 @@ const ProductFormNew: React.FC<ProductFormNewProps> = ({ product, onSave, onCanc
                 )}
               </div>
 
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label htmlFor="jenis-produk" className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-1">Jenis *</label>
+                  <select id="jenis-produk" className="input-field" value={formData.material_type || ''} disabled={!!product}
+                    onChange={(e) => handleInputChange('material_type', e.target.value)}>
+                    {product && !JENIS.some(([v]) => v === formData.material_type) && <option value={formData.material_type || ''}>{formData.material_type || '-'}</option>}
+                    {JENIS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label htmlFor="satuan-produk" className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-1">Satuan *</label>
+                  <select id="satuan-produk" className="input-field" value={formData.primary_uom || ''} disabled={!!product}
+                    onChange={(e) => handleInputChange('primary_uom', e.target.value)}>
+                    <option value="">Pilih satuan</option>
+                    {uomOptions.map((u) => <option key={u} value={u}>{u}</option>)}
+                  </select>
+                  {errors.primary_uom && <p className="text-red-500 text-sm mt-1">{errors.primary_uom}</p>}
+                </div>
+              </div>
+
               <div>
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-1">
                   Status Aktif
@@ -316,6 +354,7 @@ const ProductFormNew: React.FC<ProductFormNewProps> = ({ product, onSave, onCanc
 
               <div>
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-1">
+                  Catatan
                 </label>
                 <textarea
                   value={formData.notes || ''}
@@ -330,6 +369,7 @@ const ProductFormNew: React.FC<ProductFormNewProps> = ({ product, onSave, onCanc
             {/* Specifications */}
             <div className="space-y-4">
               <h3 className="text-lg font-medium text-gray-900 dark:text-white border-b pb-2">
+                Spesifikasi
               </h3>
               
               <div>
@@ -388,6 +428,7 @@ const ProductFormNew: React.FC<ProductFormNewProps> = ({ product, onSave, onCanc
             {/* Packaging */}
             <div className="space-y-4">
               <h3 className="text-lg font-medium text-gray-900 dark:text-white border-b pb-2">
+                Kemasan
               </h3>
               
               <div>
@@ -879,6 +920,7 @@ const ProductFormNew: React.FC<ProductFormNewProps> = ({ product, onSave, onCanc
               onClick={onCancel}
               className="px-4 py-2 text-gray-700 dark:text-gray-200 bg-gray-100 dark:bg-gray-800 hover:bg-gray-200 dark:bg-gray-700 rounded-md transition-colors dark:hover:bg-gray-600"
             >
+              Batal
             </button>
             <button
               type="submit"

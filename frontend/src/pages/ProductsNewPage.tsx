@@ -12,7 +12,7 @@ import ProductDetailNew from '../components/ProductDetailNew';
 import ProductDashboardNew from '../components/ProductDashboardNew';
 import { useBreadcrumbTrail } from '../components/ui/BreadcrumbTrail';
 import axiosInstance from '../utils/axiosConfig';
-import { showError, showSuccess } from '../components/ui';
+import { simpanProduk } from '../utils/simpanProduk';
 interface ProductNew {
   id: number;
   kode_produk: string;
@@ -101,35 +101,10 @@ const ProductsNewPage: React.FC = () => {
     }
   }, [viewMode, codeParam]);
 
-  const handleSaveProduct = async (productData: ProductNew) => {
-    try {
-      const url = productData.id 
-        ? `/api/products-excel/${productData.kode_produk}`
-        : '/api/products-excel';
-      
-      const method = productData.id ? 'PUT' : 'POST';
-      
-      const response = await fetch(url, {
-        method,
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify(productData),
-      });
-
-      if (response.ok) {
-        const data = await response.json();
-        showSuccess(productData.id ? 'Produk berhasil diperbarui!' : 'Produk berhasil ditambahkan!');
-        go('list');
-        setSelectedProduct(null);
-      } else {
-        const error = await response.json();
-        showError('Gagal menyimpan produk: ' + error.error);
-      }
-    } catch (error) {
-      console.error('Error:', error);
-      showError('Terjadi kesalahan saat menyimpan produk');
-    }
+  const handleSaveProduct = async (productData: Parameters<typeof simpanProduk>[0]) => {
+    if (!(await simpanProduk(productData))) return;
+    go('list');
+    setSelectedProduct(null);
   };
 
   const handleEditProduct = (product: ProductNew) => {
@@ -149,7 +124,7 @@ const ProductsNewPage: React.FC = () => {
 
   const handleCancel = () => {
     setSelectedProduct(null);
-    go('dashboard');
+    go('list');
   };
 
   const handleBackToList = () => {

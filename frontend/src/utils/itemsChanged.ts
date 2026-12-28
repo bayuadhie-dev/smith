@@ -5,7 +5,7 @@ import { getBaseURL } from './apiConfig';
 
 export const ITEMS_CHANGED_EVENT = 'items-changed';
 
-const ITEM_URL = /(^|\/api)\/(materials|products|products-new|master-data\/import-items)(\/[^/?]+)?\/?(\?|$)/;
+const ITEM_URL = /(^|\/api)\/(materials|products|products-new|products-excel|master-data\/import-items)(\/[^/?]+)?\/?(\?|$)/;
 
 /** Called by both HTTP clients after a successful request. */
 export function announceItemChange(method?: string, url?: string) {

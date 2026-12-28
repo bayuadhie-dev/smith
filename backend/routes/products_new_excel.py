@@ -1,12 +1,29 @@
 from flask import Blueprint, request, jsonify
-from flask_jwt_extended import jwt_required
+from flask_jwt_extended import jwt_required, get_jwt_identity
 from models import db
 from models.product_excel_schema import ProductNew, ProductVersion
 from datetime import datetime
 import json
+from types import SimpleNamespace
 from utils.timezone import get_local_now, get_local_today
+from utils.auth_decorators import has_permission, require_permission
 
 products_new_excel_bp = Blueprint('products_new_excel', __name__)
+
+TYPES = ('finished_goods', 'wip', 'premix', 'waste')
+LOCKED = {'id', 'code', 'name', 'version', 'created_at', 'updated_at', 'created_by'}
+PRICES = {'price', 'cost'}
+
+
+def _apply(product, data):
+    """Copy only real product columns. Prices are skipped for users without
+    harga.lihat: they never receive them, so what the form sends is not theirs."""
+    columns = {c.key for c in type(product).__mapper__.column_attrs} - LOCKED
+    if not has_permission('harga.lihat'):
+        columns -= PRICES
+    for field in columns & set(data):
+        setattr(product, field, data[field])
+
 
 def create_version_record(product, old_values, new_values, change_type='UPDATE', change_reason='', user_id=None):
     """Helper function to create version records"""
@@ -117,36 +134,36 @@ def get_product(kode_produk):
 
 @products_new_excel_bp.route('/', methods=['POST'])
 @jwt_required()
+@require_permission('products.create')
 def create_product():
     """Create new product with version tracking"""
     try:
-        data = request.get_json()
-        
-        # Check if product already exists
-        existing = ProductNew.query.filter_by(code=data.get('kode_produk')).first()
+        data = request.get_json() or {}
+        code = str(data.get('kode_produk') or '').strip()
+        name = str(data.get('nama_produk') or '').strip()
+        if not code or not name:
+            return jsonify({'error': 'Kode dan nama produk harus diisi'}), 400
+        data['material_type'] = str(data.get('material_type') or 'finished_goods').lower()
+        if data['material_type'] not in TYPES:
+            return jsonify({'error': 'Jenis produk tidak dikenal'}), 400
+        data['primary_uom'] = data.get('primary_uom') or 'PCS'
+
+        existing = ProductNew.query.filter_by(code=code).first()
         if existing:
-            return jsonify({'error': 'Product with this kode already exists'}), 400
+            return jsonify({'error': f'Kode {code} sudah dipakai oleh {existing.name}'}), 400
         
         # Create new product
         product = ProductNew()
-        product.code = data.get('kode_produk')
-        product.name = data.get('nama_produk')
+        product.code = code
+        product.name = name
         product.version = 0
-        # This form (spunlace/production spec) has no UOM field - default to PCS
-        # since products.primary_uom is NOT NULL at the DB level
-        product.primary_uom = data.get('primary_uom', 'PCS')
-        if not product.material_type:
-            product.material_type = data.get('material_type', 'FINISHED_GOODS')
         # This form is specifically for production-spec (spunlace) products,
         # so they should default to producible=True - otherwise they never
         # show up in Work Order product dropdowns (which filter on is_producible)
         if 'is_producible' not in data:
             product.is_producible = True
         
-        # Update all fields from data
-        for field in data:
-            if hasattr(product, field) and field not in ['id', 'created_at', 'updated_at', 'version']:
-                setattr(product, field, data[field])
+        _apply(product, data)
         
         # Create initial version record
         old_values = {}
@@ -158,7 +175,8 @@ def create_product():
         version = create_version_record(
             product, old_values, new_values, 
             change_type='CREATE', 
-            change_reason='Product created via API'
+            change_reason='Product created via API',
+            user_id=int(get_jwt_identity())
         )
         db.session.add(version)
         
@@ -172,6 +190,7 @@ def create_product():
 
 @products_new_excel_bp.route('/<string:kode_produk>', methods=['PUT'])
 @jwt_required()
+@require_permission('products.edit')
 def update_product(kode_produk):
     """Update product with automatic version increment"""
     try:
@@ -186,21 +205,18 @@ def update_product(kode_produk):
         old_values = product.to_dict()
         
         # Check for specification changes
-        temp_product = ProductNew()
-        for field in data:
-            if hasattr(temp_product, field):
-                setattr(temp_product, field, data[field])
-        
-        spec_changes = check_specification_changes(product, temp_product)
-        
-        # Update fields
-        for field in data:
-            if hasattr(product, field) and field not in ['id', 'created_at', 'updated_at', 'version']:
-                setattr(product, field, data[field])
+        before = SimpleNamespace(**old_values)
+        if 'nama_produk' in data:
+            name = str(data['nama_produk'] or '').strip()
+            if not name:
+                return jsonify({'error': 'Nama produk harus diisi'}), 400
+            product.name = name
+        _apply(product, data)
+        spec_changes = check_specification_changes(before, product)
         
         # Increment version if specifications changed
         if spec_changes:
-            product.version += 1
+            product.version = (product.version or 0) + 1
             change_reason = f"Specification updated: {len(spec_changes)} fields changed"
         else:
             change_reason = "Product information updated"
@@ -212,7 +228,8 @@ def update_product(kode_produk):
         version = create_version_record(
             product, old_values, new_values,
             change_type='UPDATE',
-            change_reason=change_reason
+            change_reason=change_reason,
+            user_id=int(get_jwt_identity())
         )
         db.session.add(version)
         
@@ -230,6 +247,7 @@ def update_product(kode_produk):
 
 @products_new_excel_bp.route('/<string:kode_produk>', methods=['DELETE'])
 @jwt_required()
+@require_permission('products.delete')
 def delete_product(kode_produk):
     """Soft delete product (set is_active=False)"""
     try:

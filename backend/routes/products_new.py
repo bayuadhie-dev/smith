@@ -19,6 +19,7 @@ from utils.product_calculations import (
     calculate_all_product_metrics
 )
 from utils.timezone import get_local_now, get_local_today
+from utils.auth_decorators import require_permission
 
 products_new_bp = Blueprint('products_new', __name__, url_prefix='/api/products-new')
 
@@ -92,6 +93,7 @@ def get_product_by_kode(kode_produk):
 
 @products_new_bp.route('/', methods=['POST'])
 @jwt_required()
+@require_permission('products.create')
 def create_product():
     """Create new product"""
     try:
@@ -153,6 +155,7 @@ def create_product():
 
 @products_new_bp.route('/<int:product_id>', methods=['PUT'])
 @jwt_required()
+@require_permission('products.edit')
 def update_product(product_id):
     """Update existing product with versioning"""
     try:
@@ -222,6 +225,7 @@ def update_product(product_id):
 
 @products_new_bp.route('/<int:product_id>', methods=['DELETE'])
 @jwt_required()
+@require_permission('products.delete')
 def delete_product(product_id):
     """Delete product (soft delete)"""
     try:
