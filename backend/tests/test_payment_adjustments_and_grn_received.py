@@ -248,6 +248,15 @@ def test_invoice_summary_list_hides_cancelled_unless_filtered(client, auth_heade
     assert 'PI-HIDE-1-V1' in nums2
 
 
+def test_invoice_summary_list_sends_note_and_hold(client, auth_headers, db_session):
+    from models.finance import Invoice
+    db_session.add(Invoice(invoice_number='PI-NOTE-1', invoice_type='purchase', invoice_date=date.today(), total_amount=1, balance_due=1,
+                           status='sent', notes='TK. JAYA KIMIA', on_hold=True, hold_reason='Selisih harga'))
+    db_session.commit()
+    row = next(i for i in client.get('/api/purchasing/purchase-invoices/summary', headers=auth_headers).get_json()['invoices'] if i['invoice_number'] == 'PI-NOTE-1')
+    assert (row['notes'], row['on_hold'], row['hold_reason']) == ('TK. JAYA KIMIA', True, 'Selisih harga')
+
+
 def test_purchase_invoice_number_format_and_rename_on_edit(client, auth_headers, db_session, test_material):
     from models.finance import GlobalAccountDefault, Invoice
     from models.purchasing import GoodsReceivedNote, GRNItem, Supplier

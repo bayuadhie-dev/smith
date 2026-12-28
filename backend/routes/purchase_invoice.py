@@ -1483,6 +1483,10 @@ def invoice_match_summary():
                 'status': inv.status,
                 'payment_status': _status_to_legacy_payment_status(inv.status),
                 'grn_count': grn_count,
+                # The list has shown these columns all along, but they were never sent.
+                'notes': inv.notes,
+                'on_hold': bool(inv.on_hold),
+                'hold_reason': inv.hold_reason,
             })
 
         return jsonify({

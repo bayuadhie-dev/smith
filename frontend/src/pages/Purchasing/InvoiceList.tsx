@@ -26,11 +26,17 @@ const PAY_CONFIG: Record<string, { label: string; color: string }> = {
   overdue: { label: 'Lewat Tempo', color: 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300' },
 };
 
+// The system adds this sentence to the note by itself; it says nothing about the purchase.
+export const catatanFaktur = (notes?: string | null) =>
+  (notes || '').split('\n').filter((b) => !b.trim().startsWith('Disetujui otomatis')).join('\n').trim();
+
 const COLUMNS: ListColumn<any>[] = [
   { key: 'invoice_number', label: 'No. Faktur', value: (i) => i.invoice_number },
   { key: 'supplier_invoice_number', label: 'No. Faktur Pemasok', value: (i) => i.supplier_invoice_number },
   { key: 'po_number', label: 'No. PO', value: (i) => i.po_number },
   { key: 'supplier_name', label: 'Pemasok', value: (i) => i.supplier_name },
+  // For the general supplier "CAMPURAN" the real shop name is only in the note.
+  { key: 'notes', label: 'Catatan', value: (i) => catatanFaktur(i.notes) },
   { key: 'invoice_date', label: 'Tgl Faktur', value: (i) => i.invoice_date, type: 'date' },
   { key: 'due_date', label: 'Jatuh Tempo', value: (i) => i.due_date, type: 'date' },
   { key: 'currency', label: 'Mata Uang', value: (i) => i.currency },
@@ -39,9 +45,6 @@ const COLUMNS: ListColumn<any>[] = [
   { key: 'grn_count', label: 'Jumlah GRN', value: (i) => i.grn_count || 0, type: 'number' },
   { key: 'status', label: 'Status', value: (i) => i.status, exportValue: (i) => (STATUS_CONFIG[i.status]?.label || i.status) + (i.on_hold ? ' (On Hold)' : '') },
   { key: 'payment_status', label: 'Pembayaran', value: (i) => i.payment_status, exportValue: (i) => PAY_CONFIG[i.payment_status]?.label || i.payment_status },
-  // Catatan dulu hanya terbaca kalau fakturnya dibuka satu per satu
-  // (Giwa, 2026-12-02).
-  { key: 'notes', label: 'Catatan', value: (i) => i.notes },
 ];
 
 export default function InvoiceList() {
@@ -91,7 +94,7 @@ export default function InvoiceList() {
 
       <ListToolbar
         tools={tools}
-        placeholder="Cari nomor faktur, PO, atau pemasok"
+        placeholder="Cari nomor faktur, PO, pemasok, atau catatan"
         extra={(
           /* Penyaring status di layar ikut terbawa, supaya yang diunduh sama
              dengan yang dilihat. */
@@ -133,13 +136,13 @@ export default function InvoiceList() {
                   <SortTh tools={tools} col="invoice_number" className="px-4 py-3 text-left font-medium text-gray-600 dark:text-gray-300">No. Faktur</SortTh>
                   <SortTh tools={tools} col="po_number" className="px-4 py-3 text-left font-medium text-gray-600 dark:text-gray-300">No. PO</SortTh>
                   <SortTh tools={tools} col="supplier_name" className="px-4 py-3 text-left font-medium text-gray-600 dark:text-gray-300">Pemasok</SortTh>
+                  <SortTh tools={tools} col="notes" className="px-4 py-3 text-left font-medium text-gray-600 dark:text-gray-300">Catatan</SortTh>
                   <SortTh tools={tools} col="invoice_date" className="px-4 py-3 text-left font-medium text-gray-600 dark:text-gray-300">Tgl Faktur</SortTh>
                   <SortTh tools={tools} col="due_date" className="px-4 py-3 text-left font-medium text-gray-600 dark:text-gray-300">Jatuh Tempo</SortTh>
                   <SortTh tools={tools} col="total_amount" align="right" className="px-4 py-3 text-right font-medium text-gray-600 dark:text-gray-300">Total</SortTh>
                   <SortTh tools={tools} col="grn_count" align="center" className="px-4 py-3 text-center font-medium text-gray-600 dark:text-gray-300">GRN</SortTh>
                   <SortTh tools={tools} col="status" className="px-4 py-3 text-left font-medium text-gray-600 dark:text-gray-300">Status</SortTh>
                   <SortTh tools={tools} col="payment_status" className="px-4 py-3 text-left font-medium text-gray-600 dark:text-gray-300">Pembayaran</SortTh>
-                  <SortTh tools={tools} col="notes" className="px-4 py-3 text-left font-medium text-gray-600 dark:text-gray-300">Catatan</SortTh>
                   <th className="px-4 py-3 text-left font-medium text-gray-600 dark:text-gray-300">Aksi</th>
                 </tr>
               </thead>
@@ -157,6 +160,11 @@ export default function InvoiceList() {
                       <td className="px-4 py-3 font-medium text-primary-700 dark:text-primary-300">{inv.invoice_number}</td>
                       <td className="px-4 py-3 text-gray-600 dark:text-gray-400">{inv.po_number || '—'}</td>
                       <td className="px-4 py-3 text-gray-700 dark:text-gray-300">{inv.supplier_name}</td>
+                      <td className="px-4 py-3 text-gray-600 dark:text-gray-400 min-w-[16rem] max-w-[22rem]" title={inv.notes || ''}>
+                        {catatanFaktur(inv.notes)
+                          ? <div className="line-clamp-3 whitespace-pre-line break-words">{catatanFaktur(inv.notes)}</div>
+                          : <span className="text-gray-300 dark:text-gray-600">—</span>}
+                      </td>
                       <td className="px-4 py-3 text-gray-600 dark:text-gray-400">
                         {inv.invoice_date ? new Date(inv.invoice_date).toLocaleDateString('id-ID') : '—'}
                       </td>
@@ -185,9 +193,6 @@ export default function InvoiceList() {
                       </td>
                       <td className="px-4 py-3">
                         <span className={`px-2 py-0.5 rounded text-xs font-medium ${pay.color}`}>{pay.label}</span>
-                      </td>
-                      <td className="px-4 py-3 text-gray-600 dark:text-gray-400 max-w-[20rem] truncate" title={inv.notes || ''}>
-                        {inv.notes || <span className="text-gray-300 dark:text-gray-600">—</span>}
                       </td>
                       <td className="px-4 py-3 flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
                         <Link
