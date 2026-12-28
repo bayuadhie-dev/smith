@@ -308,7 +308,8 @@ def buat_invoice_dp(data, user_id, nomor=None):
                   payment_terms=data.get('payment_terms'), notes=data.get('notes'), created_by=user_id)
     db.session.add(inv)
     db.session.flush()
-    from utils import faktur_pajak
+    from utils import faktur_pajak, tukar_faktur
+    tukar_faktur.bawa(inv, data.get('_faktur_lama'))
     try:
         faktur_pajak.terapkan(inv, data, lama=data.get('_faktur_lama'))
     except ValueError as e:

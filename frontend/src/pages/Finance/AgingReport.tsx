@@ -7,7 +7,8 @@ import { ClockIcon } from '@heroicons/react/24/outline';
 interface AgingInvoice {
   invoice_id: number;
   invoice_number: string;
-  due_date: string;
+  due_date: string | null;
+  not_exchanged?: boolean;
   days_overdue: number;
   currency: string;
   balance: number;
@@ -36,6 +37,7 @@ interface AgingData {
 
 const AgingReport: React.FC = () => {
   const [kind, setKind] = useState<'receivable' | 'payable'>('receivable');
+  const [basis, setBasis] = useState<'invoice' | 'received'>('invoice');
   const [asOf, setAsOf] = useState(new Date().toISOString().slice(0, 10));
   const [data, setData] = useState<AgingData | null>(null);
   const [loading, setLoading] = useState(false);
@@ -46,14 +48,14 @@ const AgingReport: React.FC = () => {
     setLoading(true);
     setError(null);
     try {
-      const res = await axiosInstance.get(`/api/finance/reports/aging?type=${kind}&as_of=${asOf}`);
+      const res = await axiosInstance.get(`/api/finance/reports/aging?type=${kind}&as_of=${asOf}&basis=${basis}`);
       setData(res.data);
     } catch (e: any) {
       setError(e?.response?.data?.error || 'Gagal memuat laporan umur');
     } finally {
       setLoading(false);
     }
-  }, [kind, asOf]);
+  }, [kind, asOf, basis]);
 
   useEffect(() => {
     fetchReport();
@@ -89,6 +91,15 @@ const AgingReport: React.FC = () => {
           <label className="block text-sm text-gray-600 mb-1 dark:text-gray-300">Per Tanggal</label>
           <input type="date" value={asOf} onChange={(e) => setAsOf(e.target.value)} className="border rounded px-3 py-2" />
         </div>
+        {kind === 'receivable' && (
+          <div>
+            <label htmlFor="dasar-jatuh-tempo" className="block text-sm text-gray-600 mb-1 dark:text-gray-300">Jatuh Tempo Dihitung Dari</label>
+            <select id="dasar-jatuh-tempo" value={basis} onChange={(e) => setBasis(e.target.value as 'invoice' | 'received')} className="input-field">
+              <option value="invoice">Tanggal invoice + TOP</option>
+              <option value="received">Tanggal tukar faktur + TOP</option>
+            </select>
+          </div>
+        )}
         <button onClick={fetchReport} className="bg-green-700 text-white px-4 py-2 rounded hover:bg-green-800">
           Tampilkan
         </button>
@@ -99,6 +110,9 @@ const AgingReport: React.FC = () => {
 
       {data && !loading && (
         <>
+          {kind === 'receivable' && basis === 'received' && (
+            <p className="text-sm text-gray-600 dark:text-gray-300">Invoice yang belum tukar faktur masuk kolom "Belum jatuh tempo", karena tanggal terimanya belum ada.</p>
+          )}
           {!!data.credit_memo_balance && (
             <div className="bg-blue-50 text-blue-800 rounded p-3 text-sm dark:bg-blue-900/20 dark:text-blue-300">
               Ada Nota Kredit customer yang belum dipakai sebesar {formatRupiah(data.credit_memo_balance)}; ini mengurangi saldo piutang di buku besar
@@ -138,7 +152,7 @@ const AgingReport: React.FC = () => {
                     {open === p.party_id && p.invoices.map((i) => (
                       <tr key={i.invoice_id} className="bg-gray-50 dark:bg-gray-900 text-gray-600 dark:text-gray-300">
                         <td className="px-8 py-1" colSpan={data.buckets.length}>
-                          {i.invoice_number} · jatuh tempo {i.due_date}
+                          {i.invoice_number} · {i.not_exchanged ? 'belum tukar faktur' : `jatuh tempo ${i.due_date}`}
                           {i.days_overdue > 0 ? ` · terlambat ${i.days_overdue} hari` : ''}
                           {i.currency !== 'IDR' ? ` · ${i.currency} ${i.balance.toLocaleString('id-ID')}` : ''}
                         </td>

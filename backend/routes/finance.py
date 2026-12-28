@@ -234,6 +234,56 @@ def isi_faktur_pajak(id):
                     'tax_invoice_date': inv.tax_invoice_date.isoformat() if inv.tax_invoice_date else None}), 200
 
 
+@finance_bp.route('/invoices/<int:id>/tukar-faktur', methods=['PUT'])
+@jwt_required()
+@require_permission('invoices.create', 'finance.edit', 'accounting.edit', 'ar.edit')
+def isi_tukar_faktur(id):
+    """Date the customer received the documents, and the BPB number and date.
+    No journal is touched, so it is allowed on a paid invoice too."""
+    from utils import tukar_faktur
+    inv = db.session.get(Invoice, id)
+    if not inv or inv.invoice_type != 'sales':
+        return jsonify({'error': 'Faktur tidak ditemukan'}), 404
+    if inv.status == 'cancelled':
+        return jsonify({'error': 'Faktur ini sudah dibatalkan'}), 400
+    try:
+        tukar_faktur.terapkan(inv, request.get_json() or {})
+    except ValueError as e:
+        return jsonify({'error': str(e)}), 400
+    db.session.commit()
+    return jsonify(tukar_faktur.ringkas(inv)), 200
+
+
+@finance_bp.route('/laporan-tukar-faktur', methods=['GET'])
+@jwt_required()
+@require_permission('finance.view', 'invoices.view')
+def laporan_tukar_faktur():
+    from utils import tukar_faktur
+    status = request.args.get('status') or 'semua'
+    if status not in ('semua', 'belum', 'sudah'):
+        return jsonify({'error': 'Status tidak dikenal'}), 400
+    try:
+        dari, sampai = (datetime.strptime(v, '%Y-%m-%d').date() if v else None
+                        for v in (request.args.get('dari'), request.args.get('sampai')))
+    except ValueError:
+        return jsonify({'error': 'Tanggal tidak terbaca'}), 400
+    if dari and sampai and sampai < dari:
+        return jsonify({'error': 'Tanggal akhir sebelum tanggal awal'}), 400
+    data = tukar_faktur.laporan(status, dari, sampai)
+    if request.args.get('format') == 'xlsx':
+        from flask import send_file
+        from models import User
+        from utils.sembunyi_harga import boleh_lihat_harga, saring
+        if not boleh_lihat_harga(db.session.get(User, int(get_jwt_identity()))):
+            data = saring(data)     # the JSON filter does not reach a file
+        periode = f"{dari or 'awal'} s/d {sampai or 'sekarang'}"
+        nama = {'semua': 'semua invoice', 'belum': 'belum tukar faktur', 'sudah': 'sudah tukar faktur'}[status]
+        return send_file(tukar_faktur.excel(data, f'Tanggal invoice {periode}, {nama}. Nilai dalam Rupiah.'), as_attachment=True,
+                         download_name=f'tukar-faktur-{status}.xlsx',
+                         mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    return jsonify(data), 200
+
+
 @finance_bp.route('/laporan-ppn', methods=['GET'])
 @jwt_required()
 @require_permission('finance.view')
@@ -321,6 +371,7 @@ def get_invoice(id):
         if invoice.invoice_type != 'sales' and not _has_full_finance_access('finance.view'):
             abort(404)
         
+        from utils import tukar_faktur
         # Get invoice items
         items = InvoiceItem.query.filter_by(invoice_id=id).order_by(InvoiceItem.line_number).all()
         
@@ -360,6 +411,7 @@ def get_invoice(id):
                 'down_payment_amount': float(invoice.down_payment_amount or 0),
                 'tax_invoice_number': invoice.tax_invoice_number,
                 'tax_invoice_date': invoice.tax_invoice_date.isoformat() if invoice.tax_invoice_date else None,
+                **tukar_faktur.ringkas(invoice),
                 **_rincian_uang_muka(invoice),
                 'items': [{
                     'id': item.id,
@@ -684,7 +736,8 @@ def create_invoice_core(data, user_id, commit=True):
 
     db.session.add(invoice)
     db.session.flush()
-    from utils import faktur_pajak
+    from utils import faktur_pajak, tukar_faktur
+    tukar_faktur.bawa(invoice, faktur_lama)
     try:
         faktur_pajak.terapkan(invoice, data, lama=faktur_lama)
     except ValueError as e:
@@ -3253,6 +3306,10 @@ def get_aging_report():
             return jsonify({'error': "type harus 'receivable' atau 'payable'"}), 400
         as_of = datetime.fromisoformat(request.args['as_of']).date() if request.args.get('as_of') else date.today()
         inv_type = 'sales' if kind == 'receivable' else 'purchase'
+        # basis=received: due date = date the customer received the documents + TOP.
+        # An invoice not exchanged yet has no such due date, so it is never overdue.
+        from utils.tukar_faktur import jatuh_tempo_terima
+        basis_terima = kind == 'receivable' and request.args.get('basis') == 'received'
 
         invoices = Invoice.query.filter(
             Invoice.invoice_type == inv_type,
@@ -3270,7 +3327,11 @@ def get_aging_report():
             balance_idr = round(balance * rate, 2)
             due = inv.due_date.date() if hasattr(inv.due_date, 'date') else inv.due_date
             ref = due or (inv.invoice_date.date() if hasattr(inv.invoice_date, 'date') else inv.invoice_date)
-            days = (as_of - ref).days
+            not_exchanged = False
+            if basis_terima:
+                not_exchanged = not inv.customer_received_date or inv.customer_received_date > as_of
+                ref = None if not_exchanged else jatuh_tempo_terima(inv)
+            days = (as_of - ref).days if ref else 0
             bucket = 'current' if days <= 0 else 'd1_30' if days <= 30 else 'd31_60' if days <= 60 else 'd61_90' if days <= 90 else 'd90_plus'
             if kind == 'receivable':
                 party = db.session.get(Customer, inv.customer_id) if inv.customer_id else None
@@ -3284,8 +3345,8 @@ def get_aging_report():
             row['buckets'][bucket] += balance_idr
             row['total'] += balance_idr
             totals[bucket] += balance_idr
-            row['invoices'].append({'invoice_id': inv.id, 'invoice_number': inv.invoice_number, 'due_date': ref.isoformat(),
-                                    'days_overdue': max(days, 0), 'bucket': bucket, 'currency': inv.currency or 'IDR',
+            row['invoices'].append({'invoice_id': inv.id, 'invoice_number': inv.invoice_number, 'due_date': ref.isoformat() if ref else None,
+                                    'not_exchanged': not_exchanged, 'days_overdue': max(days, 0), 'bucket': bucket, 'currency': inv.currency or 'IDR',
                                     'balance': balance, 'balance_idr': balance_idr})
 
         total = round(sum(totals.values()), 2)
@@ -3304,7 +3365,7 @@ def get_aging_report():
             credit_memo_balance = sum(m.balance for m in CreditMemo.query.filter(CreditMemo.memo_date <= as_of).all())
         return jsonify({
             'credit_memo_balance': round(credit_memo_balance, 2),
-            'type': kind, 'as_of': as_of.isoformat(),
+            'type': kind, 'as_of': as_of.isoformat(), 'basis': 'received' if basis_terima else 'invoice',
             'buckets': [{'key': k, 'label': l} for k, l in AGING_BUCKETS],
             'parties': sorted(parties.values(), key=lambda r: -r['total']),
             'totals': {**{k: round(v, 2) for k, v in totals.items()}, 'total': total},

@@ -59,6 +59,11 @@ class Invoice(db.Model):
     # terbit setelah fakturnya jadi. Lihat utils/faktur_pajak.py.
     tax_invoice_number = db.Column(db.String(100), nullable=True, index=True)
     tax_invoice_date = db.Column(db.Date, nullable=True)
+    # Sales: when the customer received the documents ("tukar faktur") and the
+    # customer's own goods receipt (BPB). See utils/tukar_faktur.py.
+    customer_received_date = db.Column(db.Date, nullable=True)
+    bpb_number = db.Column(db.String(100), nullable=True)
+    bpb_date = db.Column(db.Date, nullable=True)
     received_by = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
     posted_by = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
     posted_at = db.Column(db.DateTime, nullable=True)

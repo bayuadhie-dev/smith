@@ -222,6 +222,7 @@ function SidebarContent({ collapsed = false, onToggleCollapse }: { collapsed?: b
             { name: 'Proforma Invoice', description: 'Tagihan awal dan uang muka dari SO, tanpa jurnal', href: '/app/sales/proformas', icon: DocumentTextIcon, permission: 'documents' },
             { name: 'Surat Jalan', href: '/app/shipping/orders', icon: TruckIcon, permission: 'shipping' },
             { name: 'Faktur Penjualan', href: '/app/finance/invoices?scope=sales', icon: ReceiptPercentIcon, permission: 'invoices' },
+            { name: 'Tukar Faktur', description: 'Invoice yang sudah dan belum ditukar faktur', href: '/app/sales/tukar-faktur', icon: DocumentCheckIcon, permission: 'invoices' },
             { name: 'Forecast Penjualan', href: '/app/sales/forecasts', icon: ChartPieIcon },
           ]
         },

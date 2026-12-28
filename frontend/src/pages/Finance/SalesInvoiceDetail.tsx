@@ -8,6 +8,7 @@ import { DetailSkeleton } from '../../components/ui/Skeleton'
 import { kembali } from '../../utils/kembali'
 import DocumentGenerateButton from '../../components/DocumentGenerateButton'
 import { KotakFakturPajak } from '../../components/Finance/FakturPajak'
+import { KotakTukarFaktur } from '../../components/Finance/TukarFaktur'
 import { uang } from '../../utils/uangMuka'
 
 interface SalesInvoiceItem {
@@ -40,6 +41,10 @@ interface SalesInvoiceDetailData {
   is_down_payment: boolean;
   tax_invoice_number: string | null;
   tax_invoice_date: string | null;
+  customer_received_date: string | null;
+  bpb_number: string | null;
+  bpb_date: string | null;
+  due_date_received: string | null;
   down_payment_amount: number;
   down_payment_remaining?: number;
   used_in?: { invoice_id: number; invoice_number: string; amount: number }[];
@@ -135,6 +140,7 @@ const SalesInvoiceDetail: React.FC = () => {
             </div>
           </div>
           <KotakFakturPajak invoiceId={data.id} nomor={data.tax_invoice_number} tanggal={data.tax_invoice_date} batal={data.status === 'cancelled'} />
+          <KotakTukarFaktur invoiceId={data.id} awal={data} batal={data.status === 'cancelled'} />
           {data.notes && (
             <div className="col-span-2">
               <div className="text-gray-500 dark:text-gray-400">Catatan</div>

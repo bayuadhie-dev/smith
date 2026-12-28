@@ -95,6 +95,7 @@ const LeadForm = lazy(() => muat(() => import('./pages/Sales/LeadForm')))
 const OpportunityList = lazy(() => muat(() => import('./pages/Sales/OpportunityListUpgraded')))
 const OpportunityForm = lazy(() => muat(() => import('./pages/Sales/OpportunityForm')))
 const RepeatOrder = lazy(() => muat(() => import('./pages/Sales/RepeatOrder')))
+const LaporanTukarFaktur = lazy(() => muat(() => import('./pages/Sales/LaporanTukarFaktur')))
 const ProformaList = lazy(() => muat(() => import('./pages/Sales/ProformaList')))
 const QuotationList = lazy(() => muat(() => import('./pages/Sales/QuotationList')))
 const QuotationForm = lazy(() => muat(() => import('./pages/Sales/QuotationForm')))
@@ -614,6 +615,7 @@ function AppChildRoutes() {
                 <Route path="sales/activities" element={<ActivityList />} />
                 <Route path="sales/activities/new" element={<ActivityForm />} />
                 <Route path="sales/proformas" element={<ProformaList />} />
+                <Route path="sales/tukar-faktur" element={<LaporanTukarFaktur />} />
                 <Route path="sales/repeat-order" element={<RepeatOrder />} />
                 <Route path="sales/customers" element={<CustomerList />} />
                 <Route path="sales/customers/new" element={<CustomerForm />} />
