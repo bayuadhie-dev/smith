@@ -47,6 +47,9 @@ interface InspectItem {
   location_code?: string | null;
 }
 
+// Quantities reach millions, so their columns have a minimum width and the unit may wrap below the number.
+const KOLOM_INSPEKSI = 'grid min-w-[820px] gap-3 grid-cols-[minmax(0,3fr)_minmax(110px,1.3fr)_minmax(110px,1.3fr)_minmax(0,1.7fr)_minmax(0,1.7fr)_minmax(0,2.4fr)]';
+
 export default function GRNDetail() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
@@ -338,13 +341,13 @@ export default function GRNDetail() {
 
         {/* Header */}
         <div className="overflow-x-auto">
-          <div className="grid min-w-[760px] grid-cols-12 gap-2 text-xs font-medium text-gray-500 uppercase px-1 dark:text-gray-400">
-            <div className="col-span-3">Item</div>
-            <div className="col-span-1 text-right">Dipesan</div>
-            <div className="col-span-1 text-right">Diterima</div>
-            <div className="col-span-2">Qty Diterima</div>
-            <div className="col-span-2">Qty Ditolak</div>
-            <div className="col-span-3">Alasan Penolakan</div>
+          <div className={`${KOLOM_INSPEKSI} text-xs font-medium text-gray-500 uppercase px-2 dark:text-gray-400`}>
+            <div>Item</div>
+            <div className="text-right">Dipesan</div>
+            <div className="text-right">Diterima</div>
+            <div>Qty Diterima</div>
+            <div>Qty Ditolak</div>
+            <div>Alasan Penolakan</div>
           </div>
   
           <div className="space-y-2">
@@ -360,8 +363,8 @@ export default function GRNDetail() {
                 : 'bg-gray-50 dark:bg-gray-700';
   
               return (
-                <div key={item.id} className={`grid min-w-[760px] grid-cols-12 gap-2 items-start p-2 rounded-lg ${rowColor}`}>
-                  <div className="col-span-3">
+                <div key={item.id} className={`${KOLOM_INSPEKSI} items-start p-2 rounded-lg ${rowColor}`}>
+                  <div className="min-w-0">
                     <p className="text-sm font-medium text-gray-800 dark:text-gray-200">{item.item_name}</p>
                     {item.master_name && item.master_name !== item.item_name && <p className="text-xs text-gray-400">{item.master_name}</p>}
                     {item.notes && <p className="text-xs text-gray-500 italic dark:text-gray-400">Ket: {item.notes}</p>}
@@ -385,17 +388,17 @@ export default function GRNDetail() {
                       </p>
                     )}
                   </div>
-                  <div className="col-span-1 text-right text-sm text-gray-500 dark:text-gray-400">
-                    {item.quantity_ordered.toLocaleString('id-ID')}
-                    <span className="text-xs ml-1 text-gray-400">{item.uom}</span>
+                  <div className="text-right text-sm text-gray-500 dark:text-gray-400">
+                    {item.quantity_ordered.toLocaleString('id-ID')}{' '}
+                    <span className="text-xs text-gray-400">{item.uom}</span>
                   </div>
-                  <div className="col-span-1 text-right text-sm font-medium text-gray-700 dark:text-gray-300">
+                  <div className="text-right text-sm font-medium text-gray-700 dark:text-gray-300">
                     {item.display_uom && item.display_uom !== item.uom
-                      ? <>{Number(item.display_qty).toLocaleString('id-ID')}<span className="text-xs ml-1 text-gray-400">{item.display_uom}</span>
+                      ? <>{Number(item.display_qty).toLocaleString('id-ID')}{' '}<span className="text-xs text-gray-400">{item.display_uom}</span>
                           <div className="text-xs font-normal text-gray-400">= {item.quantity_received.toLocaleString('id-ID')} {item.uom}</div></>
-                      : <>{item.quantity_received.toLocaleString('id-ID')}<span className="text-xs ml-1 text-gray-400">{item.uom}</span></>}
+                      : <>{item.quantity_received.toLocaleString('id-ID')}{' '}<span className="text-xs text-gray-400">{item.uom}</span></>}
                   </div>
-                  <div className="col-span-2">
+                  <div>
                     <NumberInput
                       value={item.quantity_accepted}
                       onChange={(e) => updateItem(idx, 'quantity_accepted', e.target.value)}
@@ -406,7 +409,7 @@ export default function GRNDetail() {
                       className="w-full px-2 py-1 border border-gray-300 dark:border-gray-600 rounded text-sm dark:bg-gray-800 dark:text-white disabled:bg-gray-100 disabled:text-gray-500 focus:ring-1 focus:ring-green-500"
                     />
                   </div>
-                  <div className="col-span-2">
+                  <div>
                     <NumberInput
                       value={item.quantity_rejected}
                       onChange={(e) => updateItem(idx, 'quantity_rejected', e.target.value)}
@@ -417,7 +420,7 @@ export default function GRNDetail() {
                       className="w-full px-2 py-1 border border-gray-300 dark:border-gray-600 rounded text-sm dark:bg-gray-800 dark:text-white disabled:bg-gray-100 disabled:text-gray-500 focus:ring-1 focus:ring-red-500"
                     />
                   </div>
-                  <div className="col-span-3">
+                  <div className="min-w-0">
                     {isEditable && Math.abs(item.quantity_received - accepted - rejected) > 0.001 && (
                       <p className="mb-1 text-xs text-amber-600 dark:text-amber-400">
                         {item.quantity_received - accepted - rejected > 0
