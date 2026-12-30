@@ -1238,6 +1238,7 @@ def _compute_three_way_match(invoice):
     no PO linked to the invoice.
     """
     from models import GoodsReceivedNote, GRNItem
+    from utils.satuan_po import jumlah_satuan_po
 
     po = invoice.purchase_order
     if not po:
@@ -1253,13 +1254,8 @@ def _compute_three_way_match(invoice):
             key = gi.po_item_id
             # GRN bisa mencatat satuan stok (240.000 PCS) untuk pesanan 30 ROL; bandingkan
             # dalam satuan PO lewat jumlah sebagaimana diketik (Giwa, 2026-12-18).
-            faktor = 1.0
-            poi_gi = gi.po_item
-            if (poi_gi and (gi.uom or '').upper() != (poi_gi.uom or '').upper() and gi.entered_qty
-                    and (gi.entered_uom or '').upper() == (poi_gi.uom or '').upper() and float(gi.quantity_received or 0) > 0):
-                faktor = float(gi.entered_qty) / float(gi.quantity_received)
-            grn_received[key] = grn_received.get(key, 0.0) + float(gi.quantity_received or 0) * faktor
-            grn_accepted[key] = grn_accepted.get(key, 0.0) + float(gi.quantity_accepted or 0) * faktor
+            grn_received[key] = grn_received.get(key, 0.0) + jumlah_satuan_po(gi, gi.quantity_received)
+            grn_accepted[key] = grn_accepted.get(key, 0.0) + jumlah_satuan_po(gi, gi.quantity_accepted)
 
     # Build match lines
     lines = []

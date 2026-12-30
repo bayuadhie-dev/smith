@@ -9,6 +9,7 @@ import axiosInstance from '../../utils/axiosConfig'
 import SearchableSelect from '../../components/SearchableSelect'
 import NumberInput from '../../components/ui/NumberInput'
 import { showError, showSuccess } from '../../components/ui/Toast'
+import { cariOpsi, faktorSatuan } from '../../utils/satuanPo'
 
 interface Row {
   key: string
@@ -29,6 +30,7 @@ interface Row {
   name: string
   code?: string
   uom: string
+  poUom?: string
   ordered: number
   receivedBefore: number
   qty: number | string
@@ -149,7 +151,7 @@ export default function GRNForm() {
     const service = !!it.is_non_inventory
     return {
       key: `po-${it.id}`, po_item_id: it.id, is_service: service, product_id: it.product_id ?? null, material_id: it.material_id ?? null,
-      name: itemName(it), code: [it.material_code || it.product_code, masterName(it) && masterName(it) !== itemName(it) ? masterName(it) : ''].filter(Boolean).join(' · '), uom: it.uom || 'PCS',
+      name: itemName(it), code: [it.material_code || it.product_code, masterName(it) && masterName(it) !== itemName(it) ? masterName(it) : ''].filter(Boolean).join(' · '), uom: it.uom || 'PCS', poUom: it.uom || 'PCS',
       ordered: Number(it.quantity), receivedBefore: before, qty: service ? Number(it.quantity) : outstanding, location_id: null,
       batch_number: '', lot_number: '', production_date: '', expiry_date: '', notes: it.notes || '',
       // Barang bertanda "pakai tanggal kedaluwarsa" dibuka otomatis: kolomnya ada
@@ -167,7 +169,11 @@ export default function GRNForm() {
       .then((r) => {
         const data = r.data
         setPo(data)
-        if (restoredRows.current) restoredRows.current = false
+        if (restoredRows.current) {
+          restoredRows.current = false
+          const satuan = new Map<number, string>((data.items || []).map((it: any) => [it.id, it.uom || 'PCS']))
+          setRows((rs) => rs.map((x) => (x.po_item_id && satuan.has(x.po_item_id) ? { ...x, poUom: satuan.get(x.po_item_id) } : x)))
+        }
         else setRows((rs) => [...rowsFromPo(data), ...rs.filter((x) => x.po_item_id === null)])
         if (!notesTouched && data.notes) setNotes(data.notes)
       })
@@ -275,9 +281,10 @@ export default function GRNForm() {
   // yang disebut uom-options, yaitu primary_uom barangnya.
   const factorOf = (r: Row) => {
     if (!r.entryUom || !r.uomOptions) return 1
-    const f = r.uomOptions.find((o) => o.code === r.entryUom)?.factor
-    return f || 1
+    return faktorSatuan(r.uomOptions, r.entryUom)
   }
+  // `ordered` and `receivedBefore` stay in the PO's own unit; this turns them into base units.
+  const faktorPo = (r: Row) => faktorSatuan(r.uomOptions, r.poUom || r.uom)
   const uomCache = useRef<Record<string, { code: string; factor: number }[]>>({})
   useEffect(() => {
     if (isEdit) return
@@ -297,7 +304,7 @@ export default function GRNForm() {
             ...x,
             uomOptions: uomCache.current[key],
             ...(dasar && x.uom && dasar.toLowerCase() !== x.uom.toLowerCase()
-              ? { entryUom: x.entryUom || x.uom, uom: dasar }
+              ? { entryUom: x.entryUom || cariOpsi(uomCache.current[key], x.uom)?.code || x.uom, uom: dasar }
               : {}),
           } : x)))
         })
@@ -434,7 +441,7 @@ export default function GRNForm() {
           delivery_note_number: deliveryNote || null, supplier_invoice_number: supInvNo.trim() || null, vehicle_number: vehicle || null, driver_name: driver || null, notes: notes || null,
           items: active.flatMap((r) => {
             const base = {
-              item_name: r.name.trim() || null, po_item_id: r.po_item_id, product_id: r.product_id, material_id: r.material_id, quantity_ordered: r.po_item_id ? r.ordered : num(r.qty) * factorOf(r),
+              item_name: r.name.trim() || null, po_item_id: r.po_item_id, product_id: r.product_id, material_id: r.material_id, quantity_ordered: r.po_item_id ? r.ordered * faktorPo(r) : num(r.qty) * factorOf(r),
               uom: r.uom, location_id: r.is_service ? null : r.location_id, lot_number: r.lot_number || null,
               production_date: r.production_date || null, expiry_date: r.expiry_date || null, notes: r.notes || null,
             }
@@ -582,7 +589,7 @@ export default function GRNForm() {
                 <tbody>
                   {rows.map((r, i) => {
                     const outstanding = Math.max(0, r.ordered - r.receivedBefore)
-                    const over = !isEdit && r.po_item_id !== null && num(r.qty) * factorOf(r) > outstanding + 1e-9
+                    const over = !isEdit && r.po_item_id !== null && num(r.qty) * factorOf(r) > outstanding * faktorPo(r) + 1e-6
                     return (
                       <Fragment key={r.key}>
                         <tr className="border-b border-gray-100 dark:border-gray-700 align-top">
@@ -590,7 +597,7 @@ export default function GRNForm() {
                             <input className="input-field font-medium" value={r.name} onChange={(e) => update(i, { name: e.target.value })} placeholder="Nama barang" />
                             {r.code && <div className="mt-0.5 text-xs text-gray-400">{r.code}</div>}
                           </td>
-                          {!isEdit && <td className="py-2 pr-3 text-right tabular-nums">{r.po_item_id ? `${r.ordered.toLocaleString('id-ID')} ${r.uom}` : r.uom}</td>}
+                          {!isEdit && <td className="py-2 pr-3 text-right tabular-nums">{r.po_item_id ? `${r.ordered.toLocaleString('id-ID')} ${r.poUom || r.uom}` : r.uom}</td>}
                           {!isEdit && <td className="py-2 pr-3 text-right tabular-nums">{r.po_item_id ? r.receivedBefore.toLocaleString('id-ID') : '-'}</td>}
                           <td className="py-2 pr-3">
                             {isEdit ? (
@@ -607,13 +614,14 @@ export default function GRNForm() {
                                 <div className="flex items-center gap-1">
                                   <NumberInput data-col="qty" className="input-field text-right" value={r.qty as any} onChange={(e: any) => update(i, { qty: e.target.value })} />
                                   {(r.uomOptions?.length || 0) > 1 && (
-                                    <select className="input-field w-20 px-1" value={r.entryUom || r.uom} onChange={(e) => update(i, { entryUom: e.target.value })} title="Satuan penerimaan">
+                                    <select className="input-field w-20 px-1" value={cariOpsi(r.uomOptions, r.entryUom || r.uom)?.code || r.uom} onChange={(e) => update(i, { entryUom: e.target.value })} title="Satuan penerimaan">
                                       {r.uomOptions!.map((o) => <option key={o.code} value={o.code}>{o.code}</option>)}
                                     </select>
                                   )}
                                 </div>
                                 {factorOf(r) !== 1 && <p className="mt-1 text-right text-xs text-emerald-700 dark:text-emerald-300">= {(num(r.qty) * factorOf(r)).toLocaleString('id-ID')} {r.uom}</p>}
-                                {over && <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">Melebihi sisa PO ({outstanding.toLocaleString('id-ID')})</p>}
+                                {over && <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">Melebihi sisa PO ({outstanding.toLocaleString('id-ID')} {r.poUom || r.uom})</p>}
+                                {!!r.poUom && !!r.uomOptions?.length && !cariOpsi(r.uomOptions, r.poUom) && <p className="mt-1 text-xs text-amber-600 dark:text-amber-400">Satuan {r.poUom} belum punya konversi ke {r.uom} di master barang. Jumlah ini masuk stok sebagai {r.uom}.</p>}
                               </>
                             )}
                           </td>

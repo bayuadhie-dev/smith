@@ -232,3 +232,45 @@ def test_biaya_per_pcs_terbaca_fifo(client, auth_headers, db_session, rol, po_ro
     inv = Inventory.query.filter_by(material_id=rol.id, location_id=lok.id).first()
     assert inv is not None
     assert float(_get_inventory_unit_cost(inv)) == pytest.approx(232.875, abs=0.001)
+
+
+# ── Yang tercatat di PO memakai satuan PO (Fengsheng, 2026-12-30) ──────────
+
+@pytest.mark.parametrize('satuan_po', ['ROL', 'ROLL'])
+def test_diterima_di_po_memakai_satuan_po(client, auth_headers, db_session, rol, po_rol, satuan_po):
+    """PO 60 ROLL, datang 55 ROL: PO masih kurang 5, bukan lebih 274.940.
+
+    ROLL di PO dan ROL di konversi barang adalah satuan yang sama.
+    """
+    po, po_item, _ = po_rol
+    po_item.uom = satuan_po
+    db_session.commit()
+    lok = _lokasi(db_session)
+
+    _terima(client, auth_headers, po, po_item, rol, lok, qty_stok=200000, entered=25)
+    d = client.get(f'/api/purchasing/purchase-orders/{po.id}', headers=auth_headers).get_json()
+    assert d['items'][0]['quantity_received'] == pytest.approx(25)
+    assert d['status'] == 'partial'
+    terbuka = client.get('/api/purchasing/purchase-orders?status=approved,partial&receivable=1',
+                         headers=auth_headers).get_json()['purchase_orders']
+    assert po.id in [p['id'] for p in terbuka]
+
+    _terima(client, auth_headers, po, po_item, rol, lok, qty_stok=40000, entered=5)
+    d = client.get(f'/api/purchasing/purchase-orders/{po.id}', headers=auth_headers).get_json()
+    assert d['items'][0]['quantity_received'] == pytest.approx(30)
+    assert d['status'] == 'received'
+
+
+def test_tanpa_catatan_isian_memakai_konversi_barang(client, auth_headers, db_session, rol, po_rol):
+    """Baris yang dipecah per batch kehilangan jumlah ketikannya; konversi barang yang dipakai."""
+    from models.purchasing import GRNItem
+    from routes.purchasing import _sync_po_received
+
+    po, po_item, _ = po_rol
+    lok = _lokasi(db_session)
+    _terima(client, auth_headers, po, po_item, rol, lok, qty_stok=200000, entered=25)
+    gi = GRNItem.query.filter_by(po_item_id=po_item.id).one()
+    gi.entered_qty = gi.entered_uom = None
+    db_session.flush()
+    _sync_po_received(po.id)
+    assert float(po_item.quantity_received) == pytest.approx(25)

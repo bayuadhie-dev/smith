@@ -30,12 +30,12 @@ def _clean_currency(v):
 def _sync_po_received(po_id):
     """Hitung ulang PurchaseOrderItem.quantity_received dari jumlah DITERIMA (accepted) di semua GRN PO ini
     (GRN yang ditolak tidak dihitung). Sumber kebenaran tetap baris GRN; kolom ini hanya salinan untuk tampilan."""
-    from utils.finance_helpers import is_non_inventory_material
+    from utils.satuan_po import jumlah_satuan_po
     for it in PurchaseOrderItem.query.filter_by(po_id=po_id).all():
-        total = db.session.query(db.func.coalesce(db.func.sum(GRNItem.quantity_accepted), 0)) \
-            .join(GoodsReceivedNote, GoodsReceivedNote.id == GRNItem.grn_id) \
-            .filter(GRNItem.po_item_id == it.id, GoodsReceivedNote.status != 'rejected').scalar() or 0
-        it.quantity_received = float(total)
+        baris = GRNItem.query.join(GoodsReceivedNote, GoodsReceivedNote.id == GRNItem.grn_id) \
+            .filter(GRNItem.po_item_id == it.id, GoodsReceivedNote.status != 'rejected').all()
+        # In the order's unit: 55 ROLL, not the 275,000 PCS that went into stock.
+        it.quantity_received = round(sum(jumlah_satuan_po(gi, gi.quantity_accepted) for gi in baris), 4)
 
 
 def _norm_item_ppn(value):
@@ -1019,6 +1019,7 @@ def _status_faktur_grn(grns):
     # Semua GRN dari PO yang sama, bukan hanya yang tampil, supaya pembagiannya tetap benar saat disaring.
     semua = (GoodsReceivedNote.query.filter(GoodsReceivedNote.po_id.in_(po_ids), GoodsReceivedNote.status != 'rejected')
              .order_by(GoodsReceivedNote.receipt_date, GoodsReceivedNote.id).all())
+    from utils.satuan_po import jumlah_satuan_po
     for g in semua:
         tertagih = kurang = 0
         for it in g.items:
@@ -1027,11 +1028,7 @@ def _status_faktur_grn(grns):
                 continue
             # Faktur menagih dalam satuan PO (mis. 30 ROL), GRN bisa mencatat
             # satuan stok (240.000 PCS): ubah ke satuan PO dulu.
-            # Jumlah sebagaimana diketik (entered_qty) memakai satuan PO.
-            poi = it.po_item
-            if (poi and (it.uom or '').upper() != (poi.uom or '').upper() and it.entered_qty
-                    and (it.entered_uom or '').upper() == (poi.uom or '').upper() and float(it.quantity_received or 0) > 0):
-                qty = float(it.entered_qty) * qty / float(it.quantity_received)
+            qty = jumlah_satuan_po(it, qty)
             ambil = min(qty, max(sisa.get(it.po_item_id, 0.0), 0.0))
             sisa[it.po_item_id] = sisa.get(it.po_item_id, 0.0) - ambil
             if ambil >= qty - 0.001:
@@ -1447,24 +1444,21 @@ def create_grn():
         # (filtered by status=confirmed,partial) could never find anything.
         # Fixed 2026-09-11.
         po = grn_po
+        db.session.flush()
+        if po:
+            _sync_po_received(po.id)
         if po and po.status in ('approved', 'partial'):
             from utils.finance_helpers import is_non_inventory_material
             # jasa/biaya tidak punya penerimaan barang, jadi tidak ikut dihitung agar PO tetap bisa berstatus 'received'
             po_items = [i for i in PurchaseOrderItem.query.filter_by(po_id=po.id).all() if not is_non_inventory_material(i.material_id)]
             total_ordered = sum(float(i.quantity) for i in po_items)
-            po_item_ids = [i.id for i in po_items]
-            total_accepted = db.session.query(
-                db.func.coalesce(db.func.sum(GRNItem.quantity_accepted), 0)
-            ).filter(GRNItem.po_item_id.in_(po_item_ids)).scalar() or 0
+            total_accepted = sum(float(i.quantity_received or 0) for i in po_items)
             if total_ordered > 0:
                 if float(total_accepted) >= total_ordered:
                     po.status = 'received'
                 else:
                     po.status = 'partial'
 
-        db.session.flush()
-        if grn_po:
-            _sync_po_received(grn_po.id)
         db.session.commit()
 
         try:
@@ -2697,12 +2691,16 @@ def update_grn(grn_id):
                         db.session.rollback()
                         return jsonify({'error': str(e)}), 400
 
+                lama = float(grn_item.quantity_received or 0)
                 for f in ['quantity_received', 'quantity_accepted', 'quantity_rejected', 'item_name',
                           'batch_number', 'lot_number', 'notes', 'cukai_status', 'cukai_dokumen', 'cukai_tarif']:
                     if locked and f in stock_fields:
                         continue
                     if f in item_data:
                         setattr(grn_item, f, item_data[f])
+                # The quantity as typed follows a corrected one, or its unit factor drifts.
+                if grn_item.entered_qty and lama > 0 and float(grn_item.quantity_received or 0) != lama:
+                    grn_item.entered_qty = round(float(grn_item.entered_qty) * float(grn_item.quantity_received or 0) / lama, 3)
                 if item_data.get('quantity_received') is not None and 'quantity_rejected' not in item_data:
                     grn_item.quantity_rejected = max(0, float(grn_item.quantity_received) - float(grn_item.quantity_accepted or 0))
                 if float(grn_item.quantity_rejected or 0) < 0:
