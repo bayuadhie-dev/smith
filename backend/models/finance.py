@@ -48,6 +48,8 @@ class Invoice(db.Model):
     # pembayaran, piutang, PPN, dan pembatalannya lewat jalur yang sama, tapi
     # jurnalnya ke akun Uang Muka Penjualan, bukan Pendapatan.
     is_down_payment = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
+    # Sales: exclude (NULL), include or none. See utils/ppn_penjualan.py.
+    tax_mode = db.Column(db.String(10), nullable=True)
     # Di faktur pelunasan: DPP uang muka yang dipotongkan. tax_amount dan
     # total_amount faktur sudah bersih dari uang muka; subtotal tetap penuh.
     down_payment_amount = db.Column(db.Numeric(15, 2), nullable=False, default=0, server_default='0')

@@ -308,7 +308,7 @@ const SalesOrderDetails: React.FC = () => {
             </div>
             <div>
               <label className="text-sm font-medium text-gray-500 dark:text-gray-400">PPN</label>
-              <p className="text-gray-900 dark:text-white">Rp {order.tax_amount?.toLocaleString('id-ID') || '0'}</p>
+              <p className="text-gray-900 dark:text-white">{order.tax_mode === 'none' ? 'Tanpa PPN' : `Rp ${order.tax_amount?.toLocaleString('id-ID') || '0'}${order.tax_mode === 'include' ? ' (sudah termasuk di harga)' : ''}`}</p>
             </div>
             <div>
               <label className="text-sm font-medium text-gray-500 dark:text-gray-400">Discount Amount</label>
@@ -412,10 +412,10 @@ const SalesOrderDetails: React.FC = () => {
         {order.items?.length > 0 && order.total_amount != null && (
           <dl className="ml-auto mt-4 grid w-full max-w-sm grid-cols-2 gap-y-1 text-sm text-gray-900 dark:text-white">
             {([
-              ['Subtotal', order.subtotal],
+              [order.tax_mode === 'include' ? 'Subtotal (sebelum PPN)' : 'Subtotal', order.subtotal],
               ['Diskon', order.discount_amount],
-              ...(order.shipping_cost ? [['Ongkos kirim', order.shipping_cost]] : []),
-              ['PPN', order.tax_amount],
+              ...(order.shipping_cost ? [['Ongkos kirim', order.shipping_cost - (order.tax_mode === 'include' ? order.shipping_tax_amount || 0 : 0)]] : []),
+              ...(order.tax_mode === 'none' ? [] : [[order.tax_mode === 'include' ? 'PPN (termasuk)' : 'PPN', order.tax_amount]]),
               ['Total', order.total_amount],
             ] as [string, number][]).map(([label, nilai]) => (
               <div key={label} className={`contents ${label === 'Total' ? 'font-semibold' : ''}`}>

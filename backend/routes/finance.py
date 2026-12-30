@@ -408,6 +408,7 @@ def get_invoice(id):
                 'currency': invoice.currency or 'IDR',
                 'exchange_rate': float(invoice.exchange_rate or 1),
                 'is_down_payment': bool(invoice.is_down_payment),
+                'tax_mode': invoice.tax_mode or 'exclude',
                 'down_payment_amount': float(invoice.down_payment_amount or 0),
                 'tax_invoice_number': invoice.tax_invoice_number,
                 'tax_invoice_date': invoice.tax_invoice_date.isoformat() if invoice.tax_invoice_date else None,
@@ -680,7 +681,7 @@ def create_invoice_core(data, user_id, commit=True):
     dokumen yang sudah terposting tidak ditimpa diam-diam, jejaknya tetap ada.
     """
 
-    from utils import uang_muka_penjualan as um
+    from utils import ppn_penjualan, uang_muka_penjualan as um
 
     replace_id = data.get('replace_invoice_id')
     if replace_id:
@@ -693,6 +694,8 @@ def create_invoice_core(data, user_id, commit=True):
             if 'down_payments' not in data:
                 data['down_payments'] = [{'dp_invoice_id': u.dp_invoice_id, 'amount': float(u.amount)}
                                          for u in um.pemakaian(lama.id)]
+            if not data.get('tax_mode'):
+                data['tax_mode'] = lama.tax_mode
             if not data.get('currency'):
                 data['currency'] = lama.currency
             if data['currency'] == lama.currency and not data.get('exchange_rate'):
@@ -706,6 +709,8 @@ def create_invoice_core(data, user_id, commit=True):
                 data['shipping_order_ids'] = [
                     s.id for s in ShippingOrder.query.filter_by(invoice_id=lama.id)
                     if s.customer_id == data.get('customer_id') and s.sales_order_id == data.get('sales_order_id')]
+        if lama is not None:
+            semula, batas_log = um.potret_faktur(lama), um.log_terakhir()
         invoice_number = _void_for_replacement(replace_id, data, user_id)
     else:
         invoice_number = generate_number_v2('invoice', 'INV', Invoice, 'invoice_number')
@@ -733,6 +738,16 @@ def create_invoice_core(data, user_id, commit=True):
     if data['invoice_type'] == 'sales':
         invoice.currency, kurs = um.mata_uang_dan_kurs(data)
         invoice.exchange_rate = kurs
+        so_mode = None
+        if data.get('sales_order_id') and not replace_id:
+            from models.sales import SalesOrder
+            pesanan = db.session.get(SalesOrder, data['sales_order_id'])
+            so_mode = pesanan.tax_mode if pesanan else None
+        try:
+            invoice.tax_mode = ppn_penjualan.baca_mode(data.get('tax_mode'), so_mode)
+        except ValueError as e:
+            raise InvoiceInputError(str(e))
+    mode = invoice.tax_mode
 
     db.session.add(invoice)
     db.session.flush()
@@ -758,7 +773,8 @@ def create_invoice_core(data, user_id, commit=True):
     discount_amount = data.get('discount_amount', 0)
     tax_rate = data.get('tax_rate', 0)
     items_tax_amount = 0
-    any_item_ppn_resolved = False
+    any_item_ppn_resolved = mode in (ppn_penjualan.NONE, ppn_penjualan.INCLUDE)
+    rincian_baris = []      # (gross, discount) before PPN per line, for the journal
 
     for idx, item_data in enumerate(data.get('items', []), 1):
         if item_data.get('discount_tiers'):
@@ -767,18 +783,31 @@ def create_invoice_core(data, user_id, commit=True):
                 item_data['discount_percent'], _ = _parse_discount_tiers(item_data['discount_tiers'])
             except ValueError as e:
                 raise InvoiceInputError(str(e))
-        line_total = item_data['quantity'] * item_data['unit_price']
-        line_discount = line_total * (item_data.get('discount_percent', 0) / 100)
-        line_net = line_total - line_discount
+        kotor = item_data['quantity'] * item_data['unit_price']
+        tarif_baris = item_data.get('tax_percent')
+        if mode == ppn_penjualan.INCLUDE and tarif_baris is None:
+            tarif_baris = (resolve_item_tax_percent(0, product_id=item_data.get('product_id'))
+                           or float(tax_rate or 0) or ppn_penjualan.TARIF_UMUM)
+        line_total, line_discount, line_net, ppn_baris = ppn_penjualan.pecah(
+            kotor, item_data.get('discount_percent', 0), tarif_baris, mode)
+        rincian_baris.append((line_total, line_discount))
 
         explicit_item_tax = item_data.get('tax_amount', 0)
+        if mode in (ppn_penjualan.NONE, ppn_penjualan.INCLUDE):
+            explicit_item_tax = ppn_baris
         item_tax = explicit_item_tax
         if explicit_item_tax:
             # PPN yang dikirim per baris ikut dihitung. Dulu hanya disimpan di
             # barisnya sedangkan kepala faktur memakai tax_rate, jadi faktur yang
             # diubah lewat layar Ubah kehilangan PPN-nya (2026-12-15).
             any_item_ppn_resolved = True
-        if not explicit_item_tax and item_data.get('product_id'):
+        # A rate typed on the line is final, 0% included; before 2026-12-30 a typed
+        # 0% was replaced by the product's own rate and PPN came back on the print.
+        if (not explicit_item_tax and tarif_baris is not None and invoice.invoice_type == 'sales'
+                and mode != ppn_penjualan.NONE):
+            item_tax = ppn_baris
+            any_item_ppn_resolved = True
+        elif not explicit_item_tax and item_data.get('product_id') and mode != ppn_penjualan.NONE:
             # No manual tax_amount given for this line - derive the rate from
             # the product's own ppn_code (Y/A/B/L = 11%/1.1%/1.2%/12%) instead
             # of silently leaving it at 0 or applying one flat rate to every
@@ -865,10 +894,6 @@ def create_invoice_core(data, user_id, commit=True):
             so_shipment.invoice_id = invoice.id
         db.session.flush()
 
-    if faktur_lama is not None and invoice.invoice_type == 'sales':
-        from models.record_attachment import RecordAttachment
-        RecordAttachment.query.filter_by(entity_type='sales_invoice', entity_id=faktur_lama.id).update({'entity_id': invoice.id})
-
     # GL posting: only for sales invoices (invoice_type == 'sales').
     # Purchase-side invoices go through routes/purchase_invoice.py's own
     # dedicated create_purchase_invoice(), which already posts to GL.
@@ -914,10 +939,8 @@ def create_invoice_core(data, user_id, commit=True):
         # tie out to). Net effect on the journal balance is unchanged;
         # this only makes the discount visible as its own line.
         total_line_discount = 0.0
-        for item_data in data.get('items', []):
+        for item_data, (line_total, line_discount) in zip(data.get('items', []), rincian_baris):
             product_id = item_data.get('product_id')
-            line_total = item_data['quantity'] * item_data['unit_price']
-            line_discount = line_total * (item_data.get('discount_percent', 0) / 100)
             total_line_discount += line_discount
             sales_account_id = resolve_account('akun_penjualan_id', product_id=product_id)
             journal_lines.append({
@@ -1027,6 +1050,10 @@ def create_invoice_core(data, user_id, commit=True):
                 db.session.add(reversal_pending)
                 db.session.flush()
                 post_pending_journal(reversal_pending.id, posted_by_user_id=user_id, reference_type='customer_deposit_usage', reference_id=invoice.id)
+
+    if faktur_lama is not None and invoice.invoice_type == 'sales':
+        db.session.flush()
+        um.buang_versi_lama(faktur_lama, invoice, semula, batas_log, user_id)
 
     if commit:
         db.session.commit()
@@ -2689,6 +2716,11 @@ def _tax_type_label(transaction_type, tax_type):
     return tax_type or transaction_type
 
 
+def bruto_baris_faktur(item, inv):
+    from utils import ppn_penjualan
+    return ppn_penjualan.bruto_baris_faktur(item, inv)
+
+
 def _kurs_jual(inv):
     """Pengali ke Rupiah untuk faktur penjualan valas."""
     return float(inv.exchange_rate or 1) if inv.invoice_type == 'sales' and (inv.currency or 'IDR') != 'IDR' else 1.0
@@ -3456,7 +3488,7 @@ def get_sales_report():
             # actually the NET amount mislabeled as gross - caught because
             # the rekonsiliasi block's GL-balance total didn't match the
             # row total by exactly the missing discount.
-            penjualan = sum(float(item.quantity) * float(item.unit_price) for item in inv.items) * _kurs_jual(inv)
+            penjualan = sum(bruto_baris_faktur(item, inv) for item in inv.items) * _kurs_jual(inv)
             diskon = penjualan - float(inv.subtotal or 0) * _kurs_jual(inv)
             diskon_percent = round((diskon / penjualan) * 100, 2) if penjualan else 0.0
 
@@ -3583,7 +3615,7 @@ def get_sales_report_by_product():
         by_product = {}
         for item, inv in items:
             pid = item.product_id
-            gross = float(item.quantity) * float(item.unit_price) * _kurs_jual(inv)
+            gross = bruto_baris_faktur(item, inv) * _kurs_jual(inv)
             net = float(item.total_amount or 0) * _kurs_jual(inv)
             diskon = gross - net
             slot = by_product.setdefault(pid, {

@@ -24,6 +24,8 @@ import {
   ClipboardDocumentListIcon
 } from '@heroicons/react/24/outline';
 import NumberInput from '../../components/ui/NumberInput'
+import PilihanPpn from '../../components/Sales/PilihanPpn'
+import { ModePpn, pecahPpn } from '../../utils/ppn'
 import { labelHari, SYARAT_BAYAR, syaratDariHari } from '../../utils/syaratBayar'
 interface SalesOrderFormData {
   customer_id: number
@@ -36,6 +38,7 @@ interface SalesOrderFormData {
   notes?: string
   shipping_cost?: number
   shipping_ppn_code?: string
+  tax_mode?: ModePpn
   payment_terms?: string
   items: {
     product_id: number
@@ -129,6 +132,7 @@ const navigate = useNavigate()
       priority: 'normal',
       shipping_cost: 0,
       shipping_ppn_code: 'Y',
+      tax_mode: 'exclude',
       payment_terms: '',
       items: [{ product_id: 0, quantity: 1, unit_price: 0, discount_percent: 0, discount_tiers: '', uom: 'PCS', description: '' }]
     }
@@ -148,6 +152,7 @@ const navigate = useNavigate()
         notes: existingOrder.notes || '',
         shipping_cost: existingOrder.shipping_cost || 0,
         shipping_ppn_code: existingOrder.shipping_ppn_code || 'Y',
+        tax_mode: existingOrder.tax_mode || 'exclude',
         payment_terms: existingOrder.payment_terms || '',
         items: (existingOrder.items || []).map((item: any) => ({
           product_id: item.product_id,
@@ -319,6 +324,7 @@ const navigate = useNavigate()
   const watchedShippingCost = watch('shipping_cost')
   const watchedShippingPpnCode = watch('shipping_ppn_code')
   const watchedTerms = watch('payment_terms')
+  const modePpn = (watch('tax_mode') || 'exclude') as ModePpn
 
   // Mirrors backend utils.tax_helpers.PPN_RATE_MAP - display-only, the
   // server recomputes authoritatively (SAP-equivalence plan item #3).
@@ -326,7 +332,7 @@ const navigate = useNavigate()
 
   const calculateShippingTax = () => {
     const rate = SHIPPING_PPN_RATE_MAP[watchedShippingPpnCode || ''] || 0
-    return (Number(watchedShippingCost) || 0) * (rate / 100)
+    return pecahPpn(Number(watchedShippingCost) || 0, 0, rate, modePpn).ppn
   }
 
   // Same split as the printed order: DPP after discount, PPN from each
@@ -335,15 +341,19 @@ const navigate = useNavigate()
     let bruto = 0
     let dppBarang = 0
     let ppnBarang = 0
-    watchedItems.forEach((item, index) => {
-      const dpp = calculateItemTotal(index)
+    watchedItems.forEach((item) => {
       const kode = sellable.find((p: any) => p.id === Number(item?.product_id))?.ppn_code
-      bruto += (Number(item?.quantity) || 0) * (Number(item?.unit_price) || 0)
-      dppBarang += dpp
-      ppnBarang += dpp * ((SHIPPING_PPN_RATE_MAP[kode || ''] || 0) / 100)
+      const tarif = SHIPPING_PPN_RATE_MAP[kode || ''] || (modePpn === 'include' ? 11 : 0)
+      const b = pecahPpn((Number(item?.quantity) || 0) * (Number(item?.unit_price) || 0),
+        effectiveDiscount(item?.discount_tiers, item?.discount_percent), tarif, modePpn)
+      bruto += b.bruto
+      dppBarang += b.dpp
+      ppnBarang += b.ppn
     })
-    const dpp = dppBarang + (Number(watchedShippingCost) || 0)
-    const ppn = ppnBarang + calculateShippingTax()
+    const ongkir = Number(watchedShippingCost) || 0
+    const ppnOngkir = calculateShippingTax()
+    const dpp = dppBarang + ongkir - (modePpn === 'include' ? ppnOngkir : 0)
+    const ppn = ppnBarang + ppnOngkir
     return { bruto, diskon: bruto - dppBarang, dpp, ppn, total: dpp + ppn }
   })()
 
@@ -384,6 +394,7 @@ const navigate = useNavigate()
             notes: data.notes,
             shipping_cost: parseFloat((data.shipping_cost || 0).toString()),
             shipping_ppn_code: data.shipping_ppn_code || null,
+            tax_mode: data.tax_mode,
             payment_terms: data.payment_terms || '',
             items: normalizedItems
           }).unwrap()
@@ -1016,8 +1027,9 @@ const navigate = useNavigate()
           <div className="mt-6 pt-4 border-t">
             <div className="flex justify-end">
               <div className="w-full max-w-sm space-y-2">
+                <PilihanPpn value={modePpn} onChange={(v) => setValue('tax_mode', v, { shouldDirty: true })} />
                 <div className="flex justify-between text-sm text-gray-600 dark:text-gray-300">
-                  <span>Subtotal</span>
+                  <span>{modePpn === 'include' ? 'Subtotal (sebelum PPN)' : 'Subtotal'}</span>
                   <span className="tabular-nums">{formatRupiah(ringkasan.bruto)}</span>
                 </div>
                 {ringkasan.diskon > 0.004 && (
@@ -1038,7 +1050,7 @@ const navigate = useNavigate()
                     placeholder="0"
                   />
                 </div>
-                <div className="flex justify-between items-center gap-3">
+                <div className={`justify-between items-center gap-3 ${modePpn === 'none' ? 'hidden' : 'flex'}`}>
                   <label className="text-sm font-medium text-gray-700 dark:text-gray-200">
                     Kode PPN Ongkir
                   </label>
@@ -1054,10 +1066,10 @@ const navigate = useNavigate()
                   <span>DPP</span>
                   <span className="tabular-nums">{formatRupiah(ringkasan.dpp)}</span>
                 </div>
-                <div className="flex justify-between text-sm text-gray-900 dark:text-white">
-                  <span>PPN</span>
+                {modePpn !== 'none' && <div className="flex justify-between text-sm text-gray-900 dark:text-white">
+                  <span>{modePpn === 'include' ? 'PPN (termasuk)' : 'PPN'}</span>
                   <span className="tabular-nums">{formatRupiah(ringkasan.ppn)}</span>
-                </div>
+                </div>}
                 <div className="flex justify-between items-center text-lg font-semibold">
                   <span>Total</span>
                   <span className="tabular-nums">{formatRupiah(ringkasan.total)}</span>

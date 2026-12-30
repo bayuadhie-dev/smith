@@ -15,7 +15,7 @@ from datetime import datetime
 from models import db
 from models.document_management import DocumentTemplate, TemplateVersion
 
-LAYOUT = 'v2-2026-12i'  # 12i: surat jalan memakai No. PO dan tanda tangan Inventory, Checker, Ekspedisi, Pembeli (SOP Made to Order, 25 Des); 12h: kolom Karton di invoice dan surat jalan (Pipit, 23 Des); 12g: surat jalan dot matrix tanpa kalimat 'mohon dikirim kembali' (17 Des); 12f: invoice 'Diserahkan oleh' (Pak Giwa, 15 Des); 12e: kolom Harga invoice dilebarkan; 12d: baris Uang Muka di invoice penjualan; 12c: pemindahan di kertas A4 tegak, ruang tanda tangan lebih besar
+LAYOUT = 'v2-2026-12j'  # 12j: label Subtotal dan PPN di invoice ikut pilihan PPN (Pipit, 30 Des); 12i: surat jalan memakai No. PO dan tanda tangan Inventory, Checker, Ekspedisi, Pembeli (SOP Made to Order, 25 Des); 12h: kolom Karton di invoice dan surat jalan (Pipit, 23 Des); 12g: surat jalan dot matrix tanpa kalimat 'mohon dikirim kembali' (17 Des); 12f: invoice 'Diserahkan oleh' (Pak Giwa, 15 Des); 12e: kolom Harga invoice dilebarkan; 12d: baris Uang Muka di invoice penjualan; 12c: pemindahan di kertas A4 tegak, ruang tanda tangan lebih besar
 AUTO_NOTE_PREFIX = 'Auto-generated'
 AUTO_NOTE_PREFIXES = ('Auto-generated', 'Migrasi otomatis')  # the font-unit migration only rescales values of auto-generated layouts
 
@@ -134,7 +134,9 @@ def totals_block(left, top, label_w, value_w, rows, row_h=6.5):
         color = '#ffffff' if grand else '#000000'
         objs.append(BOX(left, y, label_w, row_h, fill=fill))
         objs.append(BOX(left + label_w, y, value_w, row_h, fill=fill))
-        objs.append(L(label, left + 1.5, y + 1.2, label_w - 2, 4, fs=9.5, bold=grand, color=color))
+        objs.append((F(label[1:], left + 1.5, y + 1.2, label_w - 2, 4, fs=9.5, bold=grand, color=color))
+                    if label.startswith('@') else
+                    L(label, left + 1.5, y + 1.2, label_w - 2, 4, fs=9.5, bold=grand, color=color))
         objs.append(F(path, left + label_w + 1.5, y + 1.2, value_w - 3, 4, fs=9.5, bold=grand, align='right',
                       color=color, fmt='rp'))
     return objs
@@ -197,9 +199,9 @@ def build_invoice():
         C('unit_price', 'Harga', 24, 'right', 'num'), C('discount_text', 'Diskon', 16, 'right'),
         C('subtotal', 'Jumlah', 26, 'right', 'num'),
     ], min_rows=0, row_h=6.5, height=30, fs=9))
-    o += flow(totals_block(116, 98, 40, 40, [('Subtotal', 'gross', False), ('Diskon', 'discount_total', False),
+    o += flow(totals_block(116, 98, 40, 40, [('@subtotal_label', 'gross', False), ('Diskon', 'discount_total', False),
                                              ('Uang Muka', 'down_payment_amount', False),
-                                             ('PPN', 'tax_amount', False), ('TOTAL', 'total_amount', True),
+                                             ('@tax_label', 'tax_amount', False), ('TOTAL', 'total_amount', True),
                                              ('Sudah Dibayar', 'paid_amount', False), ('Sisa Tagihan', 'balance_due', True)]))
     o += flow(words_box(14, 147, 182, 14))
     o += flow(notes_side(14, 98, 98, 45))

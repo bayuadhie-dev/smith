@@ -40,7 +40,29 @@ def test_validasi_aturan(client, auth_headers, db_session):
     assert dup.status_code == 400 and 'sudah dipakai' in dup.get_json()['error']
 
 
-def test_alur_persetujuan_pencairan_dan_pengisian(client, auth_headers, auth_headers_kedua, db_session):
+def _hari_ini(monkeypatch, tgl):
+    """The fund asks for a refill in the last three days of a month, so tests pin the day."""
+    class Tanggal(date):
+        @classmethod
+        def today(cls):
+            return tgl
+    monkeypatch.setattr('routes.petty_cash.date', Tanggal)
+
+
+def test_akhir_bulan_mengingatkan_pengisian(client, auth_headers, auth_headers_kedua, db_session, monkeypatch):
+    _fund(db_session)
+    t = client.post('/api/petty-cash/transactions', headers=auth_headers, json=_body(receipt_number='N9')).get_json()
+    client.post(f"/api/petty-cash/transactions/{t['id']}/approve", headers=auth_headers_kedua, json={})
+    assert client.post(f"/api/petty-cash/transactions/{t['id']}/pay", headers=auth_headers).status_code == 200
+    for hari, perlu in ((28, False), (29, True)):
+        _hari_ini(monkeypatch, date(2026, 12, hari))
+        f = client.get('/api/petty-cash/fund', headers=auth_headers).get_json()
+        assert f['needs_replenishment'] is perlu
+    assert f['replenishment_reason'] == 'month_end'
+
+
+def test_alur_persetujuan_pencairan_dan_pengisian(client, auth_headers, auth_headers_kedua, db_session, monkeypatch):
+    _hari_ini(monkeypatch, date(2026, 11, 13))
     _fund(db_session)
     t = client.post('/api/petty-cash/transactions', headers=auth_headers, json=_body(amount=450000, receipt_number='N1')).get_json()
     assert client.post(f"/api/petty-cash/transactions/{t['id']}/pay", headers=auth_headers).status_code == 409  # belum disetujui

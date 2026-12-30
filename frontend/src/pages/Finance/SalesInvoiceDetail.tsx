@@ -39,6 +39,7 @@ interface SalesInvoiceDetailData {
   currency: string;
   exchange_rate: number;
   is_down_payment: boolean;
+  tax_mode?: 'exclude' | 'include' | 'none';
   tax_invoice_number: string | null;
   tax_invoice_date: string | null;
   customer_received_date: string | null;
@@ -162,7 +163,7 @@ const SalesInvoiceDetail: React.FC = () => {
                 {/* Invoice DP cukup nama barang dan nominal, sama dengan cetakannya. */}
                 {!data.is_down_payment && <th className="p-3 text-right">Qty</th>}
                 {!data.is_down_payment && <th className="p-3 text-right">Harga Satuan</th>}
-                <th className="p-3 text-right">Jumlah</th>
+                <th className="p-3 text-right">{data.tax_mode === 'include' ? 'Jumlah (sebelum PPN)' : 'Jumlah'}</th>
               </tr>
             </thead>
             <tbody>
@@ -183,7 +184,7 @@ const SalesInvoiceDetail: React.FC = () => {
           ['Subtotal', data.subtotal],
           ...(data.discount_amount ? [['Diskon', -data.discount_amount]] : []),
           ...(data.down_payment_amount ? [['Uang muka', -data.down_payment_amount]] : []),
-          ['PPN', data.tax_amount],
+          ...(data.tax_mode === 'none' ? [] : [[data.tax_mode === 'include' ? 'PPN (termasuk)' : 'PPN', data.tax_amount]]),
           ['Total', data.total_amount],
         ] as [string, number][]).map(([label, n]) => (
           <div key={label} className={`contents ${label === 'Total' ? 'font-semibold' : ''}`}>

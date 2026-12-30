@@ -426,6 +426,14 @@ def _post_disposition_gl(disposition, return_item, customer_return, user_id):
             ppn = float(invoice.tax_amount or 0) + sum(float(u.tax_amount or 0) for u in pemakaian(invoice.id))
             ppn_ratio = ppn / float(invoice.subtotal)
 
+    # The return copies the order's price; when that price includes PPN, only the
+    # part before PPN goes back to sales returns.
+    pesanan = customer_return.sales_order
+    termasuk = bool(ppn_ratio and pesanan and pesanan.tax_mode == 'include')
+    kotor = value
+    if termasuk:
+        value = round(kotor / (1 + ppn_ratio), 2)
+
     journal_lines = []
     sales_return_account_id = resolve_account('akun_retur_penjualan_id', product_id=return_item.product_id)
     journal_lines.append({
@@ -450,7 +458,7 @@ def _post_disposition_gl(disposition, return_item, customer_return, user_id):
                 'description': f'Koreksi HPP dari retur - {customer_return.return_number}',
             })
 
-    ppn_amount = round(value * ppn_ratio, 2)
+    ppn_amount = round(value * ppn_ratio, 2) if not termasuk else round(kotor - value, 2)
     total_ar = value
 
     if ppn_amount > 0:

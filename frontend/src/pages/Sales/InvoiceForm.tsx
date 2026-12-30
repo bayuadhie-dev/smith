@@ -19,6 +19,8 @@ import {
   XMarkIcon as X
 } from '@heroicons/react/24/outline';
 import NumberInput from '../../components/ui/NumberInput'
+import PilihanPpn from '../../components/Sales/PilihanPpn'
+import { ModePpn, pecahPpn } from '../../utils/ppn'
 import { jatuhTempoDari, SYARAT_BAYAR } from '../../utils/syaratBayar'
 interface Customer {
   id: number;
@@ -64,6 +66,7 @@ interface InvoiceFormData {
   customer_id: number;
   currency: string;
   payment_terms: string;
+  tax_mode: ModePpn;
   notes: string;
   items: InvoiceItem[];
 }
@@ -83,6 +86,7 @@ const InvoiceForm: React.FC = () => {
     customer_id: 0,
     currency: 'IDR',
     payment_terms: 'net_30',
+    tax_mode: 'exclude',
     notes: '',
     items: [{
       line_number: 1,
@@ -174,6 +178,7 @@ const InvoiceForm: React.FC = () => {
           customer_id: data.customer_id,
           currency: data.currency,
           payment_terms: data.payment_terms || '',
+          tax_mode: data.tax_mode || 'exclude',
           notes: data.notes || '',
           // Server menyimpan PPN sebagai nilai; form ini bekerja dengan persen.
           items: (data.items || []).map((i: any) => ({
@@ -186,6 +191,15 @@ const InvoiceForm: React.FC = () => {
       setError('Gagal memuat faktur. Muat ulang halaman ini.');
     }
   };
+
+  const baris = (i: InvoiceItem) => pecahPpn(i.quantity * i.unit_price, i.discount_percent || 0, i.tax_percent || 0, formData.tax_mode);
+
+  // Leaving "Tanpa PPN" puts the normal rate back on lines that had none.
+  const gantiModePpn = (mode: ModePpn) => setFormData(prev => ({
+    ...prev, tax_mode: mode,
+    items: prev.tax_mode === 'none' && mode !== 'none' && prev.items.every(i => !i.tax_percent)
+      ? prev.items.map(i => ({ ...i, tax_percent: 11 })) : prev.items,
+  }));
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -217,7 +231,7 @@ const InvoiceForm: React.FC = () => {
       // lagi kalau qty atau harganya diubah.
       const items = formData.items.map((i) => ({
         ...i,
-        tax_amount: i.quantity * i.unit_price * (1 - (i.discount_percent || 0) / 100) * (i.tax_percent || 0) / 100,
+        tax_amount: baris(i).ppn,
       }));
       const res = await axiosInstance.post('/api/finance/invoices',
         isEdit ? { ...formData, items, replace_invoice_id: Number(id) } : formData);
@@ -304,32 +318,25 @@ const InvoiceForm: React.FC = () => {
   };
 
   const calculateItemTotal = (item: InvoiceItem) => {
-    const subtotal = item.quantity * item.unit_price;
-    const discountAmount = subtotal * (item.discount_percent / 100);
-    const afterDiscount = subtotal - discountAmount;
-    const taxAmount = afterDiscount * (item.tax_percent / 100);
-    return afterDiscount + taxAmount;
+    const b = baris(item);
+    return b.dpp + b.ppn;
   };
 
   const getSubtotal = () => {
     return formData.items.reduce((sum, item) => {
-      return sum + (item.quantity * item.unit_price);
+      return sum + baris(item).bruto;
     }, 0);
   };
 
   const getTotalDiscount = () => {
     return formData.items.reduce((sum, item) => {
-      const subtotal = item.quantity * item.unit_price;
-      return sum + (subtotal * (item.discount_percent / 100));
+      return sum + baris(item).diskon;
     }, 0);
   };
 
   const getTotalTax = () => {
     return formData.items.reduce((sum, item) => {
-      const subtotal = item.quantity * item.unit_price;
-      const discountAmount = subtotal * (item.discount_percent / 100);
-      const afterDiscount = subtotal - discountAmount;
-      return sum + (afterDiscount * (item.tax_percent / 100));
+      return sum + baris(item).ppn;
     }, 0);
   };
 
@@ -616,7 +623,8 @@ const InvoiceForm: React.FC = () => {
                         PPN (%)
                       </label>
                       <NumberInput
-                        value={item.tax_percent}
+                        value={formData.tax_mode === 'none' ? 0 : item.tax_percent}
+                        disabled={formData.tax_mode === 'none'}
                         onChange={(e) => handleItemChange(index, 'tax_percent', e.target.value)}
                         min="0"
                         max="100"
@@ -641,18 +649,19 @@ const InvoiceForm: React.FC = () => {
             <div className="p-4 bg-gray-50 dark:bg-gray-900 rounded-lg">
               <h4 className="font-medium text-gray-900 dark:text-white mb-3">Ringkasan</h4>
               <div className="space-y-2 text-sm">
+                <div className="mb-3 max-w-sm"><PilihanPpn value={formData.tax_mode} onChange={gantiModePpn} /></div>
                 <div className="flex justify-between">
-                  <span>Subtotal:</span>
+                  <span>{formData.tax_mode === 'include' ? 'Subtotal (sebelum PPN):' : 'Subtotal:'}</span>
                   <span>{formData.currency} {getSubtotal().toLocaleString('id-ID')}</span>
                 </div>
                 <div className="flex justify-between">
                   <span>Diskon:</span>
                   <span className="text-red-600 dark:text-red-400">-{formData.currency} {getTotalDiscount().toLocaleString('id-ID')}</span>
                 </div>
-                <div className="flex justify-between">
-                  <span>PPN:</span>
+                {formData.tax_mode !== 'none' && <div className="flex justify-between">
+                  <span>{formData.tax_mode === 'include' ? 'PPN (termasuk):' : 'PPN:'}</span>
                   <span>{formData.currency} {getTotalTax().toLocaleString('id-ID')}</span>
-                </div>
+                </div>}
                 <div className="flex justify-between font-bold text-lg border-t pt-2">
                   <span>Total:</span>
                   <span className="text-blue-600 dark:text-blue-400">{formData.currency} {getGrandTotal().toLocaleString('id-ID')}</span>

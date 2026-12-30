@@ -391,6 +391,9 @@ class SalesOrder(db.Model):
     # SAP-equivalence plan item #3 (2026-10-05): see Quotation.shipping_ppn_code
     shipping_ppn_code = db.Column(db.String(5), nullable=True)  # default 'Y' applied at route level only, not here (see routes/sales.py) - an explicit None (user picks 'Tidak ada') must stay None, and SQLAlchemy's column-level default would otherwise silently override an explicit None at flush time
     shipping_tax_amount = db.Column(db.Numeric(15, 2), default=0)
+    # exclude (NULL) = PPN added to the price, include = price already has PPN,
+    # none = no PPN. See utils/ppn_penjualan.py.
+    tax_mode = db.Column(db.String(10), nullable=True)
     subtotal = db.Column(db.Numeric(15, 2), default=0)
     tax_amount = db.Column(db.Numeric(15, 2), default=0)
     discount_amount = db.Column(db.Numeric(15, 2), default=0)

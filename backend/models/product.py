@@ -250,6 +250,7 @@ class Product(db.Model):
             # ke satuan yang memang didaftarkan untuk barang ini.
             'primary_uom': self.primary_uom,
             'secondary_uom': self.secondary_uom,
+            'ppn_code': self.ppn_code,
             'gramasi': self.gramasi,
             'cd': self.cd,
             'md': self.md,

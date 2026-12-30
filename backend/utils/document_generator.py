@@ -231,6 +231,7 @@ def generate_invoice_document(invoice_id, user_id):
     """
     from models.finance import Invoice
     from utils.karton import hitung_karton, isi_karton, teks_karton
+    from utils.ppn_penjualan import INCLUDE, bruto_baris_faktur
 
     invoice = db.session.get(Invoice, invoice_id)
     if not invoice:
@@ -243,13 +244,17 @@ def generate_invoice_document(invoice_id, user_id):
     customer = invoice.customer
     sales_order = invoice.sales_order
 
+    termasuk = invoice.tax_mode == INCLUDE
     line_items = []
-    gross = 0.0
+    gross = diskon_dpp = 0.0
     for item in invoice.items:
+        # Lines show the price as typed; with PPN included the totals below split it.
         line_gross = float(item.quantity or 0) * float(item.unit_price or 0)
-        net = float(item.total_amount or 0)
-        discount = max(0.0, line_gross - net)
-        gross += line_gross
+        net = float(item.total_amount or 0) + (float(item.tax_amount or 0) if termasuk else 0)
+        discount = max(0.0, round(line_gross - net, 2))
+        bruto = bruto_baris_faktur(item, invoice)
+        gross += bruto
+        diskon_dpp += max(0.0, bruto - float(item.total_amount or 0))
         pct = float(item.discount_percent or 0) or (round(discount / line_gross * 100, 2) if line_gross and discount else 0)
         line_items.append({
             'no': len(line_items) + 1,
@@ -305,7 +310,9 @@ def generate_invoice_document(invoice_id, user_id):
         'payment_terms': SYARAT_BAYAR.get(invoice.payment_terms or '', invoice.payment_terms or ''),
         'notes': catatan,
         'gross': nilai(gross),
-        'discount_total': nilai(sum(i['discount'] for i in line_items)),
+        'discount_total': nilai(diskon_dpp),
+        'subtotal_label': 'DPP' if termasuk else 'Subtotal',
+        'tax_label': 'PPN (termasuk)' if termasuk else 'PPN',
         'subtotal': nilai(invoice.subtotal),
         'down_payment_amount': nilai(uang_muka),
         'tax_amount': nilai(invoice.tax_amount),
@@ -316,6 +323,8 @@ def generate_invoice_document(invoice_id, user_id):
         'line_items': line_items,
         'company': get_company_context(),
     }
+    if not float(invoice.tax_amount or 0) and not uang_muka:
+        document_data['sembunyikan_baris'] = ['tax_amount']
     if invoice.is_down_payment:
         # Invoice DP cukup nama barang dan nominalnya; qty, satuan, dan harga baru
         # muncul di faktur penjualan (Yahyu & Pak Giwa, 2026-12-15).
@@ -1287,6 +1296,7 @@ def build_so_document_data(so, printed_by=None, dengan_harga=True):
             return min((r.get('po_number') or '') for r in x.po_rincian)
         return x.customer_po_number or ''
 
+    termasuk = so.tax_mode == 'include'
     baris = []
     urut = sorted(so.items, key=lambda x: (po_kunci(x) == '', po_kunci(x), x.line_number or 0))
     po_sebelumnya = object()
@@ -1313,10 +1323,13 @@ def build_so_document_data(so, printed_by=None, dengan_harga=True):
             satu['unit_price_text'] = rp(it.unit_price)
             # Sebelum PPN dan diskon, supaya kolomnya berjumlah sama dengan
             # Subtotal; diskon dan PPN punya barisnya sendiri di bawah.
-            satu['subtotal_text'] = rp(float(it.total_price or 0) - float(it.tax_amount or 0)
+            # Harga termasuk PPN ditulis apa adanya: qty x harga.
+            satu['subtotal_text'] = rp(float(it.quantity or 0) * float(it.unit_price or 0) if termasuk
+                                       else float(it.total_price or 0) - float(it.tax_amount or 0)
                                        + float(it.discount_amount or 0))
         baris.append(satu)
     ongkir = float(so.shipping_cost or 0)
+    ongkir_dpp = ongkir - (float(so.shipping_tax_amount or 0) if termasuk else 0)
     if dengan_harga and ongkir:
         baris.append({'no': len(baris) + 1, 'code': '', 'item_name': 'Ongkos kirim', 'quantity': 1,
                       'uom': '', 'po_number': '', 'unit_price_text': rp(ongkir), 'subtotal_text': rp(ongkir)})
@@ -1358,15 +1371,17 @@ def build_so_document_data(so, printed_by=None, dengan_harga=True):
     if dengan_harga:
         # Dijumlahkan dari baris: kolom kepala SO sebelum 15 Des berisi 0.
         tarif = {float(it.tax_percent or 0) for it in so.items}
+        pajak = sum(float(it.tax_amount or 0) for it in so.items) + float(so.shipping_tax_amount or 0)
         data.update({
-            'subtotal_label': 'Subtotal',
-            'subtotal_text': rp(float(so.subtotal or 0) + ongkir),
+            'subtotal_label': 'DPP' if termasuk else 'Subtotal',
+            'subtotal_text': rp(float(so.subtotal or 0) + ongkir_dpp),
             'discount_text': rp(sum(float(it.discount_amount or 0) for it in so.items)),
-            'tax_label': f'PPN {min(tarif):g}%' if len(tarif) == 1 and min(tarif) > 0 and not ongkir else 'PPN',
-            'tax_text': rp(sum(float(it.tax_amount or 0) for it in so.items)
-                           + float(so.shipping_tax_amount or 0)),
+            'tax_label': (f'PPN {min(tarif):g}%' if len(tarif) == 1 and min(tarif) > 0 and not ongkir else 'PPN')
+                         + (' (termasuk)' if termasuk else ''),
+            'tax_text': rp(pajak),
+            'sembunyikan_baris': [] if pajak else ['tax_text'],
             'total_text': rp(total),
-            'tax_note': '',
+            'tax_note': 'Harga sudah termasuk PPN.' if termasuk else '',
             'terbilang': (_terbilang(total).strip().capitalize() + ' rupiah') if total >= 1 else 'Nol rupiah',
         })
     return data
@@ -1739,10 +1754,11 @@ def build_kwitansi_faktur_data(inv):
     angka = {'subtotal': uang(float(inv.subtotal or 0) - float(inv.discount_amount or 0)), 'dpp': uang(inv.dpp),
              'ppn': uang(inv.tax_amount), 'total': uang(inv.total_amount)}
     return _isi_kwitansi(inv.invoice_number, inv.customer.company_name if inv.customer else '', tgl,
-                         ket, angka, float(inv.total_amount or 0), ccy)
+                         ket, angka, float(inv.total_amount or 0), ccy,
+                         tanpa_ppn=not float(inv.tax_amount or 0) and not float(inv.down_payment_amount or 0))
 
 
-def _isi_kwitansi(nomor, pelanggan, tgl, ket, angka, total, ccy='IDR'):
+def _isi_kwitansi(nomor, pelanggan, tgl, ket, angka, total, ccy='IDR', tanpa_ppn=False):
     from models.finance import SalesAccountSettings
 
     perusahaan = get_company_context()
@@ -1761,6 +1777,7 @@ def _isi_kwitansi(nomor, pelanggan, tgl, ket, angka, total, ccy='IDR'):
                   'keterangan': '\n'.join(ket), **angka},
                  {'tanggal': '', 'nomor': '', 'keterangan': 'Jumlah', **angka}],
         'total_text': angka['total'],
+        'sembunyikan_kolom': ['dpp', 'ppn'] if tanpa_ppn else [],
         'rekening_label': 'Mohon bantuan Bapak dan Ibu untuk mentransfer pembayaran ke rekening di bawah ini:' if rekening else '',
         'rekening': rekening,
         'tempat_tanggal': ', '.join(x for x in [kota, f'{tgl.day} {BULAN_ID[tgl.month - 1]} {tgl.year}' if tgl else ''] if x),
@@ -1834,7 +1851,7 @@ def generate_kwitansi_proforma_document(so_id, user_id):
         ket.append(f"No. PO: {isi['customer_po_number']}")
     nomor = proforma.document_number
     data = _isi_kwitansi(nomor, isi.get('customer_name') or '', datetime.strptime(isi['proforma_date'], '%d-%m-%Y'),
-                         ket, angka, tagihan)
+                         ket, angka, tagihan, tanpa_ppn=not pajak)
 
     template = ensure_default_template(user_id, 'kwitansi_proforma')
     document = Document.query.filter_by(document_type='kwitansi_proforma', reference_type='sales_order',

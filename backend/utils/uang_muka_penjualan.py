@@ -207,42 +207,55 @@ def rincian_so(so, kecuali_id=None):
             'uraian': uraian_otomatis(so).split('\n')[1:]}
 
 
-def ubah_invoice_dp(lama, data, user_id):
-    """Ubah invoice DP: yang lama dibatalkan (jurnalnya dibalik), penggantinya
-    memakai nomor yang sama. Ditolak kalau sudah dibayar atau sudah dipotongkan.
-    Tidak melakukan commit."""
+def potret_faktur(i):
+    return {'invoice_date': str(i.invoice_date)[:10], 'due_date': str(i.due_date)[:10] if i.due_date else None,
+            'payment_terms': i.payment_terms, 'subtotal': _f(i.subtotal), 'tax_amount': _f(i.tax_amount),
+            'total_amount': _f(i.total_amount), 'currency': i.currency, 'notes': i.notes,
+            'description': '\n'.join(b.description or '' for b in sorted(i.items, key=lambda b: b.line_number))}
+
+
+def log_terakhir():
+    from models.settings_extended import AuditLog
+    return db.session.query(func.max(AuditLog.id)).scalar() or 0
+
+
+def buang_versi_lama(lama, baru, semula, batas_log, user_id):
+    """After an edit only the replacement is kept: attachments and history move to it, with one
+    line saying what changed, and the voided version goes together with its two journals."""
     from models.record_attachment import RecordAttachment
     from models.settings_extended import AuditLog
-    from routes.finance import _void_for_replacement
     from utils.finance_helpers import purge_cancelled_invoice
 
-    if not lama or lama.invoice_type != 'sales' or not lama.is_down_payment:
-        raise InvoiceInputError('Invoice DP tidak ditemukan', 404)
-    if _f(lama.paid_amount) > 0:
-        raise InvoiceInputError('Invoice DP ini sudah dibayar. Batalkan pembayarannya dulu sebelum mengubahnya.')
-    def potret(i):
-        return {'invoice_date': str(i.invoice_date)[:10], 'due_date': str(i.due_date)[:10] if i.due_date else None,
-                'payment_terms': i.payment_terms, 'subtotal': _f(i.subtotal), 'tax_amount': _f(i.tax_amount),
-                'total_amount': _f(i.total_amount), 'currency': i.currency, 'notes': i.notes,
-                'description': i.items[0].description if i.items else None}
-
-    lama_id, semula = lama.id, potret(lama)
-    log_terakhir = db.session.query(func.max(AuditLog.id)).scalar() or 0
-    nomor = _void_for_replacement(lama_id, data, user_id)
-    baru = buat_invoice_dp({**data, '_faktur_lama': lama}, user_id, nomor=nomor)
     db.session.refresh(baru)
-    sekarang = potret(baru)
-    RecordAttachment.query.filter_by(entity_type='sales_invoice', entity_id=lama_id).update({'entity_id': baru.id})
+    sekarang = potret_faktur(baru)
+    RecordAttachment.query.filter_by(entity_type='sales_invoice', entity_id=lama.id).update({'entity_id': baru.id})
     # Riwayat lama ikut pindah; catatan teknis penggantiannya (akhiran -V1, batal)
     # tidak, dan diganti satu baris berisi apa yang berubah.
-    AuditLog.query.filter(AuditLog.resource_type == 'invoices', AuditLog.resource_id == str(lama_id),
-                          AuditLog.id <= log_terakhir).update({'resource_id': str(baru.id)}, synchronize_session=False)
+    AuditLog.query.filter(AuditLog.resource_type == 'invoices', AuditLog.resource_id == str(lama.id),
+                          AuditLog.id <= batas_log).update({'resource_id': str(baru.id)}, synchronize_session=False)
     beda = {k for k in semula if semula[k] != sekarang[k]}
     if beda:
         db.session.add(AuditLog(user_id=user_id, action='update', resource_type='invoices', resource_id=str(baru.id),
                                 old_values=json.dumps({k: semula[k] for k in beda}),
                                 new_values=json.dumps({k: sekarang[k] for k in beda}), status='success'))
-    purge_cancelled_invoice(lama)       # versi lama tidak disimpan; perubahannya ada di Riwayat
+    purge_cancelled_invoice(lama)
+
+
+def ubah_invoice_dp(lama, data, user_id):
+    """Ubah invoice DP: yang lama dibatalkan (jurnalnya dibalik), penggantinya
+    memakai nomor yang sama. Ditolak kalau sudah dibayar atau sudah dipotongkan.
+    Tidak melakukan commit."""
+    from routes.finance import _void_for_replacement
+
+    if not lama or lama.invoice_type != 'sales' or not lama.is_down_payment:
+        raise InvoiceInputError('Invoice DP tidak ditemukan', 404)
+    if _f(lama.paid_amount) > 0:
+        raise InvoiceInputError('Invoice DP ini sudah dibayar. Batalkan pembayarannya dulu sebelum mengubahnya.')
+
+    semula, batas = potret_faktur(lama), log_terakhir()
+    nomor = _void_for_replacement(lama.id, data, user_id)
+    baru = buat_invoice_dp({**data, '_faktur_lama': lama}, user_id, nomor=nomor)
+    buang_versi_lama(lama, baru, semula, batas, user_id)
     return baru
 
 

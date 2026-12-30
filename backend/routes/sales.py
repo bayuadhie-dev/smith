@@ -11,6 +11,7 @@ from models.user import User
 from utils import generate_number, generate_number_v2, tanggal_dokumen
 from utils.business_rules import BusinessRules, ValidationError, SALES_ORDER_TRANSITIONS
 from utils.tax_helpers import resolve_item_tax_percent, ppn_rate_for_code
+from utils import ppn_penjualan
 from datetime import datetime, date
 from decimal import Decimal
 from sqlalchemy import or_, func, and_
@@ -38,7 +39,7 @@ def _parse_discount_tiers(text):
     return round((1 - keep) * 100, 2), '+'.join(f'{float(x):g}' for x in parts)
 
 
-def _apply_item_amounts(item, item_total, discount_percent, tax_percent):
+def _apply_item_amounts(item, item_total, discount_percent, tax_percent, mode=None):
     """Fills in an order/quotation line item's discount_amount/tax_amount/
     total_price from its own discount_percent/tax_percent, and returns the
     net (post-discount, post-tax) line total - the single source of truth
@@ -51,13 +52,23 @@ def _apply_item_amounts(item, item_total, discount_percent, tax_percent):
     the item, but the ORDER TOTAL never actually reflected it (same root
     cause as the sibling PO total_amount drift fixed earlier this project -
     see _calculate_po_total in routes/purchasing.py)."""
-    discount_amount = item_total * (float(discount_percent or 0) / 100)
-    net = item_total - discount_amount
-    tax_amount = net * (float(tax_percent or 0) / 100)
-    item.discount_amount = discount_amount
+    _, item.discount_amount, net, tax_amount = ppn_penjualan.pecah(item_total, discount_percent, tax_percent, mode)
     item.tax_amount = tax_amount
     item.total_price = net + tax_amount
     return item.total_price
+
+
+def _bruto_dpp(item, total):
+    """Line value before discount and before PPN."""
+    return total - float(item.tax_amount or 0) + float(item.discount_amount or 0)
+
+
+def _tarif_baris_so(item_data, mode):
+    if mode == ppn_penjualan.NONE:
+        return 0
+    tarif = resolve_item_tax_percent(item_data.get('tax_percent', 0), product_id=item_data['product_id'])
+    # A price stated to include PPN has PPN in it even when the product has no code yet.
+    return tarif or (ppn_penjualan.TARIF_UMUM if mode == ppn_penjualan.INCLUDE else 0)
 
 
 def _isi_diskon_dan_ppn_kepala(order):
@@ -81,9 +92,9 @@ def _apply_shipping_amounts(order_or_quote):
     returns the tax-inclusive shipping total to roll into total_amount."""
     shipping_cost = float(order_or_quote.shipping_cost or 0)
     rate = ppn_rate_for_code(order_or_quote.shipping_ppn_code)
-    tax_amount = shipping_cost * (float(rate) / 100) if rate else 0
+    _, _, net, tax_amount = ppn_penjualan.pecah(shipping_cost, 0, rate, getattr(order_or_quote, 'tax_mode', None))
     order_or_quote.shipping_tax_amount = tax_amount
-    return shipping_cost + tax_amount
+    return net + tax_amount
 
 # Customers
 @sales_bp.route('/customers/types', methods=['GET'])
@@ -651,6 +662,7 @@ def create_sales_order_core(data, user_id, order_number=None):
         shipping_method=data.get('shipping_method'),
         shipping_cost=data.get('shipping_cost', 0),
         shipping_ppn_code=data.get('shipping_ppn_code', 'Y'),
+        tax_mode=ppn_penjualan.baca_mode(data.get('tax_mode')),
         notes=data.get('notes'),
         created_by=user_id
     )
@@ -667,7 +679,7 @@ def create_sales_order_core(data, user_id, order_number=None):
         discount_tiers = None
         if item_data.get('discount_tiers'):
             discount_percent, discount_tiers = _parse_discount_tiers(item_data['discount_tiers'])
-        tax_percent = resolve_item_tax_percent(item_data.get('tax_percent', 0), product_id=item_data['product_id'])
+        tax_percent = _tarif_baris_so(item_data, order.tax_mode)
         po_baris, rincian = _rincian_po(item_data)
 
         item = SalesOrderItem(
@@ -686,9 +698,10 @@ def create_sales_order_core(data, user_id, order_number=None):
             discount_tiers=discount_tiers,
             tax_percent=tax_percent,
         )
-        grand_total += _apply_item_amounts(item, item_total, discount_percent, tax_percent)
+        nilai = _apply_item_amounts(item, item_total, discount_percent, tax_percent, order.tax_mode)
+        grand_total += nilai
         db.session.add(item)
-        subtotal += item_total
+        subtotal += _bruto_dpp(item, nilai)
 
     order.subtotal = subtotal
     # SAP-equivalence plan item #3 (2026-10-05): shipping_cost was a real
@@ -890,6 +903,7 @@ def get_order(id):
             'shipping_cost': float(order.shipping_cost or 0),
             'shipping_ppn_code': order.shipping_ppn_code,
             'shipping_tax_amount': float(order.shipping_tax_amount or 0),
+            'tax_mode': order.tax_mode or ppn_penjualan.EXCLUDE,
             'subtotal': float(order.subtotal),
             # Dihitung dari baris, bukan dari kolom kepala: SO sebelum 15 Des
             # menyimpan 0 di kolom itu.
@@ -1454,6 +1468,9 @@ def update_order(id):
             order.shipping_cost = data['shipping_cost'] or 0
         if 'shipping_ppn_code' in data:
             order.shipping_ppn_code = data['shipping_ppn_code']
+        # Only together with the lines: their amounts depend on it.
+        if 'tax_mode' in data and 'items' in data:
+            order.tax_mode = ppn_penjualan.baca_mode(data['tax_mode'])
         if 'payment_terms' in data:
             order.payment_terms = (data['payment_terms'] or '').strip() or None
         # fix_report_3.md Fase 15 (2026-10-02): filled in MANUALLY by
@@ -1497,7 +1514,7 @@ def update_order(id):
                 discount_tiers = None
                 if item_data.get('discount_tiers'):
                     discount_percent, discount_tiers = _parse_discount_tiers(item_data['discount_tiers'])
-                tax_percent = resolve_item_tax_percent(item_data.get('tax_percent', 0), product_id=item_data['product_id'])
+                tax_percent = _tarif_baris_so(item_data, order.tax_mode)
                 po_baris, rincian = _rincian_po(item_data)
                 item = SalesOrderItem(
                     order_id=order.id,
@@ -1516,9 +1533,10 @@ def update_order(id):
                     discount_tiers=discount_tiers,
                     tax_percent=tax_percent,
                 )
-                grand_total += _apply_item_amounts(item, item_total, discount_percent, tax_percent)
+                nilai = _apply_item_amounts(item, item_total, discount_percent, tax_percent, order.tax_mode)
+                grand_total += nilai
                 db.session.add(item)
-                subtotal += item_total
+                subtotal += _bruto_dpp(item, nilai)
 
             order.subtotal = subtotal
             order.total_amount = grand_total + _apply_shipping_amounts(order)

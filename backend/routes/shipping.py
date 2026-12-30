@@ -882,7 +882,7 @@ def _order_value(order):
     for it in order.items or []:
         price = None
         if order.sales_order_id:
-            soi = SalesOrderItem.query.filter_by(sales_order_id=order.sales_order_id, product_id=it.product_id).first()
+            soi = SalesOrderItem.query.filter_by(order_id=order.sales_order_id, product_id=it.product_id).first()
             price = float(soi.unit_price) if soi and soi.unit_price is not None else None
         if price is None:
             price = float(it.product.price or 0) if it.product else 0.0

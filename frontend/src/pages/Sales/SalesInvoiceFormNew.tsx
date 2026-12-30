@@ -6,6 +6,8 @@ import toast from 'react-hot-toast'
 import axiosInstance from '../../utils/axiosConfig'
 import SearchableSelect from '../../components/SearchableSelect'
 import NumberInput from '../../components/ui/NumberInput'
+import PilihanPpn from '../../components/Sales/PilihanPpn'
+import { ModePpn, pecahPpn, TARIF_KODE_PPN } from '../../utils/ppn'
 import { IsianFakturPajakForm, fakturPajakKosong, kirimFakturPajak } from '../../components/Finance/FakturPajak'
 import { jatuhTempoDari, SYARAT_BAYAR, syaratDariHari } from '../../utils/syaratBayar'
 import { MATA_UANG, ppnTerpakai, uang, UangMuka } from '../../utils/uangMuka'
@@ -50,6 +52,7 @@ export default function SalesInvoiceFormNew() {
   const [terms, setTerms] = useState('net_30')
   const [due, setDue] = useState(jatuhTempoDari(today(), 'net_30'))
   const [taxRate, setTaxRate] = useState('11')
+  const [modePpn, setModePpn] = useState<ModePpn>('exclude')
   const [notes, setNotes] = useState('')
   const [fakturPajak, setFakturPajak] = useState(fakturPajakKosong())
   const [lines, setLines] = useState<Line[]>([blank()])
@@ -91,14 +94,14 @@ export default function SalesInvoiceFormNew() {
 
   // Items added while this form is open can be picked right away.
   useItemsChanged(() => reloadList('/api/products-new/?per_page=1000', (d) => setProducts((d.products || []).map((p: any) => ({
-    ...toPickerProduct(p), uom: p.satuan || p.primary_uom || '', secondary_uom: p.secondary_uom || '', price: Number(p.harga_jual || p.price || 0),
+    ...toPickerProduct(p), uom: p.satuan || p.primary_uom || '', secondary_uom: p.secondary_uom || '', ppn_code: p.ppn_code || '', price: Number(p.harga_jual || p.price || 0),
   })))));
 
   useEffect(() => {
     axiosInstance.get('/api/sales/customers?per_page=1000').then((r) => setCustomers(r.data?.customers || [])).catch(() => {})
     axiosInstance.get('/api/products-new/?per_page=1000').then((r) => setProducts((r.data?.products || []).map((p: any) => ({
       id: p.id, code: p.kode_produk || p.code, name: p.nama_produk || p.name,
-      uom: p.satuan || p.primary_uom || '', secondary_uom: p.secondary_uom || '', price: Number(p.harga_jual || p.price || 0),
+      uom: p.satuan || p.primary_uom || '', secondary_uom: p.secondary_uom || '', ppn_code: p.ppn_code || '', price: Number(p.harga_jual || p.price || 0),
     })))).catch(() => {})
   }, [])
 
@@ -118,6 +121,7 @@ export default function SalesInvoiceFormNew() {
       const o = r.data
       setSo(o)
       setCustomerId(o.customer_id)
+      setModePpn(o.tax_mode || 'exclude')
       // TOP di SO menang; kalau kosong ikut master pelanggan (0 hari = COD).
       setTerms(SYARAT_BAYAR[o.payment_terms] ? o.payment_terms : syaratDariHari(o.customer?.payment_terms_days) || 'net_30')
       setLines((o.items || []).map((i: any) => {
@@ -248,12 +252,17 @@ export default function SalesInvoiceFormNew() {
     }
   }
 
+  // Same order as the server: the product's own PPN code first, then the rate typed below.
+  const tarifBaris = (l: Line) => TARIF_KODE_PPN[products.find((p) => p.id === l.product_id)?.ppn_code || '']
+    || Number(taxRate) || (modePpn === 'include' ? 11 : 0)
+
   const totals = useMemo(() => {
-    let gross = 0, disc = 0
+    let gross = 0, disc = 0, ppn = 0
     lines.forEach((l) => {
-      const g = (Number(l.quantity) || 0) * (Number(l.unit_price) || 0)
-      gross += g
-      disc += g * (effective(l.tiers) / 100)
+      const b = pecahPpn((Number(l.quantity) || 0) * (Number(l.unit_price) || 0), effective(l.tiers), tarifBaris(l), modePpn)
+      gross += b.bruto
+      disc += b.diskon
+      ppn += b.ppn
     })
     const net = gross - disc
     let dp = 0, dpTax = 0
@@ -262,9 +271,9 @@ export default function SalesInvoiceFormNew() {
       dp += n
       dpTax += ppnTerpakai(u, n)
     })
-    const tax = net * ((Number(taxRate) || 0) / 100) - dpTax
+    const tax = ppn - dpTax
     return { gross, disc, net, dp, tax, total: net - dp + tax }
-  }, [lines, taxRate, uangMuka, dipakai])
+  }, [lines, taxRate, modePpn, products, uangMuka, dipakai])
 
   const pilihUangMuka = (u: UangMuka) => setDipakai((d) => {
     if (u.id in d) { const { [u.id]: _, ...sisa } = d; return sisa }
@@ -299,6 +308,7 @@ export default function SalesInvoiceFormNew() {
         invoice_date: date,
         due_date: due,
         payment_terms: terms,
+        tax_mode: modePpn,
         tax_rate: Number(taxRate) || 0,
         currency: mataUang,
         exchange_rate: mataUang === 'IDR' ? undefined : Number(kurs),
@@ -543,14 +553,15 @@ export default function SalesInvoiceFormNew() {
             <textarea className="input-field" rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} />
           </div>
           <div className="card p-6 space-y-2 text-sm">
-            <div className="flex justify-between"><span>Subtotal</span><span>{rp(totals.gross)}</span></div>
+            <PilihanPpn value={modePpn} onChange={setModePpn} />
+            <div className="flex justify-between"><span>{modePpn === 'include' ? 'Subtotal (sebelum PPN)' : 'Subtotal'}</span><span>{rp(totals.gross)}</span></div>
             <div className="flex justify-between"><span>Diskon</span><span>{rp(totals.disc)}</span></div>
             {totals.dp > 0 && <div className="flex justify-between"><span>Uang muka</span><span>-{rp(totals.dp)}</span></div>}
-            <div className="flex justify-between items-center">
-              <span>PPN (%)</span>
+            {modePpn !== 'none' && <><div className="flex justify-between items-center">
+              <span>{modePpn === 'include' ? 'PPN termasuk (%)' : 'PPN (%)'}</span>
               <span className="flex items-center gap-2"><NumberInput className="input-field w-20 text-right" value={taxRate} onChange={(e: any) => setTaxRate(e.target.value)} /> {rp(totals.tax)}</span>
             </div>
-            <p className="text-xs text-gray-500 dark:text-gray-400">Barang dengan kode PPN di master produk memakai tarifnya sendiri; angka ini untuk baris tanpa kode.</p>
+            <p className="text-xs text-gray-500 dark:text-gray-400">Barang dengan kode PPN di master produk memakai tarifnya sendiri; angka ini untuk baris tanpa kode.</p></>}
             <div className="flex justify-between font-bold text-base border-t pt-2"><span>TOTAL</span><span>{rp(totals.total)}</span></div>
             <p className="text-xs text-gray-500 dark:text-gray-400">Sudah Dibayar dan Sisa Tagihan terisi otomatis saat pembayaran dicatat.</p>
           </div>

@@ -265,7 +265,7 @@ def _render_repeating_table(obj, document_data, wrap=True):
     sisa = [c for c in columns if c.get('fieldPath') not in buang]
     if sisa and len(sisa) < len(columns):
         lebih = sum(float(c.get('width') or 0) for c in columns) - sum(float(c.get('width') or 0) for c in sisa)
-        luas = next((c for c in sisa if c.get('fieldPath') in ('item_name', 'nama')), sisa[-1])
+        luas = next((c for c in sisa if c.get('fieldPath') in ('item_name', 'nama', 'keterangan')), sisa[-1])
         columns = [{**c, 'width': float(c.get('width') or 0) + lebih} if c is luas else c for c in sisa]
     rows = _resolve_field(obj.get('dataSource'), document_data)
     if not isinstance(rows, list):
@@ -339,12 +339,47 @@ def _render_repeating_table(obj, document_data, wrap=True):
     return f'<div style="position:absolute; left:{left}mm; top:{top}mm; width:{width}mm;">{table_html}</div>'
 
 
+def _tanpa_baris(objects, paths):
+    """Drop whole rows of a totals block (`sembunyikan_baris`) and close the gap.
+
+    A row is the label box + value box holding the field; the boxes stacked
+    directly under it move up. A layout without such boxes is left alone."""
+    def dekat(a, b):
+        return abs(a - b) < 0.15
+
+    for path in paths:
+        letak = [(o, *_object_box(o)[:4]) for o in objects]
+        isi = next((x for x in letak if x[0].get('elementType') == 'field' and x[0].get('fieldPath') == path), None)
+        kotak = [x for x in letak if x[0].get('elementType') == 'box']
+        nilai = next((k for k in kotak if isi and k[1] <= isi[1] <= k[1] + k[3] and k[2] <= isi[2] < k[2] + k[4]), None)
+        if not nilai:
+            continue
+        _, x, y, w, h = nilai
+        kiri = next((k[1] for k in kotak if dekat(k[2], y) and dekat(k[1] + k[3], x)), x)
+
+        def sebaris(atas, tinggi):
+            return {id(o) for o, l, t, _w, _h in letak
+                    if kiri - 0.15 <= l < x + w and atas - 0.15 <= t < atas + tinggi - 0.15}
+
+        buang, geser, bawah = sebaris(y, h), set(), y + h
+        while True:
+            lanjut = next((k for k in kotak if dekat(k[1], x) and dekat(k[3], w) and dekat(k[2], bawah)), None)
+            if not lanjut:
+                break
+            geser |= sebaris(bawah, lanjut[4])
+            bawah += lanjut[4]
+        objects = [{**o, 'top': _object_box(o)[1] - h} if id(o) in geser else o for o in objects if id(o) not in buang]
+    return objects
+
+
 def render_template_version_to_html(template_version, document_data):
     """Main entry point - replaces the old render_document_html(template, data).
     Returns a full HTML document string, suitable both for storing as
     Document.html_content and for feeding directly into WeasyPrint."""
     canvas_data = template_version.canvas_data or {}
     objects = canvas_data.get('objects', [])
+    if isinstance(document_data, dict) and document_data.get('sembunyikan_baris'):
+        objects = _tanpa_baris(objects, document_data['sembunyikan_baris'])
     page_width_mm, page_height_mm = _paper_dimensions_mm(template_version)
 
     def render_one(obj):
