@@ -328,6 +328,7 @@ function SidebarContent({ collapsed = false, onToggleCollapse }: { collapsed?: b
           permission: 'production',
           children: [
             { name: 'Dashboard', href: '/app/production', icon: PresentationChartLineIcon },
+            { name: 'Laporan Harian Produksi', description: 'Hasil, waste, dan trouble per mesin', href: '/app/production/laporan-harian', icon: ClipboardDocumentCheckIcon },
             {
               name: 'SPK per Batch', icon: ClipboardDocumentListIcon, isSubMenu: true, subChildren: [
                 { name: 'SPK dan Batch', href: '/app/production/spk' },

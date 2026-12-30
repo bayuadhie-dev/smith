@@ -5,6 +5,8 @@ import { useGetCompanyPublicQuery } from '../services/api'
 const ROUTE_TITLES: Record<string, string> = {
   '/app/dashboard': 'Dashboard',
   '/app/production/work-orders': 'SPK',
+  '/app/production/laporan-harian/isi': 'Isi Laporan Harian Produksi',
+  '/app/production/laporan-harian': 'Laporan Harian Produksi',
   '/app/production/spk/terbitkan': 'Terbitkan SPK',
   '/app/production/spk/setelan': 'Setelan Produksi',
   '/app/production/spk/laporan': 'Laporan Konfirmasi SPK',

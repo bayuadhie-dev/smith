@@ -210,6 +210,8 @@ const SetelanProduksi = lazy(() => muat(() => import('./pages/Production/SpkBatc
 const InputHasil = lazy(() => muat(() => import('./pages/Production/SpkBatch/InputHasil')))
 const TutupBatch = lazy(() => muat(() => import('./pages/Production/SpkBatch/TutupBatch')))
 const LaporanKonfirmasi = lazy(() => muat(() => import('./pages/Production/SpkBatch/LaporanKonfirmasi')))
+const LaporanHarian = lazy(() => muat(() => import('./pages/Production/LaporanHarian/LaporanHarian')))
+const IsiLaporanHarian = lazy(() => muat(() => import('./pages/Production/LaporanHarian/IsiLaporanHarian')))
 const TerimaBarangJadi = lazy(() => muat(() => import('./pages/Production/SpkBatch/TerimaBarangJadi')))
 const ReleaseBatch = lazy(() => muat(() => import('./pages/Production/SpkBatch/ReleaseBatch')))
 const BatchStatusChange = lazy(() => muat(() => import('./pages/Quality/BatchStatusChange')))
@@ -706,6 +708,9 @@ function AppChildRoutes() {
                 <Route path="production/converting/input" element={<ConvertingInput />} />
                 <Route path="production/converting/:id" element={<ConvertingDetail />} />
                 <Route path="production/work-orders" element={<WorkOrderList />} />
+                <Route path="production/laporan-harian" element={<LaporanHarian />} />
+                <Route path="production/laporan-harian/isi" element={<IsiLaporanHarian key="baru" />} />
+                <Route path="production/laporan-harian/:id/ubah" element={<IsiLaporanHarian />} />
                 <Route path="production/spk" element={<DaftarSpk />} />
                 <Route path="production/spk/terbitkan" element={<TerbitkanSpk />} />
                 <Route path="production/spk/setelan" element={<SetelanProduksi />} />
