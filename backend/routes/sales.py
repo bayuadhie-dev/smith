@@ -518,6 +518,7 @@ def get_orders():
                         'status': o.status or 'pending',
                         'priority': o.priority or 'normal',
                         'total_amount': float(o.total_amount) if o.total_amount else 0.0,
+                        'untuk_produksi': bool(o.untuk_produksi),
                         'item_count': 0
                     }
                     
@@ -664,6 +665,7 @@ def create_sales_order_core(data, user_id, order_number=None):
         shipping_ppn_code=data.get('shipping_ppn_code', 'Y'),
         tax_mode=ppn_penjualan.baca_mode(data.get('tax_mode')),
         notes=data.get('notes'),
+        untuk_produksi=bool(data.get('untuk_produksi')),
         created_by=user_id
     )
 
@@ -904,6 +906,7 @@ def get_order(id):
             'shipping_ppn_code': order.shipping_ppn_code,
             'shipping_tax_amount': float(order.shipping_tax_amount or 0),
             'tax_mode': order.tax_mode or ppn_penjualan.EXCLUDE,
+            'untuk_produksi': bool(order.untuk_produksi),
             'subtotal': float(order.subtotal),
             # Dihitung dari baris, bukan dari kolom kepala: SO sebelum 15 Des
             # menyimpan 0 di kolom itu.
@@ -1469,6 +1472,12 @@ def update_order(id):
             order.shipping_cost = data['shipping_cost'] or 0
         if 'shipping_ppn_code' in data:
             order.shipping_ppn_code = data['shipping_ppn_code']
+        if 'untuk_produksi' in data:
+            from models.rencana_bulanan import MonthlyPlanSource
+            if not data['untuk_produksi'] and MonthlyPlanSource.query.filter_by(sales_order_id=order.id).first():
+                return jsonify({'error': f'{order.order_number} sudah masuk Rencana Bulanan. Minta PPIC mengeluarkannya '
+                                         'dulu sebelum centang produksinya dilepas.'}), 409
+            order.untuk_produksi = bool(data['untuk_produksi'])
         # Only together with the lines: their amounts depend on it.
         if 'tax_mode' in data and 'items' in data:
             order.tax_mode = ppn_penjualan.baca_mode(data['tax_mode'])

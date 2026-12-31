@@ -330,19 +330,15 @@ function SidebarContent({ collapsed = false, onToggleCollapse }: { collapsed?: b
             { name: 'Dashboard', href: '/app/production', icon: PresentationChartLineIcon },
             { name: 'Laporan Harian Produksi', description: 'Hasil, waste, dan trouble per mesin', href: '/app/production/laporan-harian', icon: ClipboardDocumentCheckIcon },
             {
-              name: 'SPK per Batch', icon: ClipboardDocumentListIcon, isSubMenu: true, subChildren: [
-                { name: 'SPK dan Batch', href: '/app/production/spk' },
-                { name: 'Terbitkan SPK', href: '/app/production/spk/terbitkan' },
-                { name: 'Laporan Konfirmasi SPK', href: '/app/production/spk/laporan' },
+              name: 'Rencana, SPK, WO', icon: ClipboardDocumentListIcon, isSubMenu: true, subChildren: [
+                { name: 'Rencana Bulanan', href: '/app/production/rencana-bulanan' },
+                { name: 'SPK', href: '/app/production/spk' },
+                { name: 'WO dan Batch', href: '/app/production/wo' },
+                { name: 'Laporan Konfirmasi WO', href: '/app/production/spk/laporan' },
                 { name: 'Setelan Produksi', href: '/app/production/spk/setelan' },
               ]
             },
-            { name: 'SPK', description: 'Surat Perintah Kerja (Work Order)', href: '/app/production/work-orders', icon: ClipboardDocumentListIcon, permission: 'work_orders' },
             { name: 'Roll Spunlace', href: '/app/production/rolls', icon: ArrowPathIcon },
-            // Tutup Batch dulu hanya bisa dicapai dari tautan di halaman Tutup
-            // SPK, yang sendirinya lewat detail SPK - praktis tersembunyi dari
-            // Admin Closing yang justru memakainya tiap hari (2026-12-02).
-            { name: 'Tutup Batch', href: '/app/production/batch-close', icon: LockClosedIcon },
             { name: 'Laporan Batch', href: '/app/production/batch-records', icon: ClipboardDocumentCheckIcon },
             { name: 'Pemakaian Barang', description: 'Bahan yang benar-benar dipakai dari Area Produksi', href: '/app/production/material-usages', icon: ArrowsRightLeftIcon },
             { name: 'Stok WIP', href: '/app/production/wip-stock', icon: ArchiveBoxIcon },
@@ -363,15 +359,22 @@ function SidebarContent({ collapsed = false, onToggleCollapse }: { collapsed?: b
                 // Pintu masuk PPIC: semua SO dari sisi produksi, tanpa harga,
                 // beserta langkah berikutnya tiap pesanan (2026-12-02).
                 { name: 'Jejak Produksi (dari SO)', href: '/app/production/jejak-so' },
-                { name: 'Rencana Produksi', href: '/app/production/planning' },
-                { name: 'Jadwal Bulanan', href: '/app/production/monthly-schedule' },
-                { name: 'Jadwal Mingguan', href: '/app/production/scheduling' },
-                { name: 'Perencanaan Batch', href: '/app/production/batch-planning' },
                 // Resep produksi dan kalender dasar sebenarnya ada di bawah
                 // Pengaturan - PPIC tidak akan pernah menemukannya dari menu
                 // Produksi. Ditarik ke sini, halamannya tetap yang itu juga.
                 { name: 'Resep & Kalender Batch', href: '/app/settings/batch-scheduling' },
                 { name: 'Override Kalender Mesin', href: '/app/production/batch-scheduling' },
+              ]
+            },
+            {
+              // Before the monthly plan (2026-12-31). Still needed for fabric and roll work orders and for old records.
+              name: 'Cara Lama', icon: LockClosedIcon, isSubMenu: true, subChildren: [
+                { name: 'SPK Kain, Roll, dan Arsip', href: '/app/production/work-orders', permission: 'work_orders' },
+                { name: 'Tutup Batch Lama', href: '/app/production/batch-close' },
+                { name: 'Rencana Produksi Lama', href: '/app/production/planning' },
+                { name: 'Jadwal Bulanan Lama', href: '/app/production/monthly-schedule' },
+                { name: 'Jadwal Mingguan', href: '/app/production/scheduling' },
+                { name: 'Perencanaan Batch', href: '/app/production/batch-planning' },
               ]
             },
             {

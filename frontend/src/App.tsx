@@ -204,8 +204,12 @@ const SPCDashboard = lazy(() => muat(() => import('./pages/Quality/SPC/SPCDashbo
 const InProcessQC = lazy(() => muat(() => import('./pages/Quality/InProcessQC')))
 const FinishGoodQC = lazy(() => muat(() => import('./pages/Quality/FinishGoodQC')))
 const FinishGoodDetail = lazy(() => muat(() => import('./pages/Quality/FinishGoodDetail')))
+const RencanaBulanan = lazy(() => muat(() => import('./pages/Production/SpkBatch/RencanaBulanan')))
 const DaftarSpk = lazy(() => muat(() => import('./pages/Production/SpkBatch/DaftarSpk')))
-const TerbitkanSpk = lazy(() => muat(() => import('./pages/Production/SpkBatch/TerbitkanSpk')))
+const BuatSpk = lazy(() => muat(() => import('./pages/Production/SpkBatch/BuatSpk')))
+const DetailSpk = lazy(() => muat(() => import('./pages/Production/SpkBatch/DetailSpk')))
+const BuatWo = lazy(() => muat(() => import('./pages/Production/SpkBatch/BuatWo')))
+const DaftarWo = lazy(() => muat(() => import('./pages/Production/SpkBatch/DaftarWo')))
 const SetelanProduksi = lazy(() => muat(() => import('./pages/Production/SpkBatch/SetelanProduksi')))
 const InputHasil = lazy(() => muat(() => import('./pages/Production/SpkBatch/InputHasil')))
 const TutupBatch = lazy(() => muat(() => import('./pages/Production/SpkBatch/TutupBatch')))
@@ -713,12 +717,17 @@ function AppChildRoutes() {
                 <Route path="production/laporan-harian/isi" element={<IsiLaporanHarian key="baru" />} />
                 <Route path="production/laporan-harian/:id/ubah" element={<IsiLaporanHarian />} />
                 <Route path="production/spk" element={<DaftarSpk />} />
-                <Route path="production/spk/terbitkan" element={<TerbitkanSpk />} />
+                <Route path="production/rencana-bulanan" element={<RencanaBulanan />} />
+                <Route path="production/spk/terbitkan" element={<Navigate to="/app/production/spk/baru" replace />} />
+                <Route path="production/spk/baru" element={<BuatSpk />} />
                 <Route path="production/spk/setelan" element={<SetelanProduksi />} />
                 <Route path="production/spk/laporan" element={<LaporanKonfirmasi />} />
-                <Route path="production/spk/:id" element={<Navigate to="hasil" replace />} />
-                <Route path="production/spk/:id/hasil" element={<InputHasil />} />
-                <Route path="production/spk/:id/tutup" element={<TutupBatch />} />
+                <Route path="production/spk/:id" element={<DetailSpk />} />
+                <Route path="production/spk/:id/wo" element={<BuatWo />} />
+                <Route path="production/wo" element={<DaftarWo />} />
+                <Route path="production/wo/:id" element={<Navigate to="hasil" replace />} />
+                <Route path="production/wo/:id/hasil" element={<InputHasil />} />
+                <Route path="production/wo/:id/tutup" element={<TutupBatch />} />
                 <Route path="warehouse/terima-barang-jadi" element={<TerimaBarangJadi />} />
                 <Route path="quality/release-batch" element={<ReleaseBatch />} />
                 <Route path="production/work-orders-monitoring" element={<WorkOrderMonitoring />} />

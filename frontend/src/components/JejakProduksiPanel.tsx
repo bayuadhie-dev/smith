@@ -26,6 +26,7 @@ interface Anak {
 interface Spk {
   work_order_id: number;
   wo_number: string;
+  jenis_spk?: string | null;
   product_code: string | null;
   product_name: string | null;
   quantity: number;
@@ -261,7 +262,7 @@ const JejakProduksiPanel: React.FC<{
             <div key={w.work_order_id} className="rounded-lg border border-gray-200 p-3 dark:border-gray-700">
               <div className="flex items-start justify-between gap-3 flex-wrap">
                 <div>
-                  <Link to={`/app/production/work-orders/${w.work_order_id}`}
+                  <Link to={w.jenis_spk ? `/app/production/spk/${w.work_order_id}` : `/app/production/work-orders/${w.work_order_id}`}
                         className="font-medium text-primary-600 hover:underline dark:text-primary-400">
                     {w.wo_number}
                   </Link>

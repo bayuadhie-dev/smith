@@ -306,4 +306,8 @@ def test_bom_ada_tapi_produksi_belum_dijalankan_sebabnya_disebut(client, auth_he
     db.session.commit()
 
     b = _jejak(client, auth_headers, so.id)['belum_jadi_spk'][0]
-    assert 'SPK per Batch' in b['sebab']
+    assert 'belum dicentang' in b['sebab']
+    so.untuk_produksi = True
+    db.session.commit()
+    b = _jejak(client, auth_headers, so.id)['belum_jadi_spk'][0]
+    assert 'Rencana Bulanan' in b['sebab']

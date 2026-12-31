@@ -121,7 +121,7 @@ const ProductionDashboard = () => {
             >
               Muat ulang
             </button>
-            <Link to="/app/production/work-orders/new" className="rounded-md bg-emerald-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-800">SPK baru</Link>
+            <Link to="/app/production/spk/baru" className="rounded-md bg-emerald-700 px-3 py-1.5 text-sm font-medium text-white hover:bg-emerald-800">SPK baru</Link>
           </>
         }
       />

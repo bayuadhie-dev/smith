@@ -21,6 +21,7 @@ def penghalang(order):
     from models.finance import Invoice
     from models.material_issue import MaterialIssue
     from models.production import WorkOrder
+    from models.rencana_bulanan import MonthlyPlanSource
     from models.returns import CustomerReturn
     from models.sales import ForecastLineConversion
     from models.shipping import ShippingOrder
@@ -42,6 +43,8 @@ def penghalang(order):
             hasil.append(f'{label} {_nomor(baris, kolom)}')
     if milik(COGSPosting).first():
         hasil.append('jurnal HPP')
+    if milik(MonthlyPlanSource).first():
+        hasil.append('rencana produksi bulanan')
     if milik(ForecastLineConversion).first():
         hasil.append('realisasi forecast')
     return hasil

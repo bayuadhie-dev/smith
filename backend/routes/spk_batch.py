@@ -1,4 +1,4 @@
-"""SPK per batch: setelan, terbit SPK, hasil shift, tutup batch, terima barang jadi, release, laporan.
+"""Monthly plan -> SPK -> WO: setelan, SPK, WO, hasil shift, tutup batch, terima barang jadi, release, laporan.
 
 Aturannya di utils/hasil_batch.py; di sini hanya bentuk permintaan dan jawabannya.
 """
@@ -46,7 +46,7 @@ def _batch(bid, kunci=False):
     q = ProductionBatch.query.filter_by(id=bid)
     b = (q.with_for_update().populate_existing() if kunci else q).first()
     if not b or not b.jenis_spk:
-        raise HasilError('SPK tidak ditemukan', 404)
+        raise HasilError('WO tidak ditemukan', 404)
     return b
 
 
@@ -159,20 +159,24 @@ def simpan_setelan():
     return setelan()
 
 
-# ───────────────────────── terbitkan SPK ─────────────────────────
+# ───────────────────────── pilihan ─────────────────────────
 @spk_batch_bp.route('/pilihan', methods=['GET'])
 @jwt_required()
 @require_permission(*LIHAT)
 def pilihan():
-    from models.sales import SalesOrder
-    so = (SalesOrder.query.filter(SalesOrder.status.in_(('confirmed', 'in_production', 'ready', 'partial')))
-          .order_by(SalesOrder.id.desc()).limit(300).all())
+    """What the SPK form offers. Plan rows of this month onwards, and older ones still short of SPK."""
+    from models.rencana_bulanan import MonthlyPlanItem
+    from utils import rencana_bulanan as rb
+    rencana = []
+    for i in MonthlyPlanItem.query.order_by(MonthlyPlanItem.bulan, MonthlyPlanItem.mulai, MonthlyPlanItem.id).all():
+        sisa = rb.jumlah(i) - rb.terpakai_spk(i)
+        if sisa > 0:
+            rencana.append({'id': i.id, 'bulan': _iso(i.bulan)[:7], 'product_id': i.product_id, 'nama': i.product.name,
+                            'kode': i.product.code, 'uom': i.uom, 'mulai': _iso(i.mulai), 'selesai': _iso(i.selesai),
+                            'jumlah': float(rb.jumlah(i)), 'sisa': float(sisa),
+                            'asal': [s.sales_order.order_number if s.sales_order else 'Forecast' for s in i.sumber]})
     return jsonify({'jenis': [{'kode': k, 'nama': v} for k, v in hb.JENIS_SPK.items()], 'bagian': list(KODE_BAGIAN),
-                    'sales_orders': [{
-                        'id': s.id, 'nomor': s.order_number,
-                        'customer': getattr(s.customer, 'company_name', None) if s.customer else None,
-                        'items': [{'product_id': i.product_id, 'quantity': float(i.quantity or 0), 'uom': i.uom}
-                                  for i in s.items]} for s in so]}), 200
+                    'rencana': rencana}), 200
 
 
 @spk_batch_bp.route('/bom', methods=['GET'])
@@ -212,32 +216,242 @@ def _hari_kerja(machine_id, tgl):
     return tgl
 
 
-def _wo_induk(produk, jenis, bagian, mulai, qty, isi, so_id, mesin, user_id, bom=None):
-    """SPK induk: satu nomor per produk per BOM per bagian per bulan, dipakai lagi oleh SO berikutnya."""
+# ───────────────────────── SPK ─────────────────────────
+STATUS_SPK = {'planned': 'terbit', 'released': 'terbit', 'in_progress': 'berjalan', 'completed': 'selesai',
+              'cancelled': 'dibatalkan'}
+
+
+def _spk(sid, kunci=False):
+    q = WorkOrder.query.filter_by(id=sid)
+    w = (q.with_for_update().populate_existing() if kunci else q).first()
+    if not w or not w.jenis_spk:
+        raise HasilError('SPK tidak ditemukan', 404)
+    return w
+
+
+def _wo_spk(w):
+    return ProductionBatch.query.filter(ProductionBatch.work_order_id == w.id, ProductionBatch.status != 'cancelled'
+                                        ).order_by(ProductionBatch.id).all()
+
+
+def _asal(w):
+    """Order numbers behind the plan row this SPK was taken from."""
+    if not w.monthly_plan_item:
+        return [w.sales_order.order_number] if w.sales_order else []
+    return [s.sales_order.order_number if s.sales_order else 'Forecast' for s in w.monthly_plan_item.sumber]
+
+
+def _ringkas_spk(w):
+    wo = _wo_spk(w)
+    dibagi = sum(_d(b.planned_qty) for b in wo)
+    item = w.monthly_plan_item
+    return {'id': w.id, 'nomor': w.wo_number, 'jenis': w.jenis_spk, 'jenis_nama': hb.JENIS_SPK[w.jenis_spk],
+            'bagian': w.kode_bagian, 'product_id': w.product_id, 'product_name': w.product.name,
+            'product_code': w.product.code, 'uom': w.uom, 'quantity': float(w.quantity), 'machine_id': w.machine_id,
+            'mesin': w.machine.name if w.machine else None, 'mulai': _iso(w.scheduled_start_date),
+            'selesai': _iso(w.scheduled_end_date), 'catatan': w.notes, 'status': STATUS_SPK.get(w.status, w.status),
+            'asal': _asal(w), 'rencana_id': w.monthly_plan_item_id, 'rencana_bulan': _iso(item.bulan)[:7] if item else None,
+            'bom_id': w.bom_id, 'bom': w.bom.alternate_name if w.bom and not w.bom.is_active and w.bom.alternate_name
+            else 'BOM utama', 'jumlah_wo': len(wo), 'wo_tutup': sum(1 for b in wo if b.admin_closed),
+            'dibagi': float(dibagi), 'sisa_wo': float(max(_d(w.quantity) - dibagi, Decimal('0'))),
+            'hasil': float(w.quantity_good or 0)}
+
+
+def _kebutuhan(product_id, bom_id, qty):
+    """Material the SPK needs, next to the usable stock."""
+    from utils.bom_explosion import get_current_stock
+    bom, bahan = hb.bom_per_pack(product_id, bom_id)
+    return bom, [{'nama': b['nama'], 'kode': b['kode'], 'uom': b['uom'], 'per_satuan': float(b['per_pack']),
+                  'butuh': round(float(b['per_pack'] * qty), 4),
+                  'stok': float(get_current_stock(b['material_id'], b['product_id'], b['uom']) or 0)} for b in bahan]
+
+
+@spk_batch_bp.route('/spk', methods=['GET'])
+@jwt_required()
+@require_permission(*LIHAT)
+def daftar_spk():
+    """bulan=YYYY-MM by planned start; unfinished SPK of earlier months stay on the list."""
+    q = WorkOrder.query.filter(WorkOrder.jenis_spk.isnot(None))
+    m = re.fullmatch(r'(\d{4})-(\d{2})', request.args.get('bulan') or '')
+    if m and 1 <= int(m.group(2)) <= 12:
+        awal = datetime(int(m.group(1)), int(m.group(2)), 1)
+        mulai = WorkOrder.scheduled_start_date
+        q = q.filter(db.or_(db.and_(mulai >= awal, mulai < hb.tambah_bulan(awal, 1)),
+                            db.and_(mulai < awal, WorkOrder.status.notin_(('completed', 'cancelled')))))
+    return jsonify({'spk': [_ringkas_spk(w) for w in q.order_by(WorkOrder.id.desc()).limit(500).all()]}), 200
+
+
+@spk_batch_bp.route('/spk/<int:sid>', methods=['GET'])
+@jwt_required()
+@require_permission(*LIHAT)
+def detail_spk(sid):
+    w = _spk(sid)
+    semua = ProductionBatch.query.filter_by(work_order_id=w.id).order_by(ProductionBatch.id).all()
+    return jsonify({**_ringkas_spk(w), 'wo': [_ringkas(b) for b in semua],
+                    'bahan': _kebutuhan(w.product_id, w.bom_id, _d(w.quantity))[1]}), 200
+
+
+@spk_batch_bp.route('/kebutuhan', methods=['GET'])
+@jwt_required()
+@require_permission(*LIHAT)
+def kebutuhan():
+    qty = _angka(request.args.get('quantity') or 0, 'Jumlah')
+    bom, bahan = _kebutuhan(request.args.get('product_id', type=int), request.args.get('bom_id', type=int), qty)
+    return jsonify({'bom_id': bom.id if bom else None, 'bahan': bahan}), 200
+
+
+def _rencana(rid):
+    from models.rencana_bulanan import MonthlyPlanItem
+    item = MonthlyPlanItem.query.filter_by(id=rid).with_for_update().first()
+    if not item:
+        raise HasilError('Rencana bulanan tidak ditemukan', 404)
+    return item
+
+
+def _cek_sisa_rencana(item, qty, kecuali=None):
+    from utils import rencana_bulanan as rb
+    sisa = rb.jumlah(item) - rb.terpakai_spk(item, kecuali)
+    if qty > sisa:
+        raise HasilError(f'Rencana {item.product.name} tinggal {float(max(sisa, Decimal("0"))):g} {item.uom} yang belum '
+                         'punya SPK. Tambah dulu di Rencana Bulanan.', 409)
+
+
+def _rentang(d, w=None):
+    mulai = _tanggal(d['mulai'], 'Rencana mulai', boleh_depan=True) if 'mulai' in d else (
+        w.scheduled_start_date.date() if w else None)
+    selesai = _tanggal(d['selesai'], 'Target selesai', boleh_depan=True) if d.get('selesai') else (
+        w.scheduled_end_date.date() if w and w.scheduled_end_date and 'selesai' not in d else None)
+    if not mulai:
+        raise HasilError('Rencana mulai belum diisi')
+    if selesai and selesai < mulai:
+        raise HasilError('Target selesai tidak boleh sebelum rencana mulai')
+    return tuple(datetime.combine(t, datetime.min.time()) if t else None for t in (mulai, selesai))
+
+
+@spk_batch_bp.route('/spk', methods=['POST'])
+@jwt_required()
+@require_permission(*PPIC)
+def buat_spk():
+    """Production SPK come from the monthly plan; trial, validation and development stand on their own."""
     from utils.bom_snapshot import snapshot_bom_to_work_order
     from utils.helpers import generate_number
-    from models.production import BillOfMaterials
-    pola = f'WO/{bagian}/{mulai:%y%m}%'
-    utama = db.session.query(BillOfMaterials.id).filter_by(product_id=produk.id, is_active=True)
-    sama_bom = WorkOrder.bom_id == bom.id if bom else db.or_(WorkOrder.bom_id.is_(None), WorkOrder.bom_id.in_(utama))
-    wo = (WorkOrder.query.filter(WorkOrder.product_id == produk.id, WorkOrder.jenis_spk == jenis,
-                                 WorkOrder.kode_bagian == bagian, WorkOrder.wo_number.like(pola), sama_bom)
-          .order_by(WorkOrder.id).with_for_update().first())
-    if wo:
-        wo.quantity = _d(wo.quantity) + qty
-        return wo
-    wo = WorkOrder(wo_number=generate_number(f'WO/{bagian}', WorkOrder, 'wo_number', style='spk', tanggal=mulai),
-                   product_id=produk.id, bom_id=bom.id if bom else None, quantity=qty, uom=produk.primary_uom,
-                   pack_per_carton=isi, status='planned',
-                   source_type='manual', sales_order_id=so_id, machine_id=mesin.id, kode_bagian=bagian,
-                   jenis_spk=jenis, scheduled_start_date=datetime.combine(mulai, datetime.min.time()),
-                   created_by=user_id)
-    db.session.add(wo)
+    d, uid = _isi(), _uid()
+    jenis, bagian = d.get('jenis') or 'produksi', d.get('kode_bagian')
+    if jenis not in hb.JENIS_SPK:
+        raise HasilError('Jenis SPK tidak dikenal')
+    if bagian not in KODE_BAGIAN:
+        raise HasilError('Bagian belum dipilih')
+    item, qty = None, Decimal('0')
+    if jenis == 'produksi':
+        if not d.get('rencana_id'):
+            raise HasilError('Pilih dulu barangnya dari Rencana Bulanan')
+        item = _rencana(d['rencana_id'])
+        produk, qty = item.product, _angka(d.get('quantity'), 'Jumlah SPK')
+        if qty <= 0:
+            raise HasilError('Jumlah SPK belum diisi')
+        _cek_sisa_rencana(item, qty)
+    else:
+        produk = db.session.get(Product, d.get('product_id') or 0)
+    if not produk:
+        raise HasilError('Produk belum dipilih')
+    mesin = db.session.get(Machine, d.get('machine_id') or 0)
+    if not mesin:
+        raise HasilError('Mesin belum dipilih')
+    bom = _bom_pilihan(produk, d.get('bom_id'))
+    if jenis == 'produksi' and not hb.bom_per_pack(produk.id, bom.id if bom else None)[1]:
+        raise HasilError(f'{produk.name} belum punya BOM aktif, SPK produksi belum bisa diterbitkan')
+    mulai, selesai = _rentang(d)
+    s = ProductProductionSetting.query.filter_by(product_id=produk.id).first()
+    w = WorkOrder(wo_number=generate_number(f'SPK/{bagian}', WorkOrder, 'wo_number', style='spk', tanggal=mulai),
+                  product_id=produk.id, bom_id=bom.id if bom else None, quantity=qty, uom=produk.primary_uom,
+                  pack_per_carton=(s.isi_karton if s else None) or _isi_karton_master(produk), status='released',
+                  source_type='manual', machine_id=mesin.id, kode_bagian=bagian, jenis_spk=jenis,
+                  monthly_plan_item_id=item.id if item else None, scheduled_start_date=mulai,
+                  scheduled_end_date=selesai, notes=(d.get('catatan') or '').strip() or None, created_by=uid)
+    db.session.add(w)
     db.session.flush()
-    snapshot_bom_to_work_order(wo)
-    return wo
+    snapshot_bom_to_work_order(w)
+    db.session.commit()
+    return jsonify(_ringkas_spk(w)), 201
 
 
+@spk_batch_bp.route('/spk/<int:sid>', methods=['PUT'])
+@jwt_required()
+@require_permission(*PPIC)
+def ubah_spk_induk(sid):
+    from utils.bom_snapshot import snapshot_bom_to_work_order
+    w, d = _spk(sid, True), _isi()
+    if w.status in ('completed', 'cancelled'):
+        raise HasilError('SPK yang sudah selesai atau dibatalkan tidak bisa diubah', 409)
+    wo, hitung_bom = _wo_spk(w), False
+    if 'quantity' in d and w.monthly_plan_item_id:
+        qty = _angka(d['quantity'], 'Jumlah SPK')
+        dibagi = sum((_d(b.planned_qty) for b in wo[:-1]), Decimal('0'))
+        if qty <= 0:
+            raise HasilError('Jumlah SPK belum diisi')
+        if qty <= dibagi and wo:
+            raise HasilError(f'{len(wo)} WO sudah dibuat untuk SPK ini. Batalkan WO yang tidak dipakai dulu.', 409)
+        if qty > _d(w.quantity):
+            _cek_sisa_rencana(_rencana(w.monthly_plan_item_id), qty, w.id)
+        hitung_bom, w.quantity = qty != _d(w.quantity), qty
+    if 'bom_id' in d:
+        bom = _bom_pilihan(w.product, d['bom_id'])
+        if (bom.id if bom else None) != w.bom_id:
+            if wo:
+                raise HasilError('BOM tidak bisa diganti setelah WO dibuat', 409)
+            w.bom_id, hitung_bom = bom.id if bom else None, True
+    if d.get('machine_id'):
+        m = db.session.get(Machine, int(d['machine_id']))
+        if not m:
+            raise HasilError('Mesin tidak ditemukan', 404)
+        w.machine_id = m.id
+    w.scheduled_start_date, w.scheduled_end_date = _rentang(d, w)
+    if 'catatan' in d:
+        w.notes = (d['catatan'] or '').strip() or None
+    db.session.flush()
+    if hitung_bom:
+        from models.work_order_bom import WorkOrderBOMItem
+        WorkOrderBOMItem.query.filter_by(work_order_id=w.id).delete()
+        db.session.expire(w)
+        snapshot_bom_to_work_order(w)
+    hb._segarkan_wo(w)
+    db.session.commit()
+    return jsonify(_ringkas_spk(w)), 200
+
+
+@spk_batch_bp.route('/spk/<int:sid>/batalkan', methods=['POST'])
+@jwt_required()
+@require_permission(*PPIC)
+def batalkan_spk_induk(sid):
+    """The quantity returns to the monthly plan."""
+    w = _spk(sid, True)
+    if w.status in ('completed', 'cancelled'):
+        raise HasilError('SPK ini sudah selesai atau dibatalkan', 409)
+    if _wo_spk(w):
+        raise HasilError('SPK ini masih punya WO. Batalkan WO-nya dulu.', 409)
+    w.status = 'cancelled'
+    db.session.commit()
+    return jsonify(_ringkas_spk(w)), 200
+
+
+@spk_batch_bp.route('/spk/<int:sid>/selesai', methods=['POST'])
+@jwt_required()
+@require_permission(*PPIC)
+def selesaikan_spk(sid):
+    """Finish an SPK that will not be produced in full; the rest returns to the plan."""
+    w = _spk(sid, True)
+    wo = _wo_spk(w)
+    if w.status in ('completed', 'cancelled'):
+        raise HasilError('SPK ini sudah selesai atau dibatalkan', 409)
+    if not wo or not all(b.admin_closed for b in wo):
+        raise HasilError('Semua WO harus ditutup dulu sebelum SPK diselesaikan', 409)
+    w.quantity = min(_d(w.quantity), sum(_d(b.planned_qty) for b in wo))
+    hb._segarkan_wo(w)
+    db.session.commit()
+    return jsonify(_ringkas_spk(w)), 200
+
+
+# ───────────────────────── WO ─────────────────────────
 def _urut_terakhir(wo):
     n = 0
     for (nomor,) in db.session.query(ProductionBatch.nomor_spk).filter_by(work_order_id=wo.id).all():
@@ -250,26 +464,18 @@ def _urut_terakhir(wo):
 @jwt_required()
 @require_permission(*PPIC)
 def terbitkan():
-    """mode: simulasi (hitung saja) / draft / terbit."""
-    from models.sales import SalesOrder
+    """Split an SPK into WO, one WO per batch. mode: simulasi (hitung saja) / draft / terbit."""
     d, uid = _isi(), _uid()
     mode = d.get('mode') or 'simulasi'
-    produk = db.session.get(Product, d.get('product_id') or 0)
-    mesin = db.session.get(Machine, d.get('machine_id') or 0)
-    jenis, bagian = d.get('jenis') or 'produksi', d.get('kode_bagian')
-    if not produk:
-        raise HasilError('Produk belum dipilih')
-    if jenis not in hb.JENIS_SPK:
-        raise HasilError('Jenis SPK tidak dikenal')
-    if bagian not in KODE_BAGIAN:
-        raise HasilError('Bagian belum dipilih')
+    wo = _spk(d.get('work_order_id') or 0, True)
+    if wo.status in ('completed', 'cancelled'):
+        raise HasilError('SPK ini sudah selesai atau dibatalkan', 409)
+    produk, jenis = wo.product, wo.jenis_spk
+    mesin = db.session.get(Machine, d.get('machine_id') or wo.machine_id or 0)
     if not mesin:
         raise HasilError('Mesin belum dipilih')
-    so = db.session.get(SalesOrder, d['sales_order_id']) if d.get('sales_order_id') else None
-    bom = _bom_pilihan(produk, d.get('bom_id'))
-    if jenis == 'produksi' and not hb.bom_per_pack(produk.id, bom.id if bom else None)[1]:
-        raise HasilError(f'{produk.name} belum punya BOM aktif, SPK produksi belum bisa diterbitkan')
-    mulai = _tanggal(d.get('mulai'), 'Rencana mulai', boleh_depan=True)
+    mulai = (_tanggal(d['mulai'], 'Rencana mulai', boleh_depan=True) if d.get('mulai')
+             else max(wo.scheduled_start_date.date(), datetime.now().date()))
 
     s = ProductProductionSetting.query.filter_by(product_id=produk.id).first()
     isi = (s.isi_karton if s else None) or _isi_karton_master(produk)
@@ -277,7 +483,8 @@ def terbitkan():
     volume = _d(s.tank.volume) if s and s.tank else Decimal('0')
     dari_tangki = int(volume / per_karton) if volume and per_karton else None
     dev = jenis != 'produksi'
-    qty = _angka(d.get('quantity') or 0, 'Jumlah pesanan')
+    sisa = _d(wo.quantity) - sum(_d(b.planned_qty) for b in _wo_spk(wo))
+    qty = _angka(d['quantity'], 'Jumlah') if d.get('quantity') else sisa
     if dev:
         baris_in = d.get('baris') or [{'karton': 0}]
         karton = 0
@@ -288,14 +495,15 @@ def terbitkan():
         if not karton:
             raise HasilError('Ukuran batch belum bisa dihitung: volume tangki atau larutan per karton belum diisi di '
                              'Setelan Produksi. Isi ukuran batch langsung kalau perlu.')
-        if qty <= 0:
-            raise HasilError('Jumlah pesanan belum diisi')
+        if sisa <= 0:
+            raise HasilError('Jumlah SPK ini sudah terbagi habis ke WO. Naikkan jumlah SPK kalau perlu menambah WO.', 409)
+        if qty > sisa:
+            raise HasilError(f'SPK ini tinggal {float(sisa):g} {wo.uom} yang belum punya WO', 409)
         jumlah = math.ceil(qty / (karton * isi))
         if jumlah > 200:
-            raise HasilError(f'Pesanan ini menjadi {jumlah} SPK. Periksa jumlah pesanan atau ukuran batch.')
+            raise HasilError(f'SPK ini menjadi {jumlah} WO. Periksa jumlah SPK atau ukuran batch.')
         baris_in = d.get('baris') or [{} for _ in range(jumlah)]
     # Baris tanpa isian memakai bawaan: karton penuh, satu batch per hari kerja.
-    wo = _wo_induk(produk, jenis, bagian, mulai, qty, isi, so.id if so else None, mesin, uid, bom)
     resep = _resep(produk.id, mesin.id)
     if not resep:
         resep = ProductionRecipe(product_id=produk.id, machine_id=mesin.id, batch_size=0, rate_per_hour=0,
@@ -304,21 +512,24 @@ def terbitkan():
         db.session.flush()
     urut, tgl, dibuat = _urut_terakhir(wo), mulai, []
     for n, b in enumerate(baris_in, 1):
-        k = 0 if dev else (_bulat(b.get('karton'), f'Karton SPK ke-{n}', True) or karton)
-        t = _tanggal(b['tanggal'], f'Tanggal SPK ke-{n}', True) if b.get('tanggal') else _hari_kerja(mesin.id, tgl)
+        k = 0 if dev else (_bulat(b.get('karton'), f'Karton WO ke-{n}', True) or karton)
+        t = _tanggal(b['tanggal'], f'Tanggal WO ke-{n}', True) if b.get('tanggal') else _hari_kerja(mesin.id, tgl)
         tgl = t + timedelta(days=1)
-        nomor = f'{wo.wo_number}-{urut + n}'
+        nomor = f"{re.sub('^SPK/', 'WO/', wo.wo_number)}-{urut + n}"
         batch = ProductionBatch(
             batch_number=nomor, nomor_spk=nomor, jenis_spk=jenis, work_order_id=wo.id, machine_id=mesin.id,
-            recipe_id=resep.id, sales_order_id=so.id if so else None, scheduled_date=t, isi_karton=isi, karton=k,
+            recipe_id=resep.id, scheduled_date=t, isi_karton=isi, karton=k,
             planned_qty=k * (isi or 1), realized_qty=0, larutan=volume or None, larutan_per_karton=per_karton or None,
             status='approved' if mode == 'terbit' else 'draft', created_by=uid,
             approved_by=uid if mode == 'terbit' else None, approved_at=datetime.utcnow() if mode == 'terbit' else None)
         db.session.add(batch)
         dibuat.append(batch)
     db.session.flush()
+    # Full cartons may round the last batch up, never a whole batch more than the SPK asks for.
+    if not dev and len(dibuat) > 1 and sum(_d(b.planned_qty) for b in dibuat) - max(
+            _d(b.planned_qty) for b in dibuat) >= sisa:
+        raise HasilError('Jumlah WO melebihi SPK. Kurangi karton atau jumlah WO-nya.', 409)
     if mode == 'terbit':
-        wo.status = 'released' if wo.status == 'planned' else wo.status
         hb._segarkan(dibuat[0])
     total = sum(_d(b.planned_qty) for b in dibuat)
     hasil = {
@@ -343,7 +554,7 @@ def terbitkan():
 def terbitkan_draft(bid):
     b = _batch(bid, True)
     if b.status != 'draft':
-        raise HasilError('SPK ini bukan draft', 409)
+        raise HasilError('WO ini bukan draft', 409)
     b.status, b.approved_by, b.approved_at = 'approved', _uid(), datetime.utcnow()
     hb._segarkan(b)
     db.session.commit()
@@ -357,7 +568,7 @@ def ubah_spk(bid):
     """Karton, tanggal, dan mesin masih bisa diubah selama belum ada hasil."""
     b, d = _batch(bid, True), _isi()
     if b.status not in ('draft', 'approved') or hb.isian_batch(b.id):
-        raise HasilError('SPK yang sudah berjalan tidak bisa diubah', 409)
+        raise HasilError('WO yang sudah berjalan tidak bisa diubah', 409)
     if 'karton' in d and not hb.untuk_development(b):
         k = _bulat(d['karton'], 'Karton')
         if k <= 0:
@@ -387,8 +598,8 @@ def ubah_spk(bid):
 def batalkan_spk(bid):
     b = _batch(bid, True)
     if b.status not in ('draft', 'approved') or hb.isian_batch(b.id):
-        raise HasilError('SPK yang sudah punya hasil tidak bisa dibatalkan. Batalkan isian hasilnya dulu.', 409)
-    # Nomor batch dilepas supaya bisa dipakai SPK penggantinya.
+        raise HasilError('WO yang sudah punya hasil tidak bisa dibatalkan. Batalkan isian hasilnya dulu.', 409)
+    # Nomor batch dilepas supaya bisa dipakai WO penggantinya.
     b.status, b.batch_number = 'cancelled', b.nomor_spk
     hb._segarkan_wo(b.work_order)
     db.session.commit()
@@ -417,7 +628,7 @@ def _ringkas(b):
             'jenis': b.jenis_spk, 'jenis_nama': hb.JENIS_SPK[b.jenis_spk], 'product_id': wo.product_id,
             'product_name': wo.product.name, 'product_code': wo.product.code, 'uom': wo.uom,
             'machine_id': b.machine_id, 'mesin': b.machine.name if b.machine else None,
-            'sales_order': b.sales_order.order_number if b.sales_order else None,
+            'sales_order': ', '.join(_asal(wo)) or None, 'spk': wo.wo_number,
             'tanggal': _iso(b.scheduled_date), 'isi_karton': b.isi_karton, 'karton': b.karton,
             'target': float(b.planned_qty or 0), 'fg': float(b.realized_qty or 0), 'expiry_date': _iso(b.expiry_date),
             'larutan': _f(b.larutan), 'larutan_per_karton': _f(b.larutan_per_karton), 'status': _status(b),
@@ -753,7 +964,7 @@ def laporan_excel():
     merah = PatternFill('solid', start_color='FFF8D7DA')
 
     def lembar(ws, kepala, isi, format_kolom, tanda):
-        ws.append([f'Laporan konfirmasi SPK {dari:%d/%m/%Y} sampai {sampai:%d/%m/%Y}'])
+        ws.append([f'Laporan konfirmasi WO {dari:%d/%m/%Y} sampai {sampai:%d/%m/%Y}'])
         ws['A1'].font = Font(name='Arial', bold=True, size=13)
         ws.append([])
         ws.append(kepala)
@@ -775,8 +986,8 @@ def laporan_excel():
 
     wb = Workbook()
     ws = wb.active
-    ws.title = 'Ringkasan SPK'
-    kepala = ['Nomor SPK', 'Produk', 'Nomor batch', 'Mesin', 'Jenis', 'Rencana mulai', 'Tanggal tutup', 'Target', 'FG',
+    ws.title = 'Ringkasan WO'
+    kepala = ['Nomor WO', 'Produk', 'Nomor batch', 'Mesin', 'Jenis', 'Rencana mulai', 'Tanggal tutup', 'Target', 'FG',
               'Capaian', 'Output mesin', 'Efisiensi', 'Downtime (menit)', 'Bahan waste tertinggi', 'Waste tertinggi']
     kepala += ['Nilai barang jadi', 'Nilai waste'] if harga else []
     hari = lambda t: datetime.fromisoformat(t).date() if t else None       # noqa: E731
@@ -792,7 +1003,7 @@ def laporan_excel():
     angka = {'Rencana mulai': 'dd/mm/yyyy', 'Tanggal tutup': 'dd/mm/yyyy', 'Target': '#,##0', 'FG': '#,##0', 'Capaian': '0.0%', 'Output mesin': '#,##0', 'Efisiensi': '0.0%',
              'Waste tertinggi': '0.0%', 'Nilai barang jadi': '#,##0.00', 'Nilai waste': '#,##0.00'}
     lembar(ws, kepala, isi, angka, lambda r: r[0] in luar)
-    kepala = ['Nomor SPK', 'Nomor batch', 'Produk', 'Bahan', 'Satuan', 'Nomor lot', 'Teoritis', 'Aktual', 'Waste',
+    kepala = ['Nomor WO', 'Nomor batch', 'Produk', 'Bahan', 'Satuan', 'Nomor lot', 'Teoritis', 'Aktual', 'Waste',
               'Waste %', 'Keterangan'] + (['Nilai aktual', 'Nilai waste'] if harga else [])
     isi = [[r['nomor_spk'], r['batch_number'], r['product_name'], b['nama'], b['uom'], ', '.join(b['lots']),
             b['teoritis'], b['aktual'], b['waste'], b['persen'] / 100 if b['persen'] is not None else None,
@@ -805,5 +1016,5 @@ def laporan_excel():
     buf = BytesIO()
     wb.save(buf)
     buf.seek(0)
-    return send_file(buf, as_attachment=True, download_name=f'Konfirmasi_SPK_{dari:%Y%m%d}_{sampai:%Y%m%d}.xlsx',
+    return send_file(buf, as_attachment=True, download_name=f'Konfirmasi_WO_{dari:%Y%m%d}_{sampai:%Y%m%d}.xlsx',
                      mimetype='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')

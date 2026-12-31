@@ -4,7 +4,7 @@ import { API, angka, persen, tgl, type SpkDetail } from './kit'
 
 export const aman = (t: unknown) => String(t ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 
-const GAYA = `@page{size:A4;margin:14mm}*{box-sizing:border-box}body{font:11px/1.45 Arial,sans-serif;color:#111;margin:0}
+export const GAYA = `@page{size:A4;margin:14mm}*{box-sizing:border-box}body{font:11px/1.45 Arial,sans-serif;color:#111;margin:0}
 .spk{page-break-after:always}.spk:last-child{page-break-after:auto}h1{font-size:17px;margin:0}header{display:flex;justify-content:space-between;border-bottom:2px solid #111;padding-bottom:8px;margin-bottom:10px}
 .info{display:grid;grid-template-columns:repeat(2,1fr);gap:3px 24px;margin-bottom:12px}.info div{display:flex;gap:8px}.info span{width:100px;color:#555;flex:none}
 table{width:100%;border-collapse:collapse;margin-bottom:12px}th,td{border:1px solid #999;padding:4px 6px;text-align:left;vertical-align:top}th{background:#eee}.k{text-align:right;white-space:nowrap}
@@ -22,8 +22,8 @@ export function lembarSpk(d: SpkDetail, perusahaan: string) {
     <td class="k">${angka(i.output_mesin)}</td><td class="k">${persen(i.efisiensi)}</td>
     <td>${i.downtime.map((x) => `${aman(x.keterangan || x.kategori)} ${angka(Number(x.menit))} menit`).join('<br>') || '-'}</td>
     <td>${aman(i.shift_leader || '-')}</td></tr>`).join('')
-  return `<section class="spk"><header><div><h1>Laporan SPK</h1>${aman(perusahaan)}</div><div><b>${aman(d.nomor_spk)}</b><br>${aman(d.jenis_nama)}</div></header>
-  <div class="info">${info('Produk', aman(d.product_name))}${info('Nomor batch / ED', `${aman(d.batch_number || '-')} / ${tgl(d.expiry_date)}`)}
+  return `<section class="spk"><header><div><h1>Laporan WO</h1>${aman(perusahaan)}</div><div><b>${aman(d.nomor_spk)}</b><br>${aman(d.jenis_nama)}</div></header>
+  <div class="info">${info('Produk', aman(d.product_name))}${info('SPK', aman(d.spk || '-'))}${info('Nomor batch / ED', `${aman(d.batch_number || '-')} / ${tgl(d.expiry_date)}`)}
   ${info('Mesin', aman(d.mesin || '-'))}${info('Shift', shift || '-')}
   ${info('Target', `${angka(d.target)} ${aman(d.uom)}`)}${info('Output FG', `${angka(d.fg)} ${aman(d.uom)}${d.target ? ` (${persen((d.fg / d.target) * 100)})` : ''}`)}
   ${info('Output mesin', `${angka(d.output_mesin)} ${aman(d.uom)}`)}${info('Efisiensi', persen(d.efisiensi))}
@@ -39,19 +39,19 @@ export function lembarSpk(d: SpkDetail, perusahaan: string) {
 export async function cetakSpk(ids: number[]) {
   const w = window.open('', '_blank')
   if (!w) { showError('Jendela cetak diblokir browser. Izinkan pop-up untuk halaman ini.'); return }
-  w.document.write('<p style="font-family:Arial;padding:24px">Menyiapkan laporan SPK...</p>')
+  w.document.write('<p style="font-family:Arial;padding:24px">Menyiapkan laporan WO...</p>')
   try {
     const [pt, ...spk] = await Promise.all([
       axiosInstance.get('/api/settings/company/public').then((r) => r.data?.company?.name || r.data?.name || '').catch(() => ''),
       ...ids.map((id) => axiosInstance.get(`${API}/${id}`).then((r) => r.data as SpkDetail)),
     ])
     w.document.open()
-    w.document.write(`<!doctype html><html lang="id"><head><meta charset="utf-8"><title>Laporan SPK</title><style>${GAYA}</style></head><body>${spk.map((d) => lembarSpk(d as SpkDetail, pt as string)).join('')}</body></html>`)
+    w.document.write(`<!doctype html><html lang="id"><head><meta charset="utf-8"><title>Laporan WO</title><style>${GAYA}</style></head><body>${spk.map((d) => lembarSpk(d as SpkDetail, pt as string)).join('')}</body></html>`)
     w.document.close()
     w.focus()
     w.print()
   } catch {
     w.close()
-    showError('Laporan SPK gagal disiapkan')
+    showError('Laporan WO gagal disiapkan')
   }
 }

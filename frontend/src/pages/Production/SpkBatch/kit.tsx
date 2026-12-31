@@ -4,8 +4,9 @@ import { AccessibleModal, showError } from '../../../components/ui'
 
 export const API = '/api/spk-batch'
 
+/** One WO: one batch. The API still calls its number nomor_spk. */
 export interface Spk {
-  id: number; nomor_spk: string; batch_number: string | null; jenis: string; jenis_nama: string
+  id: number; nomor_spk: string; batch_number: string | null; jenis: string; jenis_nama: string; spk?: string
   product_id: number; product_name: string; product_code: string; uom: string
   machine_id: number; mesin: string | null; sales_order: string | null; tanggal: string | null
   isi_karton: number | null; karton: number | null; target: number; fg: number; expiry_date: string | null
@@ -99,7 +100,7 @@ export function useAmbil<T>(url: string | null, params?: Record<string, unknown>
     if (url === null) return
     setMemuat(true)
     try {
-      setData((await axiosInstance.get(API + url, { params: JSON.parse(kunci) })).data)
+      setData((await axiosInstance.get(url.startsWith('/api/') ? url : API + url, { params: JSON.parse(kunci) })).data)
     } catch (e) {
       showError(pesan(e, 'Data gagal dimuat'))
     } finally {

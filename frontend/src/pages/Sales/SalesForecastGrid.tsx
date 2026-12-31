@@ -1,9 +1,9 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { reloadList, useItemsChanged } from '../../utils/itemsChanged';
-import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import axiosInstance from '../../utils/axiosConfig';
 import SearchableSelect from '../../components/SearchableSelect';
-import { showSuccess, showError, showWarning } from '../../components/ui/Toast';
+import { showSuccess, showError } from '../../components/ui/Toast';
 import { confirmDialog } from '../../components/ui';
 import Save from 'lucide-react/dist/esm/icons/save'
 import Plus from 'lucide-react/dist/esm/icons/plus'
@@ -155,15 +155,6 @@ export default function SalesForecastGrid() {
 
   const [showPeriodPicker, setShowPeriodPicker] = useState(false);
 
-  // §4 (rombak putaran 5/6, 2026-08-25): bulk convert - pilih 1 bulan kalender,
-  // LANGSUNG semua produk yang qty-nya >0 di bulan itu jadi SPK produksi
-  // (build-ahead) - tidak perlu customer/harga sama sekali.
-  const [bulkPeriod, setBulkPeriod] = useState<string | null>(null);
-  const [showBulkModal, setShowBulkModal] = useState(false);
-  const [bulkRows, setBulkRows] = useState<Record<number, { quantity: string }>>({});
-  const [bulkSaving, setBulkSaving] = useState(false);
-  const [bulkError, setBulkError] = useState<string | null>(null);
-
   const load = useCallback(async () => {
     setLoading(true);
     try {
@@ -199,13 +190,6 @@ export default function SalesForecastGrid() {
   }, [header]);
 
   const windowMonths = header?.window_months ?? [];
-
-  // Kalau periode yang ditampilkan cuma 1 bulan, langsung siapkan bulk-convert utk
-  // bulan itu (tidak perlu dropdown lagi karena cuma 1 pilihan) - lihat bagian render §4.
-  useEffect(() => {
-    setBulkPeriod(windowMonths.length === 1 ? windowMonths[0] : null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [windowMonths.join(',')]);
 
   useEffect(() => {
     axiosInstance.get('/api/products?status=active&per_page=1000').then((res) => {
@@ -509,76 +493,6 @@ export default function SalesForecastGrid() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [header, windowMonths.join(',')]);
 
-  // Sisa qty yang BELUM pernah dikirim ke Monthly Planning (qty forecast dikurangi yang
-  // sudah pernah dikonversi) - bukan qty penuh. Ini yang nutup celah "kirim dobel" (masukan
-  // user 2026-08-26): kalau tombol "Kirim ke Monthly Planning" diklik lagi buat bulan yang
-  // sama, produk yang sudah PENUH terkonversi otomatis nggak ikut lagi (remaining=0), dan
-  // yang baru SEBAGIAN terkonversi cuma ngirim sisanya, bukan qty penuh yang numpuk lagi.
-  const remainingToConvert = (line: ForecastLine, period: string) => {
-    const qty = Number(line.qty_by_period[period]) || 0;
-    const converted = Number(line.converted_qty_by_period?.[period] || 0);
-    return Math.max(qty - converted, 0);
-  };
-
-  // Semua baris yang MASIH ADA SISA di bulan terpilih - inilah yang otomatis masuk
-  // Monthly Planning begitu bulk convert dijalankan. Tidak ada lagi pilih-pilih produk manual.
-  const bulkLines = useMemo(() => {
-    if (!header || !bulkPeriod) return [];
-    return header.lines.filter((l) => remainingToConvert(l, bulkPeriod) > 0);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [header, bulkPeriod]);
-
-  const openBulkModal = () => {
-    if (!header || !bulkPeriod) return;
-    const rows: Record<number, { quantity: string }> = {};
-    bulkLines.forEach((l) => {
-      rows[l.id] = { quantity: String(remainingToConvert(l, bulkPeriod)) };
-    });
-    setBulkRows(rows);
-    setBulkError(null);
-    setShowBulkModal(true);
-  };
-
-  // Rombak putaran 7 (keputusan manajemen 2026-08-26): forecast dikirim ke Monthly
-  // Planning (routes/schedule_grid.py::MonthlySchedule) - BUKAN langsung jadi Work
-  // Order lagi. PPIC review & pecah ke Weekly Planning per minggu sebelum WO beneran
-  // terbit (modul-modul itu sudah ada lengkap, tinggal disambungkan). Forecast tetap
-  // agregat semua customer, jadi tidak butuh customer/harga di sini.
-  const handleBulkConvert = async () => {
-    if (!header || !bulkPeriod) return;
-    setBulkError(null);
-    const items = bulkLines.map((l) => ({
-      line_id: l.id,
-      quantity: parseFloat(bulkRows[l.id]?.quantity || '0'),
-    }));
-    if (items.some((it) => !it.quantity || it.quantity <= 0)) {
-      setBulkError('Isi quantity (>0) untuk semua produk.');
-      return;
-    }
-    setBulkSaving(true);
-    try {
-      const res = await axiosInstance.post(`/api/sales/forecasts/${header.id}/bulk-convert-to-order`, {
-        period: bulkPeriod,
-        items,
-      });
-      // Backend menandai produk yang belum ada Production Recipe default/mesin
-      // (has_recipe) - baris Monthly Schedule-nya tetap dibuat, tapi PPIC perlu pilih
-      // mesin manual sebelum lanjut di-approve/generate WO.
-      const needsAttention = (res.data.schedules || []).some((w: any) => !w.has_recipe);
-      if (needsAttention) {
-        showWarning(res.data.message);
-      } else {
-        showSuccess(res.data.message);
-      }
-      setShowBulkModal(false);
-      load();
-    } catch (e: any) {
-      setBulkError(e?.response?.data?.error || 'Gagal bulk convert');
-    } finally {
-      setBulkSaving(false);
-    }
-  };
-
   // Geser window 1 bulan (mundur = lihat histori, maju = lihat depan) tanpa buka
   // dialog - tetap pakai count yang lagi aktif.
   const shiftWindow = (delta: number) => {
@@ -703,34 +617,9 @@ export default function SalesForecastGrid() {
         </span>
       </div>
 
-      {/* §4 (rombak putaran 7): kirim 1 bulan penuh ke Monthly Planning - semua produk
-          yang qty-nya >0 di bulan itu otomatis masuk, tidak perlu dicentang manual.
-          PPIC review & pecah ke Weekly Planning dari sana (bukan langsung jadi WO lagi).
-          Cuma muncul di edit mode (§3). */}
-      {isEditMode && (
-        <div className="mb-4 p-3 bg-gray-50 dark:bg-gray-800 border border-gray-200 dark:border-gray-700 rounded-lg flex items-center gap-3 flex-wrap">
-          <span className="text-xs font-medium text-gray-500 flex items-center gap-1 dark:text-gray-400"><Layers className="w-3.5 h-3.5" /> Kirim ke Monthly Planning{windowMonths.length === 1 ? ` - ${periodLabel(windowMonths[0])}` : ':'}</span>
-          {windowMonths.length > 1 && (
-            <select
-              value={bulkPeriod ?? ''}
-              onChange={(e) => setBulkPeriod(e.target.value || null)}
-              className="px-2 py-1 text-xs border border-gray-300 dark:border-gray-600 rounded bg-white dark:bg-gray-900"
-            >
-              <option value="">Pilih bulan...</option>
-              {windowMonths.map((p) => <option key={p} value={p}>{periodLabel(p)}</option>)}
-            </select>
-          )}
-          {bulkPeriod && (
-            <button
-              onClick={openBulkModal}
-              disabled={bulkLines.length === 0}
-              className="inline-flex items-center gap-1 px-3 py-1.5 bg-indigo-600 text-white text-xs rounded-lg hover:bg-indigo-700 disabled:opacity-50"
-            >
-              Kirim {bulkLines.length > 0 ? `${bulkLines.length} ` : ''}Produk
-            </button>
-          )}
-        </div>
-      )}
+      <p className="mb-4 text-xs text-gray-500 dark:text-gray-400">
+        Forecast yang sudah disetujui diambil PPIC di <Link className="font-medium text-primary-700 hover:underline dark:text-primary-400" to={`/app/production/rencana-bulanan${windowMonths[0] ? `?bulan=${windowMonths[0].slice(0, 7)}` : ''}`}>Rencana Bulanan</Link>. Jumlah yang sudah menjadi sales order otomatis dikurangkan.
+      </p>
 
       <div className="rounded-2xl border border-gray-200 dark:border-gray-700 shadow-sm bg-white dark:bg-gray-900 overflow-hidden">
         <div className="overflow-x-auto">
@@ -750,9 +639,7 @@ export default function SalesForecastGrid() {
                 {windowMonths.map((period) => (
                   <th
                     key={period}
-                    className={`px-1 py-3 text-center font-semibold text-[11px] uppercase tracking-wide w-24 transition-colors ${
-                      bulkPeriod === period ? 'text-indigo-700 dark:text-indigo-300 bg-indigo-100/70 dark:bg-indigo-900/30' : 'text-gray-500 dark:text-gray-400'
-                    }`}
+                    className="px-1 py-3 text-center font-semibold text-[11px] uppercase tracking-wide w-24 text-gray-500 dark:text-gray-400"
                   >
                     {periodLabel(period)}
                   </th>
@@ -794,7 +681,6 @@ export default function SalesForecastGrid() {
                       // sekali - angka forecast-nya sudah "terkunci ke kenyataan produksi",
                       // jadi tampil sebagai status sisa/pas/lebih, bukan input polos lagi.
                       const isLocked = status !== 'none';
-                      const isBulkCol = bulkPeriod === period;
                       const selected = isCellSelected(rowIdx, colIdx);
                       const fillPreviewCell = isCellFillPreview(rowIdx, colIdx);
                       const isHandle = isFillHandleCell(rowIdx, colIdx) && isEditMode && !isLocked;
@@ -803,7 +689,7 @@ export default function SalesForecastGrid() {
                           key={period}
                           onMouseDown={(e) => handleCellMouseDown(e, rowIdx, colIdx)}
                           onMouseEnter={() => handleCellMouseEnter(rowIdx, colIdx)}
-                          className={`relative px-1.5 py-2.5 align-top select-none ${isBulkCol ? 'bg-indigo-50/70 dark:bg-indigo-900/10' : ''} ${
+                          className={`relative px-1.5 py-2.5 align-top select-none ${
                             selected ? 'ring-2 ring-inset ring-blue-400 bg-blue-50/50 dark:bg-blue-900/10' :
                             fillPreviewCell ? 'border-2 border-dashed border-blue-400 bg-blue-50/30 dark:bg-blue-900/5' : ''
                           }`}
@@ -1008,48 +894,6 @@ export default function SalesForecastGrid() {
         />
       )}
 
-      {showBulkModal && bulkPeriod && (
-        <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
-          <div className="bg-white dark:bg-gray-800 rounded-lg shadow-xl max-w-2xl w-full p-6 max-h-[90vh] overflow-y-auto">
-            <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-1">Kirim ke Monthly Planning</h3>
-            <p className="text-sm text-gray-500 mb-4 dark:text-gray-400">{periodLabel(bulkPeriod)} - {bulkLines.length} produk (qty {'>'} 0) masuk sebagai rencana bulanan (draft) di halaman Monthly Production Plan, tinggal direview PPIC & dipecah ke Weekly Planning per minggu.</p>
-            {bulkError && <div className="mb-3 text-sm text-red-600 bg-red-50 dark:bg-red-900/20 p-2 rounded dark:text-red-400">{bulkError}</div>}
-            <div className="max-h-72 overflow-y-auto border border-gray-200 dark:border-gray-700 rounded-lg">
-              <div className="overflow-x-auto">
-                <table className="min-w-full text-xs">
-                  <thead className="bg-gray-50 dark:bg-gray-800">
-                    <tr>
-                      <th className="px-2 py-2 text-left">Produk</th>
-                      <th className="px-2 py-2 text-right w-28">Quantity</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
-                    {bulkLines.map((l) => (
-                      <tr key={l.id}>
-                        <td className="px-2 py-2">{l.product_code} - {l.product_name}</td>
-                        <td className="px-2 py-2">
-                          <NumberInput
-                            value={bulkRows[l.id]?.quantity ?? ''}
-                            onChange={(e) => setBulkRows({ ...bulkRows, [l.id]: { quantity: e.target.value } })}
-                            onFocus={(e) => e.target.select()}
-                            className="w-full px-2 py-1 border border-gray-300 dark:border-gray-600 rounded bg-white dark:bg-gray-900 text-right"
-                          />
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-            <div className="flex justify-end gap-2 mt-5 flex-wrap">
-              <button className="btn-outline" onClick={() => setShowBulkModal(false)} disabled={bulkSaving}>Batal</button>
-              <button className="btn-primary" onClick={handleBulkConvert} disabled={bulkSaving}>
-                {bulkSaving ? 'Memproses...' : `Kirim ${bulkLines.length} Produk`}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

@@ -381,6 +381,8 @@ class WorkOrder(db.Model):
     package_role = db.Column(db.String(20), nullable=True)  # ingredient, wip, wipc, wipp, waste
     kode_bagian = db.Column(db.String(10), nullable=True)  # EPD/CVT - nomor SPK WO/<bagian>/<YYMM><urut>
     jenis_spk = db.Column(db.String(20), nullable=True)  # lihat ProductionBatch.jenis_spk
+    # An SPK takes its quantity from one row of the monthly plan (trial/validation: none).
+    monthly_plan_item_id = db.Column(db.Integer, db.ForeignKey('monthly_plan_items.id'), nullable=True, index=True)
     
     # Quantity & UOM
     quantity = db.Column(db.Numeric(15, 2), nullable=False)
@@ -416,6 +418,7 @@ class WorkOrder(db.Model):
     # Relationships
     product = db.relationship('Product', back_populates='work_orders')
     bom = db.relationship('BillOfMaterials', back_populates='work_orders')
+    monthly_plan_item = db.relationship('MonthlyPlanItem')
     production_plan = db.relationship('ProductionPlan', back_populates='work_orders')
     sales_order = db.relationship('SalesOrder')
     machine = db.relationship('Machine', back_populates='work_orders')

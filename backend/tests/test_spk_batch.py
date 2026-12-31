@@ -93,9 +93,29 @@ def put(s, u, d):
     return s['c'].put(API + u, headers=s['h'], json=d)
 
 
-def terbit(s, qty=1000, mode='terbit', **u):
-    r = post(s, '', {'mode': mode, 'product_id': s['produk'], 'machine_id': s['mesin'], 'kode_bagian': 'EPD',
-                     'quantity': qty, 'mulai': HARI, **u})
+def rencana(s, qty):
+    """Room for qty more in this month's plan of the product (as forecast)."""
+    from models.rencana_bulanan import MonthlyPlanItem, MonthlyPlanSource
+    bulan = date.today().replace(day=1)
+    i = MonthlyPlanItem.query.filter_by(bulan=bulan, product_id=s['produk']).first()
+    if not i:
+        i = MonthlyPlanItem(bulan=bulan, product_id=s['produk'], uom='PCK', mulai=bulan, selesai=date.today())
+        i.sumber.append(MonthlyPlanSource(quantity=0))
+        db.session.add(i)
+    i.sumber[0].quantity = float(i.sumber[0].quantity) + qty
+    db.session.commit()
+    return i.id
+
+
+def buat_spk(s, qty=1000, **u):
+    asal = {'product_id': s['produk']} if u.get('jenis') else {'rencana_id': rencana(s, qty), 'quantity': qty}
+    r = post(s, '/spk', {**asal, 'machine_id': s['mesin'], 'kode_bagian': 'EPD', 'mulai': HARI, **u})
+    assert r.status_code == 201, r.get_json()
+    return r.get_json()['id']
+
+
+def terbit(s, qty=1000, mode='terbit', spk=None, baris=None, **u):
+    r = post(s, '', {'mode': mode, 'work_order_id': spk or buat_spk(s, qty, **u), 'baris': baris})
     assert r.status_code in (200, 201), r.get_json()
     return r.get_json()
 
@@ -161,16 +181,19 @@ def test_ukuran_batch_dibulatkan_ke_bawah_larutan_tetap_satu_tangki(siap):
     assert d['karton_dari_tangki'] == 104                    # 250 / 2,4 = 104,17
     assert d['jumlah_spk'] == 3 and [x['karton'] for x in d['spk']] == [104, 104, 104]   # batch terakhir tetap penuh
     assert d['volume_tangki'] == 250 and d['selisih_pesanan'] == 620
-    from models.production import WorkOrder
-    assert WorkOrder.query.count() == 0                      # simulasi tidak menyimpan apa pun
+    from models.batch_scheduling import ProductionBatch
+    assert ProductionBatch.query.count() == 0                # simulasi tidak menyimpan apa pun
 
     ym = date.today().strftime('%y%m')
-    d = terbit(s, 2500, baris=[{}, {}, {'karton': 50}])      # PPIC mengubah batch terakhir
-    assert [x['nomor_spk'] for x in d['spk']] == [f'WO/EPD/{ym}001-{n}' for n in (1, 2, 3)]
-    assert d['spk'][2]['target'] == 500
-    # SO lain, produk sama, bulan sama: nomor induk tetap, urutan batch lanjut
-    assert terbit(s, 1000)['spk'][0]['nomor_spk'] == f'WO/EPD/{ym}001-4'
-    assert terbit(s, 0, jenis='trial')['spk'][0]['nomor_spk'] == f'WO/EPD/{ym}002-1'
+    spk = buat_spk(s, 2500)
+    d = terbit(s, spk=spk, baris=[{}, {}, {'karton': 40}])   # PPIC mengubah batch terakhir
+    assert get(s, f'/spk/{spk}').get_json()['nomor'] == f'SPK/EPD/{ym}002'
+    assert [x['nomor_spk'] for x in d['spk']] == [f'WO/EPD/{ym}002-{n}' for n in (1, 2, 3)]
+    assert d['spk'][2]['target'] == 400
+    # sisa 20 pack masih boleh jadi WO keempat, nomornya lanjut; sesudah itu SPK-nya habis
+    assert terbit(s, spk=spk)['spk'][0]['nomor_spk'] == f'WO/EPD/{ym}002-4'
+    assert post(s, '', {'mode': 'terbit', 'work_order_id': spk}).status_code == 409
+    assert terbit(s, 0, jenis='trial')['spk'][0]['nomor_spk'] == f'WO/EPD/{ym}003-1'
     assert terbit(s, 1000, kode_bagian='CVT')['spk'][0]['nomor_spk'] == f'WO/CVT/{ym}001-1'
 
 
@@ -190,7 +213,7 @@ def test_draft_diterbitkan_diubah_dan_dibatalkan(siap):
 def test_setelan_belum_lengkap_ditolak_dengan_pesan_jelas(siap):
     s = siap
     put(s, '/setelan', {'produk': [{'product_id': s['produk'], 'isi_karton': 10}]})
-    body = {'product_id': s['produk'], 'machine_id': s['mesin'], 'kode_bagian': 'EPD', 'quantity': 1000, 'mulai': HARI}
+    body = {'work_order_id': buat_spk(s)}
     r = post(s, '', body)
     assert r.status_code == 400 and 'Setelan Produksi' in r.get_json()['error']
     assert post(s, '', {**body, 'karton_per_batch': 100}).get_json()['jumlah_spk'] == 1
@@ -505,7 +528,7 @@ def test_laporan_dan_excel(siap):
     wb = load_workbook(BytesIO(get(s, '/laporan/excel', **q).data))
     isi = list(wb['Rincian Bahan'].iter_rows(min_row=4, values_only=True))
     assert isi[0][6:9] == (1040, 1092, 52) and isi[0][5] == 'KMS-BARU'
-    assert 'Nilai waste' in [c.value for c in wb['Ringkasan SPK'][3]]
+    assert 'Nilai waste' in [c.value for c in wb['Ringkasan WO'][3]]
 
 
 def test_excel_tanpa_rupiah_untuk_yang_tidak_boleh_lihat_harga(siap, monkeypatch):

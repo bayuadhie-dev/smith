@@ -698,7 +698,7 @@ def batalkan(uid):
         raise PakaiError('Pemakaian ini sudah dibatalkan', 409)
     from models.spk_batch import BatchClosing
     if BatchClosing.query.filter_by(material_usage_id=u.id, status='posted').first():
-        raise PakaiError('Pemakaian ini berasal dari tutup batch. Koreksi lewat menu SPK dan Batch.', 409)
+        raise PakaiError('Pemakaian ini berasal dari tutup batch. Koreksi lewat menu WO dan Batch.', 409)
     if is_period_locked(u.usage_date, transaction_type='journal_entry'):
         raise PakaiError(f'Periode {u.usage_date:%Y-%m} sudah ditutup, jurnalnya tidak bisa '
                          'dibalik', 409)

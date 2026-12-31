@@ -11,6 +11,7 @@ import { labelHari, SYARAT_BAYAR } from '../../utils/syaratBayar';
 import { format } from 'date-fns/format'
 import DocumentGenerateButton from '../../components/DocumentGenerateButton';
 import JejakProduksiPanel from '../../components/JejakProduksiPanel';
+import UntukProduksi from '../../components/Sales/UntukProduksi';
 import ApproveSalesOrderModal from '../../components/Sales/ApproveSalesOrderModal';
 import {
   CalendarIcon,
@@ -254,6 +255,7 @@ const SalesOrderDetails: React.FC = () => {
                 </table>
               )}
             </div>
+            <UntukProduksi order={order} />
             <div>
               <label className="text-sm font-medium text-gray-500 dark:text-gray-400">Required Date</label>
               <p className="text-gray-900 dark:text-white">

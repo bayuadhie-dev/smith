@@ -75,6 +75,13 @@ def _langkah_berikut(wo, batch):
     if wo.status == 'completed':
         return ('SPK sudah ditutup', 'Produksi pesanan ini selesai.', None, None)
 
+    if wo.jenis_spk:                       # SPK from the monthly plan: its WO have their own screens
+        if sisa > 0.01:
+            return (f'Buat WO untuk {sisa:,.0f} {wo.uom or ""}'.strip(), 'Sisa jumlah SPK ini belum dibagi jadi WO.',
+                    f'/app/production/spk/{wo.id}', 'PPIC')
+        return ('Isi hasil dan tutup WO', 'Hasil tiap shift dan pemakaian bahan diisi di WO.',
+                f'/app/production/spk/{wo.id}', 'Produksi')
+
     if sisa > 0.01:
         siap, sebab = periksa_kesiapan(wo)
         if not siap:
@@ -116,6 +123,7 @@ def _spk_dict(wo):
     return {
         'work_order_id': wo.id,
         'wo_number': wo.wo_number,
+        'jenis_spk': wo.jenis_spk,
         'product_code': wo.product.code if wo.product else None,
         'product_name': wo.product.name if wo.product else None,
         'quantity': _angka(wo.quantity),
@@ -158,8 +166,20 @@ def _sebab_belum_spk(order, product_id):
     if not BillOfMaterials.query.filter_by(product_id=product_id, is_active=True).count():
         return ('Produk ini belum punya BOM aktif — tanpa BOM, SPK tidak bisa diterbitkan.')
 
+    if not order.untuk_produksi:
+        return 'SO ini belum dicentang "Untuk produksi" oleh Sales, jadi belum muncul di Rencana Bulanan PPIC.'
     return ('SO sudah dikonfirmasi tapi SPK untuk barang ini belum terbit — '
-            'PPIC menerbitkannya dari menu Produksi > SPK per Batch.')
+            'PPIC mengambil pesanannya di Produksi > Rencana Bulanan, lalu menerbitkan SPK.')
+
+
+def _spk_so(order_id):
+    """SPK made for this order directly, or taken from a monthly plan row that contains it."""
+    from models.rencana_bulanan import MonthlyPlanSource
+    baris = db.session.query(MonthlyPlanSource.item_id).filter_by(sales_order_id=order_id)
+    return WorkOrder.query.filter(
+        db.or_(WorkOrder.sales_order_id == order_id, WorkOrder.monthly_plan_item_id.in_(baris)),
+        WorkOrder.parent_wo_id.is_(None),
+    ).order_by(WorkOrder.id).all()
 
 
 def jejak_so(order):
@@ -168,10 +188,7 @@ def jejak_so(order):
         ProductionPlan.id).all()
     # SPK induk saja di tingkat atas; SPK paket (ingredient/WIP/waste) ikut
     # sebagai anak di dalam induknya supaya tingkatannya kelihatan.
-    spk = WorkOrder.query.filter(
-        WorkOrder.sales_order_id == order.id,
-        WorkOrder.parent_wo_id.is_(None),
-    ).order_by(WorkOrder.id).all()
+    spk = _spk_so(order.id)
 
     daftar_spk = [_spk_dict(w) for w in spk]
 
@@ -354,10 +371,7 @@ def daftar_jejak(status=None, dari=None, sampai=None, batas=300):
 
     hasil = []
     for o in pesanan:
-        spk = WorkOrder.query.filter(
-            WorkOrder.sales_order_id == o.id,
-            WorkOrder.parent_wo_id.is_(None),
-        ).all()
+        spk = _spk_so(o.id)
         batch_total = batch_draft = batch_jalan = batch_tutup = 0
         qty_batch = qty_realisasi = 0.0
         for w in spk:

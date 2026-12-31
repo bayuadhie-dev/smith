@@ -809,7 +809,7 @@ const BatchPlanning: React.FC = () => {
                   <div>{b.wo_number}</div>
                   <div className="text-gray-400 text-xs">{b.product_code} {b.product_name}</div>
                   {['approved', 'in_progress', 'completed'].includes(b.status) && !b.admin_closed && (
-                    <Link to={b.jenis_spk ? `/app/production/spk/${b.id}/hasil` : `/app/production/work-orders/${b.work_order_id}/input?batch=${b.id}`}
+                    <Link to={b.jenis_spk ? `/app/production/wo/${b.id}/hasil` : `/app/production/work-orders/${b.work_order_id}/input?batch=${b.id}`}
                       className="mt-1 inline-block rounded bg-emerald-700 px-2 py-0.5 text-xs font-medium text-white hover:bg-emerald-800">
                       Input hasil
                     </Link>

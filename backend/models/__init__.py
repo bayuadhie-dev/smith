@@ -96,6 +96,7 @@ from .bank_transfer import BankTransfer
 from .production_roll import ProductionRoll
 from .petty_cash import PettyCashFund, PettyCashTransaction, PettyCashReplenishment, PettyCashCategoryAccount
 from .material_usage import MaterialUsage, MaterialUsageItem
+from .rencana_bulanan import MonthlyPlanItem, MonthlyPlanSource
 from .spk_batch import BatchClosing, BatchClosingItem, FGTransferOrder, MixingTank, ProductProductionSetting
 from .laporan_harian import DailyProductionReport
 from .purchase_voucher import PurchaseVoucher, PurchaseVoucherAttachment, PurchaseVoucherItem
@@ -212,6 +213,7 @@ __all__ = [
     'PettyCashFund', 'PettyCashTransaction', 'PettyCashReplenishment', 'PettyCashCategoryAccount',
     'PurchaseVoucher', 'PurchaseVoucherItem', 'PurchaseVoucherAttachment',
     'MaterialUsage', 'MaterialUsageItem',
+    'MonthlyPlanItem', 'MonthlyPlanSource',
     'BatchClosing', 'BatchClosingItem', 'FGTransferOrder', 'MixingTank', 'ProductProductionSetting',
     'DailyProductionReport',
     'BankTransfer', 'ProductionRoll',

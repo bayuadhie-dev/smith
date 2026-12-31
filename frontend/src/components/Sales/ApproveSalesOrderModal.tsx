@@ -34,7 +34,7 @@ const angka = (v: number) => v.toLocaleString('id-ID');
 // Approving an order only moves it to 'confirmed'. It used to create work
 // orders in the same click, which blocked orders for goods that already exist
 // (no BOM) and produced old-style work orders next to the ones PPIC issues per
-// batch. Production now starts only from Produksi > SPK per Batch.
+// batch. Production now starts only from Produksi > Rencana Bulanan.
 const ApproveSalesOrderModal: React.FC<Props> = ({ orderId, orderNumber, itemCount, onClose, onSuccess }) => {
   const [isConfirming, setIsConfirming] = useState(false);
   const [confirmError, setConfirmError] = useState<string | null>(null);
@@ -70,8 +70,8 @@ const ApproveSalesOrderModal: React.FC<Props> = ({ orderId, orderNumber, itemCou
         <h3 className="text-lg font-semibold text-gray-900 dark:text-white mb-2">Setujui Sales Order</h3>
         <p className="text-sm text-gray-600 dark:text-gray-300 mb-4">
           <strong>{orderNumber}</strong> ({itemCount} barang) akan berstatus Dikonfirmasi dan bisa dibuatkan
-          faktur atau surat jalan. SPK tidak ikut dibuat. Kalau barangnya perlu diproduksi, PPIC
-          menerbitkannya dari menu Produksi &gt; SPK per Batch.
+          faktur atau surat jalan. SPK tidak ikut dibuat. Kalau barangnya perlu diproduksi, centang
+          Untuk produksi di pesanan ini supaya PPIC bisa mengambilnya di Rencana Bulanan.
         </p>
         {confirmError && (
           <div className="mb-4 text-sm text-red-600 bg-red-50 dark:bg-red-900/20 p-3 rounded dark:text-red-400">

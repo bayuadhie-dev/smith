@@ -60,7 +60,7 @@ export default function InputHasil() {
     try {
       const r = ubahId ? await axiosInstance.put(`${API}/hasil/${ubahId}`, f) : await axiosInstance.post(`${API}/${id}/hasil`, f)
       showSuccess(r.data.to ? `Hasil tersimpan. ${r.data.to} menunggu gudang.` : 'Hasil tersimpan')
-      if (lanjut) { buka(`/app/production/spk/${id}/tutup`); return }
+      if (lanjut) { buka(`/app/production/wo/${id}/tutup`); return }
       bersih()
       muat()
     } catch (e) { showError(pesan(e, 'Hasil gagal disimpan')) } finally { setSimpan(false) }
@@ -72,10 +72,10 @@ export default function InputHasil() {
   return (
     <div className="space-y-4 p-6">
       <PageHeader eyebrow={`PRODUKSI · ${d.nomor_spk}`} title="Isi hasil produksi" subtitle={`${d.product_name} · ${d.mesin || '-'} · target ${angka(d.karton)} karton (${angka(d.target)} ${d.uom})`}
-        actions={<><Lencana s={d.status} /><Link className="btn-secondary" to="/app/production/spk">Daftar SPK</Link>
+        actions={<><Lencana s={d.status} /><Link className="btn-secondary" to="/app/production/wo">Daftar WO</Link>
           {!tutupan && <><button type="button" className="btn-secondary disabled:opacity-50" disabled={simpan} onClick={() => kirim(true)}>Simpan dan tutup batch</button>
           <button type="button" className="btn-primary disabled:opacity-50" disabled={simpan} onClick={() => kirim(false)}>{simpan ? 'Menyimpan...' : ubahId ? 'Simpan perubahan' : 'Simpan hasil'}</button></>}</>} />
-      {tutupan && <p className="rounded-md bg-gray-100 px-4 py-3 text-sm text-gray-700 dark:bg-gray-700 dark:text-gray-200">{d.status === 'tutup' ? 'Batch ini sudah ditutup. Untuk mengubahnya, pilih Koreksi di daftar SPK.' : 'SPK ini belum terbit atau sudah dibatalkan, hasilnya belum bisa diisi.'}</p>}
+      {tutupan && <p className="rounded-md bg-gray-100 px-4 py-3 text-sm text-gray-700 dark:bg-gray-700 dark:text-gray-200">{d.status === 'tutup' ? 'Batch ini sudah ditutup. Untuk mengubahnya, pilih Koreksi di daftar WO.' : 'WO ini belum terbit atau sudah dibatalkan, hasilnya belum bisa diisi.'}</p>}
       {perluKoreksi.size > 0 && <p role="alert" className="rounded-md bg-red-50 px-4 py-3 text-sm text-red-700 dark:bg-red-900/30 dark:text-red-300">Gudang membatalkan transfer karena jumlahnya tidak cocok. Buka isian yang ditandai merah, perbaiki kartonnya, lalu simpan supaya transfer baru terbit.</p>}
 
       {!tutupan && <div className="grid gap-4 xl:grid-cols-3">
@@ -91,7 +91,7 @@ export default function InputHasil() {
           </Kotak>
           <Kotak judul="Hasil">
             <div className="grid gap-4 p-4 sm:grid-cols-2 lg:grid-cols-4">
-              <Isi label="Barang jadi (karton)" bantu={dev ? `SPK ${d.jenis_nama} tidak menghasilkan barang jadi` : terkunci ? 'Sudah diterima gudang' : `= ${angka(fg)} ${d.uom}`}><NumberInput className={ISI} min={0} decimals={0} disabled={dev || terkunci} value={dev ? 0 : f.karton} onChange={(e) => setel({ karton: e.target.value })} /></Isi>
+              <Isi label="Barang jadi (karton)" bantu={dev ? `WO ${d.jenis_nama} tidak menghasilkan barang jadi` : terkunci ? 'Sudah diterima gudang' : `= ${angka(fg)} ${d.uom}`}><NumberInput className={ISI} min={0} decimals={0} disabled={dev || terkunci} value={dev ? 0 : f.karton} onChange={(e) => setel({ karton: e.target.value })} /></Isi>
               <Isi label={`Output mesin (${d.uom})`} bantu="Angka penghitung di mesin"><NumberInput className={ISI} min={0} decimals={2} value={f.output_mesin} onChange={(e) => setel({ output_mesin: e.target.value })} /></Isi>
               <Isi label="Speed mesin"><NumberInput className={ISI} min={0} decimals={2} value={f.speed} onChange={(e) => setel({ speed: e.target.value })} /></Isi>
               <Isi label="Jumlah orang"><NumberInput className={ISI} min={0} decimals={0} value={f.jumlah_orang} onChange={(e) => setel({ jumlah_orang: e.target.value })} /></Isi>
@@ -126,7 +126,7 @@ export default function InputHasil() {
             <Baris label="Downtime lainnya">{angka(menit - terencana)} menit</Baris>
             {!dev && <><hr className="my-2 border-gray-200 dark:border-gray-700" />
             <Baris label="FG sampai shift ini">{angka(totalFg)} {d.uom}</Baris>
-            <Baris label="Target SPK">{angka(d.target)} {d.uom}</Baris>
+            <Baris label="Target WO">{angka(d.target)} {d.uom}</Baris>
             <Baris label="Selisih" merah={selisih !== null && selisih > d.toleransi}>{selisih === null ? '-' : `${selisih > 0 ? '+' : ''}${persen(selisih)}`}</Baris>
             <p className="pt-2 text-xs text-gray-500 dark:text-gray-400">Barang jadi masuk ke Staging FG. Gudang menghitung fisiknya lalu mengonfirmasi transfernya.</p></>}
           </div>
@@ -137,7 +137,7 @@ export default function InputHasil() {
         <div className="overflow-x-auto"><table className="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
           <thead className="bg-gray-50 dark:bg-gray-900"><tr><th className={TH}>Tanggal</th><th className={TH}>Shift</th><th className={`${TH} text-right`}>Karton</th><th className={`${TH} text-right`}>FG</th><th className={`${TH} text-right`}>Output mesin</th><th className={`${TH} text-right`}>Efisiensi</th><th className={`${TH} text-right`}>Downtime</th><th className={TH}>Transfer ke gudang</th><th className={TH}>Tindakan</th></tr></thead>
           <tbody className="divide-y divide-gray-100 dark:divide-gray-700">
-            {d.isian.length === 0 && <Kosong kolom={9}>Belum ada hasil untuk SPK ini</Kosong>}
+            {d.isian.length === 0 && <Kosong kolom={9}>Belum ada hasil untuk WO ini</Kosong>}
             {d.isian.map((i) => (
               <tr key={i.id} className={perluKoreksi.has(i.id) ? 'bg-red-50 dark:bg-red-900/20' : ''}>
                 <td className={TD}>{tgl(i.tanggal)}</td><td className={TD}>{i.shift}</td><td className={`${TD} text-right tabular-nums`}>{angka(i.karton)}</td><td className={`${TD} text-right tabular-nums`}>{angka(i.fg)}</td>

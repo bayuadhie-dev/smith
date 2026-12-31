@@ -38,6 +38,7 @@ interface SalesOrder {
   priority: string;
   total_amount: number;
   item_count: number;
+  untuk_produksi?: boolean;
   notes?: string;
   created_at: string;
 }
@@ -52,6 +53,7 @@ const COLUMNS: ListColumn<SalesOrder>[] = [
   { key: 'required_date', label: 'Tgl Dibutuhkan', value: (o) => o.required_date, type: 'date' },
   { key: 'status', label: 'Status', value: (o) => o.status, exportValue: (o) => STATUS_LABEL[o.status] || o.status },
   { key: 'priority', label: 'Prioritas', value: (o) => o.priority || 'normal', exportValue: (o) => PRIORITY_LABEL[o.priority || 'normal'] || o.priority },
+  { key: 'untuk_produksi', label: 'Untuk Produksi', value: (o) => (o.untuk_produksi ? 'Ya' : 'Tidak'), sortable: false },
   { key: 'item_count', label: 'Jumlah Barang', value: (o) => o.item_count || 0, type: 'number' },
   { key: 'total_amount', label: 'Total (Rp)', value: (o) => o.total_amount || 0, type: 'number' },
 ];
@@ -83,7 +85,8 @@ const SalesOrderListUpgraded: React.FC = () => {
     per_page: 1000
   });
 
-  const orders = data?.orders || [];
+  const [produksi, setProduksi] = useUrlFilter<string>('produksi', '')
+  const orders = useMemo(() => (data?.orders || []).filter((o: SalesOrder) => !produksi || !!o.untuk_produksi === (produksi === 'ya')), [data, produksi]);
   const tools = useListTools<SalesOrder>(orders, COLUMNS, { filename: 'Pesanan_Penjualan', initialSort: { key: 'order_date', dir: 'desc' } });
 
   const stats = useMemo(() => {
@@ -243,6 +246,9 @@ const SalesOrderListUpgraded: React.FC = () => {
           <select value={priorityFilter} onChange={(e) => setPriorityFilter(e.target.value)} aria-label="Prioritas" className="rounded-md border border-gray-300 bg-white px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-800 dark:text-white">
             {priorityOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
           </select>
+          <select value={produksi} onChange={(e) => setProduksi(e.target.value)} aria-label="Untuk produksi" className="rounded-md border border-gray-300 bg-white px-3 py-2 text-sm dark:border-gray-600 dark:bg-gray-800 dark:text-white">
+            <option value="">Produksi dan bukan</option><option value="ya">Untuk produksi</option><option value="tidak">Bukan produksi</option>
+          </select>
         </>
       )} />
 
@@ -279,6 +285,7 @@ const SalesOrderListUpgraded: React.FC = () => {
                         >
                           {order.order_number}
                         </Link>
+                        {order.untuk_produksi && <div className="text-xs text-gray-500 dark:text-gray-400">Untuk produksi</div>}
                       </div>
                     </td>
                     <td className="px-4 py-4">

@@ -77,7 +77,7 @@ export default function TutupBatch() {
     try {
       await axiosInstance.post(`${API}/${id}/tutup`, { tanggal, bahan: badan(), abaikan_toleransi: abaikan }, { timeout: 60000 })
       showSuccess('Batch ditutup')
-      buka('/app/production/spk')
+      buka('/app/production/wo')
     } catch (e: any) {
       if (e?.response?.data?.kode === 'toleransi') {
         if (await confirmDialog(`${e.response.data.error} Tetap tutup batch?`, { title: 'Hasil di luar toleransi', confirmText: 'Tetap tutup', cancelText: 'Periksa lagi' })) return await tutup(true)
@@ -86,7 +86,7 @@ export default function TutupBatch() {
   }
 
   if (!d || !acuan) return <div className="space-y-4 p-6"><Skeleton className="h-10 w-72" /><Skeleton className="h-72 w-full" /></div>
-  if (d.status === 'tutup') return <div className="p-6"><p className="mb-3 text-sm text-gray-700 dark:text-gray-200">Batch {d.nomor_spk} sudah ditutup.</p><Link className="btn-secondary" to="/app/production/spk">Daftar SPK</Link></div>
+  if (d.status === 'tutup') return <div className="p-6"><p className="mb-3 text-sm text-gray-700 dark:text-gray-200">Batch {d.nomor_spk} sudah ditutup.</p><Link className="btn-secondary" to="/app/production/wo">Daftar WO</Link></div>
   const belumLot = baris.filter((b) => !pas(b)).length
   const aktif = lot !== null ? baris[lot] : null
 
@@ -94,7 +94,7 @@ export default function TutupBatch() {
     <div className="space-y-4 p-6">
       <PageHeader eyebrow={`PRODUKSI · ${d.nomor_spk} · BATCH ${d.batch_number || '-'}`} title="Tutup batch dan konsumsi"
         subtitle={`${d.product_name} · ${angka(d.fg)} dari ${angka(d.target)} ${d.uom}${d.target ? ` (${persen((d.fg / d.target) * 100)})` : ''}`}
-        actions={<><Link className="btn-secondary" to={`/app/production/spk/${id}/hasil`}>Kembali ke hasil</Link>
+        actions={<><Link className="btn-secondary" to={`/app/production/wo/${id}/hasil`}>Kembali ke hasil</Link>
           <button type="button" className="btn-secondary disabled:opacity-50" disabled={kirim} onClick={simpan}>Simpan sementara</button>
           <button type="button" className="btn-primary disabled:opacity-50" disabled={kirim || belumLot > 0 || !baris.length} onClick={() => tutup()}>{kirim ? 'Memproses...' : 'Tutup batch'}</button></>} />
       {!acuan.bom_number && !dev && <p role="alert" className="rounded-md bg-red-50 px-4 py-3 text-sm text-red-700 dark:bg-red-900/30 dark:text-red-300">Produk ini belum punya BOM aktif, jadi pemakaian teoritisnya tidak bisa dihitung.</p>}

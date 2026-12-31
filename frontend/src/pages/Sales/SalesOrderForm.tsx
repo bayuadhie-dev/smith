@@ -39,6 +39,7 @@ interface SalesOrderFormData {
   shipping_cost?: number
   shipping_ppn_code?: string
   tax_mode?: ModePpn
+  untuk_produksi?: boolean
   payment_terms?: string
   items: {
     product_id: number
@@ -133,6 +134,7 @@ const navigate = useNavigate()
       shipping_cost: 0,
       shipping_ppn_code: 'Y',
       tax_mode: 'exclude',
+      untuk_produksi: false,
       payment_terms: '',
       items: [{ product_id: 0, quantity: 1, unit_price: 0, discount_percent: 0, discount_tiers: '', uom: 'PCS', description: '' }]
     }
@@ -153,6 +155,7 @@ const navigate = useNavigate()
         shipping_cost: existingOrder.shipping_cost || 0,
         shipping_ppn_code: existingOrder.shipping_ppn_code || 'Y',
         tax_mode: existingOrder.tax_mode || 'exclude',
+        untuk_produksi: !!existingOrder.untuk_produksi,
         payment_terms: existingOrder.payment_terms || '',
         items: (existingOrder.items || []).map((item: any) => ({
           product_id: item.product_id,
@@ -395,6 +398,7 @@ const navigate = useNavigate()
             shipping_cost: parseFloat((data.shipping_cost || 0).toString()),
             shipping_ppn_code: data.shipping_ppn_code || null,
             tax_mode: data.tax_mode,
+            untuk_produksi: !!data.untuk_produksi,
             payment_terms: data.payment_terms || '',
             items: normalizedItems
           }).unwrap()
@@ -642,6 +646,14 @@ const navigate = useNavigate()
                 {Object.entries(SYARAT_BAYAR).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
               </select>
             </div>
+
+            <label className="flex items-start gap-3 md:col-span-2">
+              <input type="checkbox" {...register('untuk_produksi')} className="mt-1 h-4 w-4 rounded border-gray-300" />
+              <span className="text-sm text-gray-700 dark:text-gray-200">
+                <span className="font-medium">Untuk produksi</span>
+                <span className="block text-xs text-gray-500 dark:text-gray-400">Centang kalau barangnya harus diproduksi. Pesanan ini lalu muncul di Rencana Bulanan PPIC.</span>
+              </span>
+            </label>
 
             <div className="md:col-span-2">
               <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-2">

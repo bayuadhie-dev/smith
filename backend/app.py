@@ -920,6 +920,8 @@ def create_app(config_class=Config):
     app.register_blueprint(material_usage_bp, url_prefix='/api/material-usages')
     from routes.spk_batch import spk_batch_bp
     app.register_blueprint(spk_batch_bp, url_prefix='/api/spk-batch')
+    from routes.rencana_bulanan import rencana_bulanan_bp
+    app.register_blueprint(rencana_bulanan_bp, url_prefix='/api/rencana-bulanan')
     from routes.laporan_harian import laporan_harian_bp
     app.register_blueprint(laporan_harian_bp, url_prefix='/api/laporan-harian-produksi')
     from routes.bank_transfer import bank_transfer_bp

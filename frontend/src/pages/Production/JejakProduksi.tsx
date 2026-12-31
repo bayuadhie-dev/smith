@@ -51,10 +51,9 @@ const STATUS_SO: Record<string, { label: string; warna: string }> = {
 // Empat pintu yang dipakai PPIC tiap hari. Ditaruh menetap di atas supaya bisa
 // dituju kapan saja, bukan hanya lewat "langkah berikutnya" (2026-12-02).
 const PINTU = [
-  { label: 'Rencana Produksi', href: '/app/production/planning' },
-  { label: 'Rencana Batch', href: '/app/production/batch-planning' },
-  { label: 'Input Hasil Batch', href: '/app/production/input' },
-  { label: 'Tutup Batch', href: '/app/production/batch-close' },
+  { label: 'Rencana Bulanan', href: '/app/production/rencana-bulanan' },
+  { label: 'SPK', href: '/app/production/spk' },
+  { label: 'WO dan Batch', href: '/app/production/wo' },
 ];
 
 const angka = (v: number | null | undefined) =>

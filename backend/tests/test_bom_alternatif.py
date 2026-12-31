@@ -4,7 +4,7 @@ import pytest
 from models import db
 from tests.test_bom_save_keeps_lines import bom  # noqa: F401  (fixture)
 from tests.test_permintaan_barang_input import dunia  # noqa: F401  (fixture)
-from tests.test_spk_batch import get, siap, terbit  # noqa: F401  (fixture and helpers)
+from tests.test_spk_batch import get, rencana, siap, terbit  # noqa: F401  (fixture and helpers)
 
 
 def _alternate(client, headers, product_id, material_id, name='Kain supplier B', remark='Dipakai saat kain utama kosong', **more):
@@ -94,7 +94,6 @@ def test_work_order_uses_the_chosen_bom_and_gets_its_own_number(client, auth_hea
     usual, special = terbit(s)['ids'][0], terbit(s, bom_id=alt)['ids'][0]
     again = terbit(s, bom_id=choice[0]['id'])['ids'][0]
     batch = {i: db.session.get(ProductionBatch, i) for i in (usual, special, again)}
-    assert batch[usual].work_order_id == batch[again].work_order_id != batch[special].work_order_id
     assert (batch[usual].work_order.bom_id, batch[special].work_order.bom_id) == (None, alt)
 
     # 30 per batch of 10 packs = 3 per pack, where the main BOM says 1.
@@ -109,8 +108,8 @@ def test_work_order_uses_the_chosen_bom_and_gets_its_own_number(client, auth_hea
     client.put(f'/api/boms/{alt}', headers=auth_headers, json={'items': [{'material_id': s['kemasan'], 'quantity': 50, 'uom': 'PCS'}]})
     db.session.expire_all()
     assert per_pack(special) == {s['kemasan']: 3}
-    r = s['c'].post('/api/spk-batch', headers=s['h'], json={
-        'mode': 'simulasi', 'product_id': s['produk'], 'machine_id': s['mesin'], 'kode_bagian': 'EPD', 'quantity': 100,
+    r = s['c'].post('/api/spk-batch/spk', headers=s['h'], json={
+        'rencana_id': rencana(s, 100), 'machine_id': s['mesin'], 'kode_bagian': 'EPD', 'quantity': 100,
         'mulai': batch[usual].scheduled_date.isoformat(), 'bom_id': alt})
     assert r.status_code == 400 and 'tidak berlaku' in str(r.get_json())
     assert BillOfMaterials.query.filter_by(is_alternate=True).count() == 1

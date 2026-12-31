@@ -74,7 +74,7 @@ def get_product_name_from_new(product_code):
 production_bp = Blueprint('production', __name__)
 
 def bukan_spk_batch(f):
-    """SPK per batch hanya diubah lewat layar SPK dan Batch (utils/hasil_batch.py)."""
+    """SPK per batch hanya diubah lewat layar WO dan Batch (utils/hasil_batch.py)."""
     from functools import wraps
 
     @wraps(f)

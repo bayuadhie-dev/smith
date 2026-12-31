@@ -1,6 +1,7 @@
 """Produksi per batch: hasil shift, transfer order barang jadi, tutup batch.
 
-Aturan pemilik (rancangan disetujui 2026-12-22). 1 SPK = 1 batch = 1 mixing.
+Aturan pemilik (rancangan disetujui 2026-12-22).
+Sejak 2026-12-30: 1 SPK (WorkOrder) = banyak WO, 1 WO (ProductionBatch) = 1 batch = 1 mixing.
 
 Hasil shift (catat_hasil)
   Output mesin hanya untuk efisiensi: output / (kapasitas per jam x TOTAL jam
@@ -31,7 +32,7 @@ from models import db
 
 JENIS_SPK = {'produksi': 'Produksi biasa', 'trial': 'Trial', 'validasi': 'Validasi', 'development': 'Development'}
 KATEGORI_DOWNTIME = ('Terencana', 'Mesin', 'Operator', 'Material', 'Desain', 'Lainnya')
-PESAN_LAYAR_SPK = 'SPK ini dikerjakan per batch. Buka lewat menu Produksi > SPK dan Batch.'
+PESAN_LAYAR_SPK = 'SPK ini dikerjakan per batch. Buka lewat menu Produksi > WO dan Batch.'
 TO_TERBUKA = ('menunggu', 'kurang')
 JAM_SHIFT = {1: (time(7), time(15)), 2: (time(15), time(23)), 3: (time(23), time(7))}
 NOL = Decimal('0')
@@ -268,7 +269,7 @@ def _atur_nomor(batch, nomor):
     if nomor == batch.batch_number:
         return
     if ProductionBatch.query.filter(ProductionBatch.batch_number == nomor, ProductionBatch.id != batch.id).first():
-        raise HasilError(f'Nomor batch {nomor} sudah dipakai SPK lain', 409)
+        raise HasilError(f'Nomor batch {nomor} sudah dipakai WO lain', 409)
     lama, batch.batch_number = batch.batch_number, nomor
     if lama == batch.nomor_spk:
         return
@@ -296,11 +297,11 @@ def kapasitas_mesin(batch):
 
 def _cek_terbuka(batch):
     if not batch.jenis_spk:
-        raise HasilError('Batch ini bukan SPK per batch')
+        raise HasilError('Batch ini bukan WO per batch')
     if batch.admin_closed:
         raise HasilError(f'Batch {batch.batch_number} sudah ditutup. Buka lewat Koreksi dulu.', 409)
     if batch.status not in ('approved', 'in_progress'):
-        raise HasilError(f'SPK {batch.nomor_spk} belum diterbitkan atau sudah dibatalkan', 409)
+        raise HasilError(f'WO {batch.nomor_spk} belum diterbitkan atau sudah dibatalkan', 409)
 
 
 def _downtime(baris, jam):
@@ -332,7 +333,7 @@ def _isi_record(rec, batch, data):
         raise HasilError('Jam shift harus antara 1 dan 24')
     karton = _bulat(data.get('karton') or 0, 'Jumlah karton')
     if karton and untuk_development(batch):
-        raise HasilError(f'SPK {JENIS_SPK[batch.jenis_spk]} tidak menghasilkan barang jadi, isi karton dengan 0')
+        raise HasilError(f'WO {JENIS_SPK[batch.jenis_spk]} tidak menghasilkan barang jadi, isi karton dengan 0')
     mesin = _angka(data.get('output_mesin'), 'Output mesin', boleh_kosong=True)
     rinci, menit = _downtime(data.get('downtime'), jam)
     fg = Decimal(karton * (batch.isi_karton or 1))
@@ -421,15 +422,17 @@ def _segarkan_wo(wo):
     aktif = ProductionBatch.query.filter(ProductionBatch.work_order_id == wo.id,
                                          ProductionBatch.status != 'cancelled').all()
     lama = wo.status
-    if aktif and all(b.admin_closed for b in aktif):
+    # Closing every WO finishes the SPK only when they cover it; the rest may still get a WO.
+    cukup = _d(wo.quantity) * (1 - _d(pengaturan()['toleransi']) / 100)
+    if aktif and all(b.admin_closed for b in aktif) and sum(_d(b.planned_qty) for b in aktif) >= cukup:
         wo.status = 'completed'
         wo.actual_end_date = wo.actual_end_date or datetime.utcnow()
-    elif semua:
+    elif semua or any(b.admin_closed for b in aktif):
         wo.status = 'in_progress'
         wo.actual_start_date = wo.actual_start_date or datetime.utcnow()
         wo.actual_end_date = None
     else:
-        wo.status = 'released' if aktif else 'cancelled'
+        wo.status = 'released'          # without WO too: cancelling an SPK is a decision of its own
     if lama != wo.status:
         db.session.flush()
 

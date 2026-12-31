@@ -400,6 +400,8 @@ class SalesOrder(db.Model):
     total_amount = db.Column(db.Numeric(15, 2), default=0)
     notes = db.Column(db.Text, nullable=True)
     internal_notes = db.Column(db.Text, nullable=True)
+    # Ticked by Sales: this order may be taken into the monthly production plan.
+    untuk_produksi = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
     # fix_report_3.md Fase 15 (2026-10-02): auto-filled by
     # utils.sales_order_workflow._check_and_create_shortage_pr() when SO
     # confirm detects a raw-material shortfall against this order's BOM

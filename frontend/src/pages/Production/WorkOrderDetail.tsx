@@ -352,7 +352,7 @@ export default function WorkOrderDetail() {
                     </div>
                     <div className="text-xs text-gray-500 dark:text-gray-400">Qty: {b.planned_qty ?? '-'}</div>
                     {['approved', 'in_progress', 'completed'].includes(b.status) && !b.admin_closed && (
-                      <Link to={b.jenis_spk ? `/app/production/spk/${b.id}/hasil` : `/app/production/work-orders/${id}/input?batch=${b.id}`}
+                      <Link to={b.jenis_spk ? `/app/production/wo/${b.id}/hasil` : `/app/production/work-orders/${id}/input?batch=${b.id}`}
                         className="mt-2 inline-block rounded bg-emerald-700 px-2.5 py-1 text-xs font-medium text-white hover:bg-emerald-800">
                         Input hasil batch ini
                       </Link>
@@ -640,7 +640,7 @@ export default function WorkOrderDetail() {
           </h2>
           {(workOrder.status === 'in_progress' || workOrder.status === 'released') && (
             <Link
-              to={workOrder.jenis_spk ? '/app/production/spk' : `/app/production/work-orders/${id}/input`}
+              to={workOrder.jenis_spk ? `/app/production/spk/${id}` : `/app/production/work-orders/${id}/input`}
               className="inline-flex items-center px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700"
             >
               <PlusIcon className="h-4 w-4 mr-2" />
@@ -729,7 +729,7 @@ export default function WorkOrderDetail() {
             <p>Belum ada data produksi</p>
             {(workOrder.status === 'in_progress' || workOrder.status === 'released') && (
               <Link
-                to={workOrder.jenis_spk ? '/app/production/spk' : `/app/production/work-orders/${id}/input`}
+                to={workOrder.jenis_spk ? `/app/production/spk/${id}` : `/app/production/work-orders/${id}/input`}
                 className="inline-flex items-center mt-3 text-blue-600 hover:text-blue-800 dark:text-blue-400"
               >
                 <PlusIcon className="h-4 w-4 mr-1" />
@@ -1069,7 +1069,7 @@ export default function WorkOrderDetail() {
           {(workOrder.status === 'in_progress' || workOrder.status === 'released') && (
             <>
               <Link
-                to={workOrder.jenis_spk ? '/app/production/spk' : `/app/production/work-orders/${id}/input`}
+                to={workOrder.jenis_spk ? `/app/production/spk/${id}` : `/app/production/work-orders/${id}/input`}
                 className="px-4 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700 inline-flex items-center"
               >
                 <PlusIcon className="h-4 w-4 mr-2" />

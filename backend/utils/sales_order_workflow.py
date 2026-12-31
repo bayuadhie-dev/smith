@@ -477,6 +477,10 @@ def _produksi_terkunci(order):
         if sebab:
             terkunci.append({'work_order_id': wo.id, 'wo_number': wo.wo_number,
                              'status': wo.status, 'sebab': sebab})
+    from utils.rencana_bulanan import spk_penahan_so
+    for wo in spk_penahan_so(order.id):
+        terkunci.append({'work_order_id': wo.id, 'wo_number': wo.wo_number, 'status': wo.status,
+                         'sebab': 'sudah terbit dari rencana bulanan yang memuat pesanan ini'})
     return terkunci
 
 
@@ -513,5 +517,7 @@ def batalkan_turunan_produksi(order, user_id=None):
         wo.status = 'cancelled'
         spk.append(wo.wo_number)
 
+    from utils.rencana_bulanan import lepas_so
+    rencana += lepas_so(order.id)
     db.session.flush()
     return {'rencana': rencana, 'spk': spk, 'batch': batch}
