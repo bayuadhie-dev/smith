@@ -33,7 +33,8 @@ def pembayaran(db_session, test_user):
     awal_bulan = hari_ini.replace(day=1)
     akhir_bulan = (awal_bulan + timedelta(days=32)).replace(day=1) - timedelta(days=1)
     dibuat = {}
-    for nama, tgl in (('kemarin', hari_ini - timedelta(days=1)),
+    # On the 1st, yesterday is last month: keep the row inside this month.
+    for nama, tgl in (('kemarin', max(hari_ini - timedelta(days=1), awal_bulan)),
                       ('akhir_bulan', akhir_bulan),
                       ('bulan_lalu', awal_bulan - timedelta(days=5))):
         p = Payment(payment_number=f'UJI-{nama}', payment_date=tgl, payment_type='payment',

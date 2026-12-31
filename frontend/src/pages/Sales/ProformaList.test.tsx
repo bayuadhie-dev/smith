@@ -6,7 +6,9 @@ import ProformaList from './ProformaList'
 
 vi.mock('../../contexts/PermissionContext', () => ({ usePermissions: () => ({ hasPermission: () => true, isSuperAdmin: false }) }))
 
-const hariIni = new Date().toISOString().slice(0, 10)
+// Local date: toISOString() is UTC and falls in last month before 07.00 WIB on the 1st.
+const tglLokal = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}` }
+const hariIni = tglLokal()
 const baris = (id: number, isi: object) => ({
   id, number: `PRO-${id}`, date: hariIni, customer_name: `PT ${id}`, customer_po_number: `PO-${id}`, sales_order_id: id,
   order_number: `SO-${id}`, percent: 30, billed_amount: 68265000, state: 'no_invoice', invoice_numbers: [], ...isi,

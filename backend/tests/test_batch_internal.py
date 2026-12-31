@@ -133,3 +133,24 @@ def test_deleting_the_receipt_takes_its_stock_back(g):
     r = g['c'].delete(f'/api/purchasing/grn/{gid}', headers=g['h'])
     assert r.status_code == 200, r.get_json()
     assert stok(g) == [] and tunggu(g) == []
+
+
+def test_a_request_says_why_visible_stock_cannot_be_approved(g):
+    """Giwa, 2026-12-31: 192 pcs on screen, yet approving the request said there was no stock."""
+    from models.material_issue import MaterialIssue, MaterialIssueItem
+    from models.user import User
+    from utils.timezone import get_local_now
+    terima(g, 'SUP-9', qty=192)
+    mi = MaterialIssue(issue_number='BON-1', issue_date=get_local_now(), status='pending', issue_type='production',
+                       requested_by=User.query.first().id)
+    db.session.add(mi)
+    db.session.flush()
+    db.session.add(MaterialIssueItem(material_issue_id=mi.id, line_number=1, material_id=g['mat'], description='Isolasi', required_quantity=2, uom='KG'))
+    db.session.commit()
+    url = f'/api/production/material-issues/{mi.id}/approve'
+    r = g['c'].put(url, headers=g['h'])
+    galat = str(r.get_json())
+    assert r.status_code == 400 and 'siap dipakai 0 KG' in galat and '192 KG yang masih menunggu nomor batch dari QC' in galat, galat
+    assert isi(g, (tunggu(g)[0]['id'], 'FSN-9')).status_code == 200
+    r = g['c'].put(url, headers=g['h'])
+    assert r.status_code == 200, r.get_json()

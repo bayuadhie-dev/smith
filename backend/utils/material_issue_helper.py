@@ -15,6 +15,43 @@ class StokKurang(Exception):
     """Bahan tidak cukup untuk dipesan. Tidak ada yang disimpan."""
 
 
+def _alasan_kurang(item, butuh, zone_id=None):
+    """Kenapa baris ini tidak bisa dipesan, dengan angka yang bisa dicocokkan ke layar stok.
+
+    Stok yang ditahan QC tetap terlihat di gudang. Pesan "stok tidak ada" untuk
+    barang yang jelas-jelas ada membuat orang mengira sistemnya rusak (Giwa, 2026-12-31).
+    """
+    from models.warehouse import Inventory, WarehouseLocation
+    from utils.batch_internal import menunggu
+
+    q = Inventory.query.filter(Inventory.material_id == item.material_id, Inventory.is_active.is_(True),
+                               Inventory.quantity_on_hand > 0)
+    if zone_id:
+        q = q.join(WarehouseLocation, WarehouseLocation.id == Inventory.location_id).filter(WarehouseLocation.zone_id == zone_id)
+    siap = tunggu = tahan = dipesan = 0.0
+    for inv in q.all():
+        if inv.stock_status in ('quarantine', 'reject'):
+            if menunggu(inv.batch_number):
+                tunggu += float(inv.quantity_on_hand)
+            else:
+                tahan += float(inv.quantity_on_hand)
+        else:
+            siap += float(inv.quantity_available or 0)
+            dipesan += float(inv.quantity_reserved or 0)
+
+    nama = item.material.name if item.material else 'Bahan'
+    sat = item.uom or ''
+    pesan = f'{nama}: butuh {butuh:g} {sat}, yang siap dipakai {siap:g} {sat}.'
+    if tunggu:
+        pesan += (f' Ada {tunggu:g} {sat} yang masih menunggu nomor batch dari QC.'
+                  ' Minta QC mengisinya di Quality Control > Batch Barang Masuk, lalu setujui lagi.')
+    if tahan:
+        pesan += f' {tahan:g} {sat} ditahan karena karantina atau ditolak QC.'
+    if dipesan:
+        pesan += f' {dipesan:g} {sat} sudah dipesan permintaan lain.'
+    return pesan
+
+
 def pesan_bahan(mi, zone_id=None):
     """Pesan (reserve) seluruh baris permintaan secara FIFO. Status -> approved.
 
@@ -37,8 +74,7 @@ def pesan_bahan(mi, zone_id=None):
         hasil = fifo_reserve_stock(material_id=item.material_id, quantity_needed=butuh,
                                    zone_id=zone_id)
         if not hasil['success']:
-            nama = item.material.name if item.material else 'material'
-            raise StokKurang(f'Stok {nama} tidak cukup. {hasil["error"]}')
+            raise StokKurang(_alasan_kurang(item, butuh, zone_id))
 
         if hasil['reservations']:
             item.warehouse_location_id = hasil['reservations'][0]['location_id']

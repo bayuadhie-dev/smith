@@ -56,4 +56,5 @@ def test_nama_bulan_berbahasa_indonesia(client, auth_headers, catatan_produksi):
     bulan_inggris = ('January', 'February', 'March', 'May', 'June', 'July',
                      'August', 'October', 'December')
     assert not any(b in label for b in bulan_inggris), label
-    assert str(date.today().year) in label
+    # The first period is the month of the start date, which is last year in the first week of January.
+    assert str(date.today().year - (awal[:4] != str(date.today().year))) in label

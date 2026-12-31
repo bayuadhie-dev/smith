@@ -31,7 +31,8 @@ beforeEach(() => {
 
 it('takes the plan row, sends the chosen BOM, and forgets it when the product changes', async () => {
   render(<MemoryRouter initialEntries={['/x?rencana=3']}><BuatSpk /></MemoryRouter>)
-  const bom = await screen.findByRole('option', { name: 'Kain supplier B (v1.0)' }).then(() => screen.getByLabelText<HTMLSelectElement>('BOM'))
+  // Generous wait: under a full parallel test run the first render can take over a second.
+  const bom = await screen.findByRole('option', { name: 'Kain supplier B (v1.0)' }, { timeout: 5000 }).then(() => screen.getByLabelText<HTMLSelectElement>('BOM'))
   expect(screen.getByLabelText<HTMLInputElement>('Jumlah').value).toMatch(/^600/)
   await screen.findByText('500')                                   // 600 needed, 100 in stock
   fireEvent.change(bom, { target: { value: '11' } })
