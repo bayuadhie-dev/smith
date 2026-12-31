@@ -926,6 +926,9 @@ def alasan_tolak_release(inv):
     """
     from models.batch_scheduling import ProductionBatch
     from models.spk_batch import FGTransferOrder
+    from utils.batch_internal import menunggu
+    if inv and menunggu(inv.batch_number):
+        return 'Isi nomor batch internal di menu QC > Batch Barang Masuk. Stoknya lepas sendiri setelah itu.'
     if not inv or not inv.product_id or not inv.batch_number:
         return None
     b = ProductionBatch.query.filter_by(batch_number=inv.batch_number).first()

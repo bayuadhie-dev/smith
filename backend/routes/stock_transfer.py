@@ -27,6 +27,7 @@ from utils.inventory_helpers import record_inventory_transaction
 from utils.opname_lock import check_opname_lock
 from utils.timezone import get_local_now
 
+from utils.batch_internal import menunggu, pesan_tunggu
 stock_transfer_bp = Blueprint('stock_transfer', __name__)
 
 Q = Decimal('0.0001')
@@ -474,7 +475,7 @@ def sources():
         # tanpa petunjuk apa pun.
         per_lokasi = {}
         for it in g.items:
-            if not it.location_id or not (it.material_id or it.product_id):
+            if not it.location_id or not (it.material_id or it.product_id) or menunggu(it.batch_number):
                 continue
             rem = _d(it.quantity_accepted) - _already_transferred(
                 'grn', g.id, it.material_id, it.product_id, abaikan_transfer_id=abaikan)
@@ -567,6 +568,8 @@ def location_stock(loc_id):
                 .filter(Inventory.location_id == loc_id, Inventory.quantity_available > 0,
                         Inventory.is_active.is_(True))
                 .all()):
+        if menunggu(inv.batch_number):
+            continue
         obj = (db.session.get(Material, inv.material_id) if inv.material_id
                else db.session.get(Product, inv.product_id) if inv.product_id else None)
         if obj is None:
@@ -897,6 +900,11 @@ def ship_transfer(tid):
             if l.batch_number:
                 q = q.filter(Inventory.batch_number == l.batch_number)
             rows = q.order_by(Inventory.expiry_date.asc().nullslast(), Inventory.id.asc()).with_for_update().all()
+            tertahan = [r for r in rows if menunggu(r.batch_number)]
+            rows = [r for r in rows if not menunggu(r.batch_number)]
+            if tertahan and sum((_d(r.quantity_available) for r in rows), Decimal('0')) < need:
+                db.session.rollback()
+                return jsonify({'error': pesan_tunggu(l.item_name)}), 400
             if sum((_d(r.quantity_available) for r in rows), Decimal('0')) < need:
                 return jsonify({'error': f'Stok {l.item_name} di lokasi asal tidak cukup'}), 400
             first = True

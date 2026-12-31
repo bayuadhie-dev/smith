@@ -347,10 +347,10 @@ def test_grn_rebatch_split_and_rename_moves_stock(client, auth_headers, db_sessi
     spec = {'ids': [gi.id], 'items': [{'id': gi.id, 'batch_number': 'A1', 'quantity': 60}, {'id': None, 'batch_number': 'A2', 'quantity': 40}]}
     r = client.put(f'/api/purchasing/grn/{gid}', json={'rebatch': [spec]}, headers=auth_headers)
     assert r.status_code == 200, r.get_json()
-    items = {i.batch_number: float(i.quantity_received) for i in GRNItem.query.filter_by(grn_id=gid).all()}
+    items = {i.batch_pemasok: float(i.quantity_received) for i in GRNItem.query.filter_by(grn_id=gid).all()}
     assert items == {'A1': 60.0, 'A2': 40.0}
-    inv = {i.batch_number: float(i.quantity_on_hand) for i in Inventory.query.filter_by(material_id=test_material.id, location_id=loc.id).all()}
-    assert inv['A1'] == 60 and inv['A2'] == 40
+    inv = {i.supplier_batch: float(i.quantity_on_hand) for i in Inventory.query.filter_by(material_id=test_material.id, location_id=loc.id).all()}
+    assert inv == {'A1': 60, 'A2': 40}
     bad = {'ids': [i.id for i in GRNItem.query.filter_by(grn_id=gid).all()], 'items': [{'id': None, 'batch_number': 'Z', 'quantity': 99}]}
     assert client.put(f'/api/purchasing/grn/{gid}', json={'rebatch': [bad]}, headers=auth_headers).status_code == 400
 

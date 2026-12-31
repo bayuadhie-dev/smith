@@ -202,7 +202,12 @@ class GRNItem(db.Model):
     entered_qty = db.Column(db.Numeric(15, 3), nullable=True)   # jumlah sebagaimana diketik (mis. 1 ROL); stok memakai satuan dasar
     entered_uom = db.Column(db.String(20), nullable=True)
     item_name = db.Column(db.String(255), nullable=True)  # nama barang yang diedit saat penerimaan (bawaan dari PO)
+    # The batch the stock carries: a placeholder until QC gives the internal number (utils/batch_internal.py).
     batch_number = db.Column(db.String(100), nullable=True)
+    batch_pemasok = db.Column(db.String(100), nullable=True)
+    status_batch = db.Column(db.String(10), nullable=True, index=True)   # menunggu, terisi; NULL = before the rule
+    batch_oleh = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
+    batch_pada = db.Column(db.DateTime, nullable=True)
     lot_number = db.Column(db.String(100), nullable=True)
     production_date = db.Column(db.Date, nullable=True)
     expiry_date = db.Column(db.Date, nullable=True)

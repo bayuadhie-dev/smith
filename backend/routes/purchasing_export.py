@@ -25,6 +25,7 @@ from flask_jwt_extended import get_jwt_identity, jwt_required
 from models import db
 from models.purchasing import GoodsReceivedNote, PurchaseOrder
 from utils.auth_decorators import require_permission
+from utils.batch_internal import batch_tampil
 from utils.excel_rapi import hari_ini, kirim, lembar, lembar_info
 
 purchasing_export_bp = Blueprint('purchasing_export', __name__)
@@ -105,7 +106,7 @@ def _baris_grn(g, it):
         kode, nama, it.uom or '',
         _angka(it.quantity_ordered), _angka(it.quantity_received), diterima,
         _angka(it.quantity_rejected),
-        it.batch_number or '', _tanggal(it.production_date), _tanggal(it.expiry_date),
+        batch_tampil(it) or '', _tanggal(it.production_date), _tanggal(it.expiry_date),
         gudang, STATUS_GRN.get(g.status, g.status or ''),
         harga, round(harga * diterima, 2),
         (g.purchase_order.currency if g.purchase_order else 'IDR') or 'IDR',

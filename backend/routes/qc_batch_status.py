@@ -7,6 +7,7 @@ from models import db
 from models.warehouse import Inventory
 from models.product import Product, Material
 from models.settings_extended import AuditLog
+from models.user import User
 
 qc_batch_status_bp = Blueprint('qc_batch_status', __name__)
 
@@ -156,3 +157,67 @@ def update_batch_status(inventory_id):
         'old_status': old_status,
         'new_status': new_status,
     }), 200
+
+
+@qc_batch_status_bp.route('/barang-masuk', methods=['GET'])
+@jwt_required()
+@require_permission('quality.view')
+def batch_barang_masuk():
+    """Received lines waiting for their internal batch number, oldest first, or the ones already filled in."""
+    from models.purchasing import GRNItem, GoodsReceivedNote
+    from routes.purchasing import _display_qty
+    from utils.batch_internal import MENUNGGU, TERISI
+    terisi = request.args.get('status') == TERISI
+    q = GRNItem.query.join(GoodsReceivedNote).filter(GRNItem.status_batch == (TERISI if terisi else MENUNGGU))
+    q = q.order_by(GRNItem.batch_pada.desc()).limit(200) if terisi else q.order_by(GoodsReceivedNote.receipt_date, GRNItem.id)
+    baris = q.all()
+    orang = {u.id: u.full_name or u.username for u in User.query.filter(
+        User.id.in_({i.batch_oleh for i in baris if i.batch_oleh})).all()}
+    hasil = []
+    for i in baris:
+        g, barang, (qty, uom, _) = i.grn, i.material or i.product, _display_qty(i)
+        hasil.append({
+            'id': i.id, 'grn_id': g.id, 'grn_number': g.grn_number, 'tanggal': g.receipt_date.date().isoformat(),
+            'hari': (date.today() - g.receipt_date.date()).days, 'pemasok': g.supplier.company_name if g.supplier else None,
+            'kode': barang.code, 'nama': barang.name, 'quantity': float(qty), 'uom': uom,
+            'gudang': i.location.zone.name if i.location and i.location.zone else None,
+            'batch_pemasok': i.batch_pemasok, 'expiry_date': i.expiry_date.isoformat() if i.expiry_date else None,
+            'batch_internal': i.batch_number if terisi else None,
+            'oleh': orang.get(i.batch_oleh), 'pada': i.batch_pada.isoformat() if i.batch_pada else None})
+    return jsonify({'baris': hasil, 'menunggu': GRNItem.query.filter_by(status_batch=MENUNGGU).count()}), 200
+
+
+@qc_batch_status_bp.route('/barang-masuk', methods=['PUT'])
+@jwt_required()
+@require_permission('quality.edit')
+def isi_batch_barang_masuk():
+    """Save internal batch numbers; all of them or none."""
+    from models.purchasing import GRNItem
+    from utils import batch_internal
+    items = (request.get_json(silent=True) or {}).get('items') or []
+    if not items:
+        return jsonify({'error': 'Isi minimal satu nomor batch'}), 400
+    uid = int(get_jwt_identity())
+    try:
+        for x in items:
+            i = db.session.get(GRNItem, int(x.get('id') or 0))
+            if not i:
+                raise batch_internal.BatchError('Baris penerimaan tidak ditemukan')
+            lama = i.batch_number
+            batch_internal.isi(i, x.get('batch_number'), uid)
+            if i.batch_number != lama:
+                db.session.add(AuditLog(
+                    user_id=uid, action='update', resource_type='grn_item_batch', resource_id=str(i.id),
+                    resource_name=i.batch_number, old_values=json.dumps({'batch_number': lama}),
+                    new_values=json.dumps({'batch_number': i.batch_number, 'batch_pemasok': i.batch_pemasok}),
+                    request_method=request.method, request_url=request.url))
+    except batch_internal.BatchError as e:
+        db.session.rollback()
+        return jsonify({'error': str(e)}), 409
+    db.session.commit()
+    try:
+        from utils.auto_reserve import requeue_insufficient_items
+        requeue_insufficient_items()
+    except Exception:
+        db.session.rollback()
+    return jsonify({'jumlah': len(items)}), 200

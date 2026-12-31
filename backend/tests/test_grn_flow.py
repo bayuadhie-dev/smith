@@ -96,4 +96,4 @@ def test_long_batch_rejected_cleanly_and_split_batches_saved(client, auth_header
     assert ok.status_code == 201, ok.get_json()
     gid = ok.get_json()['grn_id']
     assert GRNItem.query.filter_by(grn_id=gid).count() == 2
-    assert Inventory.query.filter(Inventory.material_id == test_material.id, Inventory.batch_number.in_(['B-1', 'B-2'])).count() == 2
+    assert Inventory.query.filter(Inventory.material_id == test_material.id, Inventory.supplier_batch.in_(['B-1', 'B-2'])).count() == 2

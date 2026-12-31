@@ -437,6 +437,7 @@ function SidebarContent({ collapsed = false, onToggleCollapse }: { collapsed?: b
           children: [
             { name: 'Dashboard', href: '/app/quality', icon: PresentationChartLineIcon },
             { name: 'QC Barang Masuk', href: '/app/quality/incoming', icon: ArrowDownTrayIcon },
+            { name: 'Batch Barang Masuk', description: 'Isi nomor batch internal barang yang diterima', href: '/app/quality/batch-masuk', icon: ClipboardDocumentCheckIcon },
             { name: 'QC Dalam Proses', href: '/app/quality/in-process', icon: CogIcon },
             { name: 'QC Barang Jadi', href: '/app/quality/finish-good', icon: ClipboardDocumentCheckIcon },
             { name: 'Release Barang Jadi', href: '/app/quality/release-batch', icon: ClipboardDocumentCheckIcon },

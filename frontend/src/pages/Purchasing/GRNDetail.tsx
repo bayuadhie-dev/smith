@@ -41,6 +41,8 @@ interface InspectItem {
   display_qty?: number;
   display_uom?: string;
   batch_number: string;
+  batch_internal?: string | null;
+  status_batch?: string | null;
   expiry_date: string;
   zone_name?: string | null;
   zone_id?: number | null;
@@ -84,6 +86,8 @@ export default function GRNDetail() {
           display_qty: item.display_qty,
           display_uom: item.display_uom,
           batch_number: item.batch_number || '',
+          batch_internal: item.batch_internal,
+          status_batch: item.status_batch,
           expiry_date: item.expiry_date || '',
         })),
       );
@@ -369,8 +373,10 @@ export default function GRNDetail() {
                     {item.master_name && item.master_name !== item.item_name && <p className="text-xs text-gray-400">{item.master_name}</p>}
                     {item.notes && <p className="text-xs text-gray-500 italic dark:text-gray-400">Ket: {item.notes}</p>}
                     {item.batch_number && (
-                      <p className="text-xs text-gray-400">Batch: {item.batch_number}</p>
+                      <p className="text-xs text-gray-400">{item.status_batch ? 'Batch pemasok' : 'Batch'}: {item.batch_number}</p>
                     )}
+                    {item.batch_internal && <p className="text-xs text-gray-500 dark:text-gray-400">Batch internal: {item.batch_internal}</p>}
+                    {item.status_batch === 'menunggu' && <p className="text-xs text-amber-700 dark:text-amber-400">Terkunci, menunggu nomor batch internal dari QC</p>}
                     {item.expiry_date && (
                       <p className="text-xs text-gray-400">Exp: {item.expiry_date}</p>
                     )}

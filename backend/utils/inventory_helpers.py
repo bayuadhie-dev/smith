@@ -177,8 +177,11 @@ def record_inventory_transaction(
     from models import db
     from models.wms_advanced import InventoryTransaction
     from utils.helpers import generate_number
+    from utils.batch_internal import BOLEH_KELUAR, BatchError, menunggu, pesan_tunggu
     from utils.timezone import get_local_now
 
+    if direction == 'out' and menunggu(batch_number) and reference_type not in BOLEH_KELUAR:
+        raise BatchError(pesan_tunggu())
     txn = InventoryTransaction(
         # Satuan diambil dari master barangnya, bukan diminta ke pemanggil:
         # tidak ada satu pun dari 17 pemanggil yang mengisinya, sehingga

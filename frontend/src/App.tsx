@@ -218,6 +218,7 @@ const LaporanHarian = lazy(() => muat(() => import('./pages/Production/LaporanHa
 const IsiLaporanHarian = lazy(() => muat(() => import('./pages/Production/LaporanHarian/IsiLaporanHarian')))
 const TerimaBarangJadi = lazy(() => muat(() => import('./pages/Production/SpkBatch/TerimaBarangJadi')))
 const ReleaseBatch = lazy(() => muat(() => import('./pages/Production/SpkBatch/ReleaseBatch')))
+const BatchMasuk = lazy(() => muat(() => import('./pages/Quality/BatchMasuk')))
 const BatchStatusChange = lazy(() => muat(() => import('./pages/Quality/BatchStatusChange')))
 const QualityObjectiveProduction = lazy(() => muat(() => import('./pages/Quality/QualityObjectiveProduction')))
 const DowntimeAnalysis = lazy(() => muat(() => import('./pages/Quality/DowntimeAnalysis')))
@@ -730,6 +731,7 @@ function AppChildRoutes() {
                 <Route path="production/wo/:id/tutup" element={<TutupBatch />} />
                 <Route path="warehouse/terima-barang-jadi" element={<TerimaBarangJadi />} />
                 <Route path="quality/release-batch" element={<ReleaseBatch />} />
+                <Route path="quality/batch-masuk" element={<BatchMasuk />} />
                 <Route path="production/work-orders-monitoring" element={<WorkOrderMonitoring />} />
                 <Route path="production/breakdown-summary" element={<BreakdownSummary />} />
                 <Route path="production/work-orders/new" element={<WorkOrderForm />} />

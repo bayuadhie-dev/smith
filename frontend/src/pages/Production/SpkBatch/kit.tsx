@@ -63,7 +63,7 @@ export const TH = 'px-3 py-2.5 text-left text-xs font-medium text-gray-500 dark:
 export const TD = 'px-3 py-2.5 text-sm text-gray-800 dark:text-gray-200'
 export const ISI = 'w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 focus:border-primary-600 focus:outline-none focus:ring-1 focus:ring-primary-600 disabled:bg-gray-100 disabled:text-gray-500 dark:border-gray-600 dark:bg-gray-800 dark:text-white dark:disabled:bg-gray-900'
 
-export const Kotak = ({ judul, aksi, children }: { judul: string; aksi?: ReactNode; children: ReactNode }) => (
+export const Kotak = ({ judul, aksi, children }: { judul: ReactNode; aksi?: ReactNode; children: ReactNode }) => (
   <section className="fn-card overflow-hidden">
     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-gray-200/70 px-4 py-3 dark:border-gray-700/70">
       <h2 className="text-sm font-semibold text-gray-900 dark:text-white">{judul}</h2>

@@ -19,6 +19,7 @@ from datetime import datetime, date, timedelta
 from sqlalchemy import and_, or_, desc, asc, func
 from utils.timezone import get_local_now, get_local_today
 
+from utils import batch_internal
 purchasing_bp = Blueprint('purchasing', __name__)
 
 
@@ -1259,6 +1260,7 @@ def create_grn():
             db.session.add(grn_item)
 
             if location_id and stocked:
+                batch_number = batch_internal.tahan(grn_item, batch_number)
                 # Process inventory update
                 inv_query = Inventory.query.filter_by(location_id=location_id)
                 if product_id:
@@ -1272,16 +1274,10 @@ def create_grn():
                 inventory = inv_query.first()
                 
                 if not inventory:
-                    from utils.inventory_helpers import resolve_initial_stock_status
                     # Semua barang di master bertanda wajib persetujuan, jadi stok
                     # normalnya lahir karantina dan baru lepas saat GRN disetujui.
-                    # Selagi gerbang QC dimatikan, tidak ada yang akan melepasnya -
-                    # jadi lahirnya langsung tersedia.
-                    status_awal = 'available' if tanpa_persetujuan else resolve_initial_stock_status(
-                        'available',
-                        product=db.session.get(Product, product_id) if product_id else None,
-                        material=db.session.get(Material, material_id) if material_id else None,
-                    )
+                    # Since 2026-12-31 every line also waits for its internal batch from QC.
+                    status_awal = 'quarantine'
                     inventory = Inventory(
                         product_id=product_id,
                         material_id=material_id,
@@ -1289,6 +1285,7 @@ def create_grn():
                         quantity_on_hand=0,
                         quantity_available=0,
                         batch_number=batch_number,
+                        supplier_batch=grn_item.batch_pemasok,
                         stock_status=status_awal,
                         grn_id=grn.id
                     )
@@ -1389,7 +1386,7 @@ def create_grn():
                                 'account_id': debit_account_id,
                                 'debit': line_amount,
                                 'credit': 0,
-                                'description': f'Penerimaan barang GRN {grn_number} - {batch_number or ""}',
+                                'description': f'Penerimaan barang GRN {grn_number} - {grn_item.batch_pemasok or ""}',
                             })
                             total_gr_ir_amount += line_amount
                         except ValueError:
@@ -1468,8 +1465,9 @@ def create_grn():
             pass  # requeue is best-effort, never blocks GRN creation
 
         try:
-            from utils.notify_events import notify_grn_received
+            from utils.notify_events import notify_batch_menunggu, notify_grn_received
             notify_grn_received(grn)
+            notify_batch_menunggu(grn)
         except Exception:
             pass
         return jsonify({'message': 'GRN created', 'grn_id': grn.id, 'grn_number': grn_number}), 201
@@ -1620,7 +1618,10 @@ def get_grn(grn_id):
                 'display_qty': _display_qty(item)[0], 'display_uom': _display_qty(item)[1], 'display_factor': _display_qty(item)[2],
                 'entered_qty': float(item.entered_qty) if item.entered_qty is not None else None,
                 'entered_uom': item.entered_uom,
-                'batch_number': item.batch_number,
+                # Supplier batch, as typed at receipt; the internal one comes from QC.
+                'batch_number': batch_internal.batch_tampil(item),
+                'batch_internal': item.batch_number if item.status_batch == batch_internal.TERISI else None,
+                'status_batch': item.status_batch,
                 'lot_number': item.lot_number,
                 'production_date': item.production_date.isoformat() if item.production_date else None,
                 'expiry_date': item.expiry_date.isoformat() if item.expiry_date else None,
@@ -2100,6 +2101,8 @@ def approve_grn(grn_id):
         if grn.quality_status != 'failed':
             from models.warehouse import Inventory
             for inv in Inventory.query.filter_by(grn_id=grn.id, stock_status='quarantine').all():
+                if batch_internal.menunggu(inv.batch_number):
+                    continue
                 inv.stock_status = 'released' if inv.product_id else 'available'
                 inv.updated_at = get_local_now()
                 dilepas += 1
@@ -2217,13 +2220,16 @@ def _apply_rebatch(grn, spec):
     first = old[0]
     stocked = bool(first.location_id and (first.material_id or first.product_id))
 
+    baru = bool(first.status_batch)   # lines under the internal batch rule: the typed number is the supplier's
+
     def inv_row(batch, create=False, like=None):
         q = Inventory.query.filter_by(location_id=first.location_id, batch_number=(batch or None))
         q = q.filter_by(product_id=first.product_id) if first.product_id else q.filter_by(material_id=first.material_id)
         row = q.first()
         if not row and create:
             row = Inventory(product_id=first.product_id, material_id=first.material_id, location_id=first.location_id, batch_number=batch or None,
-                            quantity_on_hand=0, quantity_available=0, stock_status=(like.stock_status if like else 'available'), grn_id=grn.id)
+                            quantity_on_hand=0, quantity_available=0, grn_id=grn.id,
+                            stock_status='quarantine' if batch_internal.menunggu(batch) else (like.stock_status if like else 'available'))
             db.session.add(row)
         return row
 
@@ -2235,7 +2241,7 @@ def _apply_rebatch(grn, spec):
             if q <= 0:
                 continue
             if not row or float(row.quantity_on_hand or 0) < q - 0.005 or float(row.quantity_available or 0) < q - 0.005:
-                raise _RebatchError(f'Stok batch {o.batch_number or "(kosong)"} sudah terpakai atau dipindah, jadi pembagian batch tidak bisa diubah')
+                raise _RebatchError(f'Stok batch {batch_internal.batch_tampil(o) or "(kosong)"} sudah terpakai atau dipindah, jadi pembagian batch tidak bisa diubah')
             like = like or row
             row.quantity_on_hand = float(row.quantity_on_hand) - q
             row.quantity_available = float(row.quantity_available) - q
@@ -2252,7 +2258,16 @@ def _apply_rebatch(grn, spec):
                          production_date=first.production_date, expiry_date=first.expiry_date, notes=first.notes, item_name=first.item_name,
                          quantity_rejected=0)
             db.session.add(it)
-        it.batch_number = batch
+            if baru:
+                it.batch_number = None
+        if baru:
+            it.batch_pemasok = batch
+            if not it.batch_number:
+                it.quantity_received = it.quantity_accepted = qty
+                batch_internal.tahan(it, batch)
+            batch = it.batch_number
+        else:
+            it.batch_number = batch
         it.quantity_received = qty
         it.quantity_accepted = qty
         it.entered_qty = None
@@ -2262,6 +2277,8 @@ def _apply_rebatch(grn, spec):
             row = inv_row(batch, create=True, like=like)
             row.quantity_on_hand = float(row.quantity_on_hand or 0) + qty
             row.quantity_available = float(row.quantity_available or 0) + qty
+            if baru:
+                row.supplier_batch = it.batch_pemasok
     for o in old:
         if id(o) not in kept:
             db.session.delete(o)
@@ -2441,7 +2458,7 @@ def _tambah_item_saat_koreksi(grn, item_data, user_id):
     from models.finance import GlobalAccountDefault  # noqa: F401  (dipakai pemanggil)
     from utils.expiry_helper import isi_kedaluwarsa_stok
     from utils.finance_helpers import is_non_inventory_material, resolve_account
-    from utils.inventory_helpers import record_inventory_transaction, resolve_initial_stock_status
+    from utils.inventory_helpers import record_inventory_transaction
 
     product_id = item_data.get('product_id')
     material_id = item_data.get('material_id')
@@ -2460,7 +2477,6 @@ def _tambah_item_saat_koreksi(grn, item_data, user_id):
 
     barang = db.session.get(Material, material_id) if material_id else db.session.get(Product, product_id)
     batch_number = (item_data.get('batch_number') or None)
-    tanpa_persetujuan = grn_tanpa_persetujuan()
 
     grn_item = GRNItem(
         grn_id=grn.id,
@@ -2486,20 +2502,11 @@ def _tambah_item_saat_koreksi(grn, item_data, user_id):
     if jasa or not location_id:
         return grn_item, [], 0.0
 
-    q = Inventory.query.filter_by(location_id=location_id)
-    q = q.filter_by(product_id=product_id) if product_id else q.filter_by(material_id=material_id)
-    q = q.filter_by(batch_number=batch_number) if batch_number else q
-    stok = q.first()
-    if not stok:
-        status_awal = 'available' if tanpa_persetujuan else resolve_initial_stock_status(
-            'available',
-            product=barang if product_id else None,
-            material=barang if material_id else None,
-        )
-        stok = Inventory(product_id=product_id, material_id=material_id, location_id=location_id,
-                         quantity_on_hand=0, quantity_available=0, batch_number=batch_number,
-                         stock_status=status_awal, grn_id=grn.id)
-        db.session.add(stok)
+    batch_number = batch_internal.tahan(grn_item, batch_number)
+    stok = Inventory(product_id=product_id, material_id=material_id, location_id=location_id,
+                     quantity_on_hand=0, quantity_available=0, batch_number=batch_number,
+                     supplier_batch=grn_item.batch_pemasok, stock_status='quarantine', grn_id=grn.id)
+    db.session.add(stok)
     stok.quantity_on_hand = float(stok.quantity_on_hand or 0) + diterima_baik
     stok.quantity_available = float(stok.quantity_available or 0) + diterima_baik
     stok.updated_at = get_local_now()
@@ -2537,7 +2544,7 @@ def _tambah_item_saat_koreksi(grn, item_data, user_id):
         return grn_item, [], 0.0
     return grn_item, [{
         'account_id': akun, 'debit': nilai, 'credit': 0,
-        'description': f'Barang tambahan GRN {grn.grn_number} - {batch_number or ""}',
+        'description': f'Barang tambahan GRN {grn.grn_number} - {grn_item.batch_pemasok or ""}',
     }], nilai
 
 
@@ -2705,7 +2712,7 @@ def update_grn(grn_id):
                     if locked and f in stock_fields:
                         continue
                     if f in item_data:
-                        setattr(grn_item, f, item_data[f])
+                        setattr(grn_item, 'batch_pemasok' if f == 'batch_number' and grn_item.status_batch else f, item_data[f])
                 # The quantity as typed follows a corrected one, or its unit factor drifts.
                 if grn_item.entered_qty and lama > 0 and float(grn_item.quantity_received or 0) != lama:
                     grn_item.entered_qty = round(float(grn_item.entered_qty) * float(grn_item.quantity_received or 0) / lama, 3)

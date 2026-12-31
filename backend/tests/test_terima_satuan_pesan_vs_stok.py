@@ -178,6 +178,8 @@ def test_harga_ikut_berpindah_antar_gudang(client, auth_headers, db_session, rol
     po, po_item, _ = po_rol
     asal = _lokasi(db_session)
     _terima(client, auth_headers, po, po_item, rol, asal, qty_stok=240000, entered=30)
+    from tests.test_batch_internal import isi_semua
+    isi_semua(client, auth_headers)
 
     zt = WarehouseZone(code='ROL-PROD', name='Area Produksi Roll', zone_type='production',
                        material_type='raw_materials', capacity=0, capacity_uom='PCS',

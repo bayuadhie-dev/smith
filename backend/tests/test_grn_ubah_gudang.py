@@ -112,6 +112,10 @@ def test_persetujuan_grn_melepas_stok_dari_karantina(client, auth_headers, db_se
     grn.quality_status = 'passed'
     grn.status = 'inspected'
     db_session.commit()
+    from tests.test_batch_internal import isi_semua
+    isi_semua(client, auth_headers)
+    db_session.refresh(inv)
+    assert inv.stock_status == 'quarantine'      # numbered by QC, but the receipt is not approved yet
 
     r = client.post(f'/api/purchasing/grn/{grn.id}/approve', headers=auth_headers)
     assert r.status_code == 200, r.get_json()

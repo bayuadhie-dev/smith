@@ -1003,6 +1003,8 @@ def get_incoming_materials_for_qc():
     try:
         from models.purchasing import PurchaseOrder, PurchaseOrderItem, GoodsReceivedNote, GRNItem
         
+        from utils.batch_internal import batch_tampil
+
         status = request.args.get('status', 'pending')
         
         # Get goods receipts that need QC
@@ -1071,7 +1073,7 @@ def get_incoming_materials_for_qc():
                     'material_id': item.material_id,
                     'material_code': item_code,
                     'material_name': item_name,
-                    'batch_number': item.batch_number,
+                    'batch_number': batch_tampil(item),
                     'quantity': float(item.quantity_received or 0),
                     'uom': item.uom or 'pcs',
                     'received_date': gr.receipt_date.isoformat() if gr.receipt_date else None,

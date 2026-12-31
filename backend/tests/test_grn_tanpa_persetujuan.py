@@ -87,7 +87,10 @@ def test_saklar_nyala_penerimaan_langsung_disetujui_dan_stok_langsung_tersedia(
     assert g.status == 'approved'
     assert g.approved_at is not None and g.approved_by is not None
     assert g.quality_status is None                   # tidak mengaku lulus QC - tidak ada yang memeriksa
-    assert _status_stok(siap) == ['available']          # tidak lewat karantina
+    assert _status_stok(siap) == ['quarantine']         # since 2026-12-31 it waits for its batch number
+    from tests.test_batch_internal import isi_semua
+    isi_semua(client, auth_headers)
+    assert _status_stok(siap) == ['available']
     # Alasannya TIDAK lagi dititipkan ke kolom Catatan (diminta 2026-12-01):
     # kalimat yang sama terulang di tiap dokumen sampai catatan asli dari gudang
     # tenggelam. Jejaknya cukup dari approved_at yang sama dengan waktu dokumen

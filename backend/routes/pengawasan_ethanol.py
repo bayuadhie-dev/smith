@@ -183,9 +183,16 @@ def susun_data(dari, sampai):
             'saldo': round(saldo, 2),
         })
 
+    # The card keeps showing the supplier's batch, as before QC gave internal numbers.
+    from models.purchasing import GRNItem
+    pemasok_batch = {g.batch_number: g.batch_pemasok for g in GRNItem.query.filter(
+        GRNItem.material_id == bahan.id, GRNItem.status_batch.isnot(None)).all()}
+    for m in mutasi:
+        m['batch'] = pemasok_batch.get(m['batch'], m['batch'])
+
     saldo_awal = round(saldo - sum(m['masuk'] - m['keluar'] for m in mutasi), 2)
     stok = [{
-        'batch': i.batch_number,
+        'batch': pemasok_batch.get(i.batch_number, i.batch_number),
         'jumlah': round(float(i.quantity_on_hand or 0), 2),
         'tersedia': round(float(i.quantity_available or 0), 2),
         'status': i.stock_status,

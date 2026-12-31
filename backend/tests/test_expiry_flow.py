@@ -76,7 +76,7 @@ def test_penerimaan_barang_menurunkan_kedaluwarsa_ke_stok(client, auth_headers, 
                    'location_id': lok.id}],
     })
     assert r.status_code in (200, 201), r.get_json()
-    inv = Inventory.query.filter_by(material_id=test_material.id, batch_number='B-EXP-1').first()
+    inv = Inventory.query.filter_by(material_id=test_material.id, supplier_batch='B-EXP-1').first()
     assert inv is not None, 'stok harus terbentuk dari penerimaan'
     assert inv.expiry_date.isoformat() == kedaluwarsa
 

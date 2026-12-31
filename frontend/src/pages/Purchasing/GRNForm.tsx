@@ -652,8 +652,8 @@ export default function GRNForm() {
                           <td className="py-2 pr-3">
                             {!needsWarehouse(r) ? <div className="text-xs text-gray-400">-</div>
                               : (
-                                <button type="button" data-col="batch" onClick={() => openBatch(i)} className="input-field w-full text-left truncate" title={r.batch_number || 'Isi nomor batch'}>
-                                  {parseBatches(r.batch_number).length === 0 ? <span className="text-gray-400">Isi batch</span>
+                                <button type="button" data-col="batch" onClick={() => openBatch(i)} className="input-field w-full text-left truncate" title={r.batch_number || 'Nomor batch pemasok, boleh kosong'}>
+                                  {parseBatches(r.batch_number).length === 0 ? <span className="text-gray-400">Opsional</span>
                                     : parseBatches(r.batch_number).length === 1 ? r.batch_number
                                     : `${parseBatches(r.batch_number).length} batch`}
                                 </button>
@@ -722,12 +722,12 @@ export default function GRNForm() {
         return (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={() => setBatchEdit(null)}>
             <div className="w-full max-w-lg rounded-lg bg-white p-5 shadow-xl dark:bg-gray-800 max-h-[90vh] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
-              <h3 className="text-base font-semibold text-gray-900 dark:text-white">Nomor batch</h3>
-              <p className="mb-3 text-xs text-gray-500 dark:text-gray-400">{r.name}. Satu baris per batch. Kalau lebih dari satu, isi jumlah tiap batch; totalnya harus {num(r.qty).toLocaleString('id-ID')} {r.uom}.</p>
+              <h3 className="text-base font-semibold text-gray-900 dark:text-white">Nomor batch pemasok</h3>
+              <p className="mb-3 text-xs text-gray-500 dark:text-gray-400">{r.name}. Boleh kosong. Nomor batch internal diisi QC setelah barang diterima. Satu baris per batch. Kalau lebih dari satu, isi jumlah tiap batch; totalnya harus {num(r.qty).toLocaleString('id-ID')} {r.uom}.</p>
               <div className="max-h-80 space-y-2 overflow-y-auto">
                 {batchEdit.list.map((b, k) => (
                   <div key={k} className="flex items-center gap-2">
-                    <input autoFocus={k === batchEdit.list.length - 1} className="input-field flex-1" value={b.batch} placeholder="No. batch" onChange={(e) => setItem(k, { batch: e.target.value })} />
+                    <input autoFocus={k === batchEdit.list.length - 1} className="input-field flex-1" value={b.batch} placeholder="No. batch pemasok" onChange={(e) => setItem(k, { batch: e.target.value })} />
                     {multi && <NumberInput className="input-field w-32 text-right" value={b.qty as any} onChange={(e: any) => setItem(k, { qty: e.target.value })} />}
                     {multi && <button type="button" className="text-xs text-red-600 hover:underline dark:text-red-400" onClick={() => setBatchEdit({ ...batchEdit, list: batchEdit.list.filter((_, idx) => idx !== k) })}>Hapus</button>}
                   </div>

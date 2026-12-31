@@ -66,6 +66,7 @@ const routeLabels: Record<string, string> = {
   hasil: 'Isi Hasil',
   tutup: 'Tutup Batch',
   'terima-barang-jadi': 'Terima Barang Jadi',
+  'batch-masuk': 'Batch Barang Masuk',
   'release-batch': 'Release Barang Jadi',
   'scheduling': 'Jadwal Mingguan',
   'mrp': 'MRP',

@@ -62,8 +62,8 @@ def test_barang_tambahan_menambah_stok_sungguhan(client, db_session, penerimaan,
     assert r.status_code == 200, r.get_json()
     baris = GRNItem.query.filter_by(grn_id=grn.id, material_id=bahan_b.id).first()
     assert baris is not None and float(baris.quantity_accepted) == 250
-    stok = Inventory.query.filter_by(material_id=bahan_b.id, batch_number='B-002').first()
-    assert stok is not None and float(stok.quantity_on_hand) == 250
+    stok = Inventory.query.filter_by(material_id=bahan_b.id, supplier_batch='B-002').first()
+    assert stok is not None and float(stok.quantity_on_hand) == 250 and stok.stock_status == 'quarantine'
     mutasi = InventoryTransaction.query.filter_by(reference_number='BPB-KRS-001',
                                                   material_id=bahan_b.id).first()
     assert mutasi is not None and mutasi.direction == 'in'

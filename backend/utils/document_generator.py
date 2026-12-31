@@ -938,6 +938,7 @@ def generate_grn_document(grn_id, user_id, detail=False):
         return f'{n:,.3f}'.rstrip('0').rstrip('.').replace(',', '_').replace('.', ',').replace('_', '.')
 
     from routes.purchasing import _display_qty
+    from utils.batch_internal import batch_tampil
     groups = {}
     for it in grn.items:
         key = it.po_item_id or (it.material_id, it.product_id, name_of(it))
@@ -948,10 +949,10 @@ def generate_grn_document(grn_id, user_id, detail=False):
             for it in items:
                 n += 1
                 dq, du, _f = _display_qty(it)
-                rows.append({'no': n, 'item_name': name_of(it), 'uom': du, 'qty': dq, 'batch_text': it.batch_number or '-'})
+                rows.append({'no': n, 'item_name': name_of(it), 'uom': du, 'qty': dq, 'batch_text': batch_tampil(it) or '-'})
         else:
             n += 1
-            batches = [b for b in dict.fromkeys(i.batch_number for i in items) if b]
+            batches = [b for b in dict.fromkeys(batch_tampil(i) for i in items) if b]
             disp = [_display_qty(i) for i in items]
             same = len({d[1] for d in disp}) == 1
             rows.append({'no': n, 'item_name': name_of(items[0]), 'uom': disp[0][1] if same else items[0].uom,

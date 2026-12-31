@@ -21,7 +21,7 @@ def test_create_grn_saves_lot_dates_notes_and_updates_stock(client, auth_headers
     assert r.status_code == 201, r.get_json()
     gi = GRNItem.query.filter_by(po_item_id=poi.id).first()
     assert gi.lot_number == 'LOT-9' and str(gi.production_date) == '2026-10-01' and str(gi.expiry_date) == '2027-10-01' and gi.notes == 'kemasan penyok'
-    inv = Inventory.query.filter_by(location_id=main_location.id, material_id=test_material.id, batch_number='B-GF-1').first()
+    inv = Inventory.query.filter_by(location_id=main_location.id, material_id=test_material.id, supplier_batch='B-GF-1').first()
     assert float(inv.quantity_on_hand) == 60
     db_session.refresh(poi)
     assert float(poi.quantity_received) == 60

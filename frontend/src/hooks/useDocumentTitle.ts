@@ -14,6 +14,7 @@ const ROUTE_TITLES: Record<string, string> = {
   '/app/production/spk': 'SPK',
   '/app/production/wo': 'WO dan Batch',
   '/app/warehouse/terima-barang-jadi': 'Terima Barang Jadi',
+  '/app/quality/batch-masuk': 'Batch Barang Masuk',
   '/app/quality/release-batch': 'Release Barang Jadi',
   '/app/production/input': 'Input Produksi',
   '/app/production/daily-controller': 'Daily Controller',

@@ -265,3 +265,16 @@ def notify_pending_async(workflow_id):
         with app.app_context():
             notify_workflow_pending(workflow_id)
     threading.Thread(target=run, daemon=True).start()
+
+
+def notify_batch_menunggu(grn):
+    """QC knows that received goods are on hold until their internal batch number is filled in."""
+    try:
+        from utils.batch_internal import MENUNGGU
+        n = sum(1 for i in grn.items if i.status_batch == MENUNGGU)
+        if n:
+            _notify([u.id for u in users_with_permission('quality.edit')], f'Isi nomor batch: {grn.grn_number}',
+                    f'{n} barang dari penerimaan {grn.grn_number} belum bisa dipakai sampai nomor batch internalnya diisi.',
+                    url='/app/quality/batch-masuk', ref_type='grn', ref_id=grn.id, kind='warning', event_key='grn_received')
+    except Exception:
+        db.session.rollback()
