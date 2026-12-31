@@ -432,7 +432,7 @@ const WorkOrderDetail = lazy(() => muat(() => import('./pages/Production/WorkOrd
 const Settings = lazy(() => muat(() => import('./pages/Settings/Settings')))
 const AdvancedSystemConfig = lazy(() => muat(() => import('./pages/Settings/AdvancedSystemConfig')))
 const AksesGrup = lazy(() => muat(() => import('./pages/Settings/AksesGrup')))
-const UserRoleManagement = lazy(() => muat(() => import('./pages/Settings/UserRoleManagement')))
+const Pengguna = lazy(() => muat(() => import('./pages/Settings/Pengguna')))
 const AuditTrail = lazy(() => muat(() => import('./pages/Settings/AuditTrail')))
 const BackupRestore = lazy(() => muat(() => import('./pages/Settings/BackupRestore')))
 const EmailSettings = lazy(() => muat(() => import('./pages/Settings/EmailSettings')))
@@ -1108,7 +1108,8 @@ function AppChildRoutes() {
                 {/* Settings - Admin Only */}
                 <Route path="settings" element={<AdminRoute><Settings /></AdminRoute>} />
                 <Route path="settings/system-config" element={<AdminRoute><AdvancedSystemConfig /></AdminRoute>} />
-                <Route path="settings/user-roles" element={<AdminRoute><UserRoleManagement /></AdminRoute>} />
+                <Route path="settings/pengguna" element={<AdminRoute><Pengguna /></AdminRoute>} />
+                <Route path="settings/user-roles" element={<Navigate to="/app/settings/pengguna" replace />} />
                 <Route path="settings/audit-trail" element={<AdminRoute><AuditTrail /></AdminRoute>} />
                 <Route path="settings/backup-restore" element={<AdminRoute><BackupRestore /></AdminRoute>} />
                 <Route path="settings/email" element={<AdminRoute><EmailSettings /></AdminRoute>} />

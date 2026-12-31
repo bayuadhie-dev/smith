@@ -314,7 +314,7 @@ def register():
                     message=f'{new_user.full_name} (@{new_user.username}) mendaftar dan menunggu persetujuan Anda.',
                     category='system',
                     notification_type='info',
-                    action_url='/app/settings/user-roles',
+                    action_url='/app/settings/pengguna?status=nonaktif',
                     reference_type='user_registration',
                     reference_id=new_user.id,
                 )

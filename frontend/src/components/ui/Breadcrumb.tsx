@@ -139,7 +139,7 @@ const routeLabels: Record<string, string> = {
   'tv-display': 'Layar TV',
   'documents': 'Dokumen',
   'settings': 'Pengaturan',
-  'user-roles': 'Pengguna & Peran',
+  pengguna: 'Pengguna',
   'akses-grup': 'Akses Grup',
   'audit-trail': 'Jejak Audit',
   'backup-restore': 'Cadangkan & Pulihkan',

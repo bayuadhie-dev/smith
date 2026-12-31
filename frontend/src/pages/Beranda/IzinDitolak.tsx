@@ -72,7 +72,7 @@ export default function IzinDitolak() {
                       <td className="whitespace-nowrap px-3 py-2 text-xs">{new Date(d.terakhir).toLocaleString('id-ID', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}</td>
                       <td className="whitespace-nowrap px-3 py-2 text-xs">
                         {d.sudah_beres ? 'Izinnya sudah ada' : d.izin.length > 0
-                          ? <Link to="/app/settings/user-roles" className="text-primary-700 hover:underline dark:text-primary-300">Atur peran</Link>
+                          ? <Link to="/app/settings/akses-grup" className="text-primary-700 hover:underline dark:text-primary-300">Atur Akses Grup</Link>
                           : 'Bukan soal peran'}
                       </td>
                     </tr>

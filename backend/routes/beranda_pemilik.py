@@ -195,7 +195,7 @@ def _lubang_data():
     tanpa_peran = [u for u in tanpa_peran if not u.is_super_admin and not getattr(u, 'roles', None)]
     if tanpa_peran:
         hasil.append({'judul': 'Pengguna tanpa peran', 'jumlah': len(tanpa_peran),
-                      'dari': pengguna_aktif, 'tautan': '/app/settings/user-roles',
+                      'dari': pengguna_aktif, 'tautan': '/app/settings/pengguna',
                       'kenapa': 'Bisa masuk tapi hampir semua menu tertutup.',
                       'contoh': [u.username for u in tanpa_peran[:5]],
                       'semua': [{'kode': u.username, 'nama': u.full_name or ''} for u in tanpa_peran]})

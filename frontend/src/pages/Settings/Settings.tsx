@@ -32,15 +32,9 @@ import {
   useGetCompanyProfileQuery,
   useUpdateCompanyProfileMutation,
   useUploadCompanyLogoMutation,
-  useGetUsersQuery,
-  useCreateUserMutation,
-  useUpdateUserMutation,
-  useDeleteUserMutation,
   useCreateBackupMutation,
   useUpdateSessionTimeoutMutation
 } from '../../services/api';
-import { useGetRolesQuery } from '../../services/userManagementApi';
-import UserModal from '../../components/Settings/UserModal';
 import { useUrlState } from '../../hooks/useUrlState';
 import { useBreadcrumbTrail } from '../../components/ui/BreadcrumbTrail';
 import { getApiURL } from '../../utils/apiConfig'
@@ -49,29 +43,19 @@ interface SettingsTab {
   id: string;
   name: string;
   icon: React.ComponentType<{ className?: string }>;
+  /** Punya halaman sendiri, bukan tab di sini. */
+  tautan?: string;
 }
 
 const Settings: React.FC = () => {
   const { t } = useLanguage();
 
   const navigate = useNavigate();
-  const [activeTab, setActiveTab] = useUrlState<string>('tab', 'company', ['company', 'system', 'users', 'security', 'backup', 'notifications', 'email', 'import', 'advanced', 'integration', 'account-preferences']);
-  useBreadcrumbTrail(activeTab === 'company' ? [] : [{ label: ({ 'company': 'Profil Perusahaan', 'system': 'Sistem', 'users': 'Manajemen Pengguna', 'security': 'Keamanan', 'backup': 'Backup & Restore', 'notifications': 'Notifikasi', 'email': 'Pengaturan Email', 'import': 'Impor Data', 'advanced': 'Pengaturan Lanjutan', 'integration': 'Integrasi', 'account-preferences': 'Preferensi Akun' } as Record<string, string>)[activeTab] }]);
+  const [activeTab, setActiveTab] = useUrlState<string>('tab', 'company', ['company', 'system', 'security', 'backup', 'notifications', 'email', 'import', 'advanced', 'integration', 'account-preferences']);
+  useBreadcrumbTrail(activeTab === 'company' ? [] : [{ label: ({ 'company': 'Profil Perusahaan', 'system': 'Sistem', 'security': 'Keamanan', 'backup': 'Backup & Restore', 'notifications': 'Notifikasi', 'email': 'Pengaturan Email', 'import': 'Impor Data', 'advanced': 'Pengaturan Lanjutan', 'integration': 'Integrasi', 'account-preferences': 'Preferensi Akun' } as Record<string, string>)[activeTab] }]);
   const [sessionTimeout, setSessionTimeout] = useState(60);
   const [isLoading, setIsLoading] = useState(false);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
-
-  // User Management State
-  const [showUserModal, setShowUserModal] = useState(false);
-  const [editingUser, setEditingUser] = useState<any>(null);
-  const [userForm, setUserForm] = useState({
-    username: '',
-    email: '',
-    full_name: '',
-    password: '',
-    is_active: true,
-    is_admin: false
-  });
 
   // API Hooks - with error handling
   const { data: systemSettings, isLoading: systemLoading, error: systemError } = useGetSystemSettingsQuery(undefined, {
@@ -80,16 +64,10 @@ const Settings: React.FC = () => {
   const { data: companyData, isLoading: companyLoading, error: companyError } = useGetCompanyProfileQuery(undefined, {
     skip: false
   });
-  const { data: usersData, isLoading: usersLoading, error: usersError } = useGetUsersQuery(undefined, {
-    skip: false
-  });
   
   const [updateSystemSettings] = useUpdateSystemSettingsMutation();
   const [updateCompanyProfile] = useUpdateCompanyProfileMutation();
   const [uploadCompanyLogo] = useUploadCompanyLogoMutation();
-  const [createUser] = useCreateUserMutation();
-  const [updateUser] = useUpdateUserMutation();
-  const [deleteUser] = useDeleteUserMutation();
   const [createBackup] = useCreateBackupMutation();
   const [updateSessionTimeout] = useUpdateSessionTimeoutMutation();
 
@@ -208,7 +186,8 @@ const Settings: React.FC = () => {
   const tabs: SettingsTab[] = [
     { id: 'company', name: t('settings.company_profile'), icon: BuildingOfficeIcon },
     { id: 'system', name: t('settings.system_settings'), icon: CogIcon },
-    { id: 'users', name: t('settings.user_management'), icon: UsersIcon },
+    { id: 'pengguna', name: 'Pengguna', icon: UsersIcon, tautan: '/app/settings/pengguna' },
+    { id: 'akses-grup', name: 'Akses Grup', icon: KeyIcon, tautan: '/app/settings/akses-grup' },
     { id: 'security', name: t('settings.security'), icon: ShieldCheckIcon },
     { id: 'backup', name: t('settings.backup_restore'), icon: DocumentArrowDownIcon },
     { id: 'notifications', name: t('settings.notifications'), icon: BellIcon },
@@ -653,130 +632,9 @@ const Settings: React.FC = () => {
     showMessage('success', 'Test notifications sent to notification center!');
   };
 
-  // User Management Functions
-  const openAddUserModal = () => {
-    setEditingUser(null);
-    setUserForm({
-      username: '',
-      email: '',
-      full_name: '',
-      password: '',
-      is_active: true,
-      is_admin: false
-    });
-    setShowUserModal(true);
-  };
-
-  const openEditUserModal = (user: any) => {
-    setEditingUser(user);
-    setUserForm({
-      username: user.username,
-      email: user.email,
-      full_name: user.full_name,
-      password: '', // Don't pre-fill password
-      is_active: user.is_active,
-      is_admin: user.is_admin
-    });
-    setShowUserModal(true);
-  };
-
-  const handleUserFormChange = (field: string, value: string | boolean) => {
-    setUserForm(prev => ({ ...prev, [field]: value }));
-  };
-
-  const handleSaveUser = async () => {
-    try {
-      setIsLoading(true);
-      
-      if (editingUser) {
-        // Update existing user
-        const updateData: any = {
-          id: editingUser.id,
-          username: userForm.username,
-          email: userForm.email,
-          full_name: userForm.full_name,
-          is_active: userForm.is_active,
-          is_admin: userForm.is_admin
-        };
-        
-        // Only include password if provided
-        if (userForm.password.trim()) {
-          updateData.password = userForm.password;
-        }
-        
-        await updateUser(updateData).unwrap();
-        showMessage('success', 'User updated successfully!');
-      } else {
-        // Create new user
-        if (!userForm.password.trim()) {
-          showMessage('error', 'Password is required for new users');
-          return;
-        }
-        
-        await createUser(userForm).unwrap();
-        showMessage('success', 'User created successfully!');
-      }
-      
-      setShowUserModal(false);
-    } catch (error: any) {
-      showMessage('error', `Failed to save user: ${error.data?.error || error.message}`);
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const handleDeactivateUser = async (userId: number, userName: string) => {
-    if (!(await confirmDialog(`Yakin ingin menonaktifkan user "${userName}"?\n\nUser akan di-deactivate dan tidak bisa login, tapi data tetap tersimpan.`))) {
-      return;
-    }
-    
-    try {
-      setIsLoading(true);
-      await deleteUser(userId).unwrap();
-      showMessage('success', 'User berhasil dinonaktifkan!');
-    } catch (error: any) {
-      showMessage('error', `Gagal menonaktifkan user: ${error.data?.error || error.message}`);
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const handlePermanentDeleteUser = async (userId: number, userName: string) => {
-    // Double confirmation for permanent delete
-    const firstConfirm = await confirmDialog(
-      `⚠️ PERINGATAN: Hapus Permanen!\n\n` +
-      `Anda akan menghapus user "${userName}" secara PERMANEN.\n\n` +
-      `Tindakan ini TIDAK DAPAT DIBATALKAN!\n\n` +
-      `Klik OK untuk melanjutkan.`
-    );
-
-    if (!firstConfirm) return;
-
-    const secondConfirm = await confirmDialog(
-      `🚨 KONFIRMASI TERAKHIR\n\n` +
-      `Ketik OK untuk menghapus "${userName}" secara permanen.\n\n` +
-      `Semua data user akan dihapus dari sistem.`
-    );
-    
-    if (!secondConfirm) return;
-    
-    try {
-      setIsLoading(true);
-      // Call permanent delete endpoint
-      await axiosInstance.delete(`/api/settings/users/${userId}/permanent`);
-      showMessage('success', `User "${userName}" berhasil dihapus permanen!`);
-      // Refresh user list
-      window.location.reload();
-    } catch (error: any) {
-      showMessage('error', `Gagal menghapus user: ${error.response?.data?.error || error.message}`);
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
   const renderTabContent = () => {
     // Show error state if API calls failed
-    if (systemError || companyError || usersError) {
+    if (systemError || companyError) {
       return (
         <div className="text-center py-8">
           <div className="bg-red-50 border border-red-200 rounded-lg p-4 dark:bg-red-900/20 dark:border-red-800">
@@ -799,18 +657,13 @@ const Settings: React.FC = () => {
                 Company Profile Error: {JSON.stringify(companyError)}
               </div>
             )}
-            {usersError && (
-              <div className="mt-2 p-2 bg-red-100 rounded text-xs text-red-700 dark:bg-red-900/30 dark:text-red-300">
-                UsersIcon Error: {JSON.stringify(usersError)}
-              </div>
-            )}
           </div>
         </div>
       );
     }
 
     // Show loading state
-    if (systemLoading || companyLoading || usersLoading) {
+    if (systemLoading || companyLoading) {
       return (
         <div className="text-center py-8">
           <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary-600 mx-auto"></div>
@@ -1252,126 +1105,6 @@ const Settings: React.FC = () => {
           </div>
         );
 
-      case 'users':
-        return (
-          <div className="space-y-6">
-            <div className="flex justify-between items-center">
-              <h3 className="text-lg font-semibold">Manajemen Pengguna</h3>
-              <div className="flex space-x-3 flex-wrap">
-                <button
-                  onClick={() => navigate('/app/settings/user-roles')}
-                  className="bg-purple-600 text-white px-4 py-2 rounded-lg hover:bg-purple-700 flex items-center"
-                >
-                  <KeyIcon className="h-4 w-4 mr-2" />
-                  Kelola peran
-                </button>
-                <button 
-                  onClick={openAddUserModal}
-                  className="bg-primary-600 text-white px-4 py-2 rounded-lg hover:bg-primary-700"
-                >
-                  Tambah pengguna
-                </button>
-              </div>
-            </div>
-
-            {/* Role Management Info Card */}
-            <div className="bg-purple-50 dark:bg-purple-900 border border-purple-200 dark:border-purple-700 rounded-lg p-4">
-              <div className="flex items-center">
-                <KeyIcon className="h-5 w-5 text-purple-600 mr-2 dark:text-purple-400" />
-                <h4 className="text-sm font-medium text-purple-900 dark:text-purple-100">Pengaturan peran lengkap</h4>
-              </div>
-              <p className="text-sm text-purple-800 dark:text-purple-200 mt-1">
-                Untuk mengatur peran dan hak akses secara rinci, buka <button onClick={() => navigate('/app/settings/user-roles')} className="underline font-medium hover:text-purple-600">halaman Pengguna &amp; Peran</button>.
-              </p>
-            </div>
-            <div className="bg-white border rounded-lg overflow-hidden dark:bg-gray-800">
-              <div className="overflow-x-auto">
-                <table className="w-full">
-                  <thead className="bg-gray-50 dark:bg-gray-900">
-                    <tr>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase dark:text-gray-400">{t('common.name')}</th>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase dark:text-gray-400">Email</th>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase dark:text-gray-400">Peran</th>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase dark:text-gray-400">{t('common.status')}</th>
-                      <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase dark:text-gray-400">{t('common.actions')}</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
-                    {usersData?.users?.length > 0 ? (
-                      usersData.users.map((user: any) => (
-                        <tr key={user.id} className="hover:bg-gray-50 dark:bg-gray-900 dark:hover:bg-gray-700">
-                          <td className="px-6 py-4">
-                            <div>
-                              <div className="font-medium">{user.full_name}</div>
-                              <div className="text-sm text-gray-500 dark:text-gray-400">@{user.username}</div>
-                            </div>
-                          </td>
-                          <td className="px-6 py-4 text-sm">{user.email}</td>
-                          <td className="px-6 py-4">
-                            <span className={`px-2 py-1 rounded-full text-xs ${
-                              user.is_admin 
-                                ? 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-300' 
-                                : 'bg-blue-100 text-blue-800 dark:bg-blue-900/30 dark:text-blue-300'
-                            }`}>
-                              {user.is_admin ? 'Admin' : 'User'}
-                            </span>
-                          </td>
-                          <td className="px-6 py-4">
-                            <span className={`px-2 py-1 rounded-full text-xs ${
-                              user.is_active 
-                                ? 'bg-green-100 text-green-800 dark:bg-green-900/30 dark:text-green-300' 
-                                : 'bg-red-100 text-red-800 dark:bg-red-900/30 dark:text-red-300'
-                            }`}>
-                              {user.is_active ? 'Aktif' : 'Nonaktif'}
-                            </span>
-                          </td>
-                          <td className="px-6 py-4 text-sm">
-                            <div className="flex items-center gap-2 flex-wrap">
-                              <button 
-                                onClick={() => openEditUserModal(user)}
-                                className="text-blue-600 hover:text-blue-800 font-medium dark:text-blue-400"
-                                title="Ubah pengguna"
-                              >
-                                Ubah
-                              </button>
-                              <span className="text-gray-300">|</span>
-                              {user.is_active ? (
-                                <button 
-                                  onClick={() => handleDeactivateUser(user.id, user.username)}
-                                  className="text-yellow-600 hover:text-yellow-800 font-medium dark:text-yellow-400"
-                                  title="Nonaktifkan user (data tetap tersimpan)"
-                                >
-                                  Nonaktifkan
-                                </button>
-                              ) : (
-                                <span className="text-gray-400 text-xs">Nonaktif</span>
-                              )}
-                              <span className="text-gray-300">|</span>
-                              <button 
-                                onClick={() => handlePermanentDeleteUser(user.id, user.username)}
-                                className="text-red-600 hover:text-red-800 font-medium dark:text-red-400"
-                                title="Hapus permanen (tidak dapat dikembalikan)"
-                              >
-                                Hapus
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      ))
-                    ) : (
-                      <tr>
-                        <td colSpan={5} className="px-6 py-8 text-center text-gray-500 dark:text-gray-400">
-                          Belum ada pengguna.
-                        </td>
-                      </tr>
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </div>
-        );
-
       case 'security':
         return (
           <div className="space-y-6">
@@ -1628,7 +1361,7 @@ const Settings: React.FC = () => {
               return (
                 <button
                   key={tab.id}
-                  onClick={() => setActiveTab(tab.id)}
+                  onClick={() => (tab.tautan ? navigate(tab.tautan) : setActiveTab(tab.id))}
                   className={`w-full text-left px-4 py-3 rounded-lg flex items-center ${
                     activeTab === tab.id
                       ? 'bg-primary-100 text-primary-700 border-l-4 border-primary-600 dark:bg-primary-900/30 dark:text-primary-300'
@@ -1657,7 +1390,7 @@ const Settings: React.FC = () => {
               </button>
               <button
                 onClick={saveSettings}
-                disabled={isLoading || (activeTab === 'backup') || (activeTab === 'notifications') || (activeTab === 'users') || (activeTab === 'email') || (activeTab === 'kpi')}
+                disabled={isLoading || (activeTab === 'backup') || (activeTab === 'notifications') || (activeTab === 'email') || (activeTab === 'kpi')}
                 className="px-6 py-2 bg-primary-600 text-white rounded-lg hover:bg-primary-700 disabled:opacity-50"
               >
                 {isLoading ? [t('common.loading')] : t('settings.save_changes')}
@@ -1667,16 +1400,6 @@ const Settings: React.FC = () => {
         </div>
       </div>
 
-      {/* User Modal */}
-      <UserModal
-        isOpen={showUserModal}
-        onClose={() => {
-          setShowUserModal(false);
-          setEditingUser(null);
-        }}
-        user={editingUser}
-        roles={useGetRolesQuery().data?.roles || []}
-      />
     </div>
   );
 };

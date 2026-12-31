@@ -333,6 +333,10 @@ def get_users():
                 'full_name': u.full_name,
                 'is_active': u.is_active,
                 'is_admin': u.is_admin,
+                'is_super_admin': u.is_super_admin,
+                'phone': u.phone,
+                'department': u.department,
+                'position': u.position,
                 'last_login': u.last_login.isoformat() if u.last_login else None,
                 'created_at': u.created_at.isoformat(),
                 'roles': [{
@@ -447,10 +451,10 @@ def create_user():
         
         # Check if user exists
         if User.query.filter_by(username=data['username']).first():
-            return jsonify(error_response('api.error', error_code=409)), 409
+            return jsonify({'error': 'Username sudah dipakai'}), 409
         
         if User.query.filter_by(email=data['email']).first():
-            return jsonify(error_response('api.error', error_code=409)), 409
+            return jsonify({'error': 'Email sudah dipakai'}), 409
         
         # Create new user
         new_user = User(
@@ -520,19 +524,25 @@ def update_user(user_id):
         if not user:
             return jsonify(error_response('api.error', error_code=404)), 404
         
+        # Nobody may lock themselves out: with one administrator left there would
+        # be no account able to open this page again.
+        if user.id == int(get_jwt_identity()) and (
+                data.get('is_active') is False or (user.is_super_admin and data.get('is_super_admin') is False)):
+            return jsonify({'error': 'Akun sendiri tidak bisa dinonaktifkan atau diturunkan. Minta administrator lain.'}), 400
+
         # Update user fields
         if 'username' in data:
             # Check if username already exists (excluding current user)
             existing_user = User.query.filter(User.username == data['username'], User.id != user_id).first()
             if existing_user:
-                return jsonify(error_response('api.error', error_code=409)), 409
+                return jsonify({'error': 'Username sudah dipakai'}), 409
             user.username = data['username']
         
         if 'email' in data:
             # Check if email already exists (excluding current user)
             existing_user = User.query.filter(User.email == data['email'], User.id != user_id).first()
             if existing_user:
-                return jsonify(error_response('api.error', error_code=409)), 409
+                return jsonify({'error': 'Email sudah dipakai'}), 409
             user.email = data['email']
         
         if 'full_name' in data:
@@ -564,6 +574,17 @@ def update_user(user_id):
             if user.id != int(get_jwt_identity()):
                 user.must_change_password = True
         
+        # Groups are saved together with the account. Links to inactive groups stay as they are.
+        if 'role_ids' in data:
+            from models import UserRole
+            diminta = set(data['role_ids'] or [])
+            aktif = {r.id for r in Role.query.filter(Role.is_active.is_(True)).all()}
+            punya = {ur.role_id: ur for ur in UserRole.query.filter_by(user_id=user.id).all()}
+            for rid in (aktif & punya.keys()) - diminta:
+                db.session.delete(punya[rid])
+            for rid in (aktif & diminta) - punya.keys():
+                db.session.add(UserRole(user_id=user.id, role_id=rid))
+
         user.updated_at = get_local_now()
         db.session.commit()
         

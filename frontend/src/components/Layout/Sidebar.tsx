@@ -689,6 +689,7 @@ function SidebarContent({ collapsed = false, onToggleCollapse }: { collapsed?: b
         { name: 'Preferensi Akun', href: '/app/settings/account-preferences', icon: Cog6ToothIcon, adminOnly: true },
         { name: 'Accurate Integration', href: '/app/integration/accurate', icon: ArrowPathIcon, adminOnly: true },
         { name: 'Pengaturan Sistem', href: '/app/settings', icon: Cog6ToothIcon, permission: 'settings', superAdminOnly: true },
+        { name: 'Pengguna', description: 'Akun yang boleh masuk dan Akses Grup yang dipakainya', href: '/app/settings/pengguna', icon: UsersIcon, superAdminOnly: true },
         { name: 'Akses Grup', description: 'Siapa boleh membuka, membuat, mengubah, menghapus apa, per submenu', href: '/app/settings/akses-grup', icon: Cog6ToothIcon, superAdminOnly: true },
         { name: 'Konfigurasi Approval', description: 'Siapa me-review dan menyetujui per jenis transaksi, plus pemisahan tugas', href: '/app/settings/approval-config', icon: Cog6ToothIcon, permission: 'settings', superAdminOnly: true },
         { name: 'Laporan Pemisahan Tugas', description: 'Akun yang bisa mengajukan sekaligus meloloskan, dan dokumen yang disetujui pengajunya sendiri', href: '/app/settings/sod-report', icon: Cog6ToothIcon, permission: 'settings', superAdminOnly: true },

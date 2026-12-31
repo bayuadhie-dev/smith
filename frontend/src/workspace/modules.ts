@@ -44,7 +44,7 @@ const SEGMENT_WORDS: Record<string, string> = {
   'shipping/orders': 'Surat Jalan',
   'from-qc': 'Dari QC', scheduler: 'Penjadwalan',
   custom: 'Perancang Laporan', 'advanced-builder': 'Perancang Lanjutan',
-  'production-by-product': 'Produksi per Produk', settings: 'Pengaturan', 'user-roles': 'Pengguna & Peran',
+  'production-by-product': 'Produksi per Produk', settings: 'Pengaturan', pengguna: 'Pengguna', 'akses-grup': 'Akses Grup',
   'audit-trail': 'Jejak Audit', 'backup-restore': 'Cadangkan & Pulihkan',
   'system-health': 'Kesehatan Sistem', 'system-config': 'Pengaturan Lanjutan',
   'account-preferences': 'Preferensi Akun', 'kpi-targets': 'Target KPI', returns: 'Retur', 'production-monitoring': 'Monitoring Produksi', 'factory-layout': 'Denah Pabrik', request: 'Permintaan', 'parts-requests': 'Permintaan Suku Cadang',
