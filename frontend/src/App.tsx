@@ -214,6 +214,7 @@ const SetelanProduksi = lazy(() => muat(() => import('./pages/Production/SpkBatc
 const InputHasil = lazy(() => muat(() => import('./pages/Production/SpkBatch/InputHasil')))
 const TutupBatch = lazy(() => muat(() => import('./pages/Production/SpkBatch/TutupBatch')))
 const LaporanKonfirmasi = lazy(() => muat(() => import('./pages/Production/SpkBatch/LaporanKonfirmasi')))
+const EfisiensiMesin = lazy(() => muat(() => import('./pages/Production/SpkBatch/EfisiensiMesin')))
 const LaporanHarian = lazy(() => muat(() => import('./pages/Production/LaporanHarian/LaporanHarian')))
 const IsiLaporanHarian = lazy(() => muat(() => import('./pages/Production/LaporanHarian/IsiLaporanHarian')))
 const TerimaBarangJadi = lazy(() => muat(() => import('./pages/Production/SpkBatch/TerimaBarangJadi')))
@@ -726,6 +727,7 @@ function AppChildRoutes() {
                 <Route path="production/spk/:id" element={<DetailSpk />} />
                 <Route path="production/spk/:id/wo" element={<BuatWo />} />
                 <Route path="production/wo" element={<DaftarWo />} />
+                <Route path="production/efisiensi-mesin" element={<EfisiensiMesin />} />
                 <Route path="production/wo/:id" element={<Navigate to="hasil" replace />} />
                 <Route path="production/wo/:id/hasil" element={<InputHasil />} />
                 <Route path="production/wo/:id/tutup" element={<TutupBatch />} />

@@ -61,6 +61,7 @@ const routeLabels: Record<string, string> = {
   'work-orders': 'SPK',
   spk: 'SPK',
   wo: 'WO dan Batch',
+  'efisiensi-mesin': 'Efisiensi Mesin',
   'rencana-bulanan': 'Rencana Bulanan',
   setelan: 'Setelan Produksi',
   hasil: 'Isi Hasil',

@@ -567,7 +567,7 @@ def terbitkan_draft(bid):
 def ubah_spk(bid):
     """Karton, tanggal, dan mesin masih bisa diubah selama belum ada hasil."""
     b, d = _batch(bid, True), _isi()
-    if b.status not in ('draft', 'approved') or hb.isian_batch(b.id):
+    if b.status not in ('draft', 'approved') or hb.isian_batch(b.id) or hb.efisiensi_batch(b.id):
         raise HasilError('WO yang sudah berjalan tidak bisa diubah', 409)
     if 'karton' in d and not hb.untuk_development(b):
         k = _bulat(d['karton'], 'Karton')
@@ -599,6 +599,8 @@ def batalkan_spk(bid):
     b = _batch(bid, True)
     if b.status not in ('draft', 'approved') or hb.isian_batch(b.id):
         raise HasilError('WO yang sudah punya hasil tidak bisa dibatalkan. Batalkan isian hasilnya dulu.', 409)
+    if hb.efisiensi_batch(b.id):
+        raise HasilError('WO ini punya isian efisiensi. Hapus dulu di Efisiensi Mesin.', 409)
     # Nomor batch dilepas supaya bisa dipakai WO penggantinya.
     b.status, b.batch_number = 'cancelled', b.nomor_spk
     hb._segarkan_wo(b.work_order)
@@ -639,10 +641,7 @@ def _ringkas(b):
 def _record(r):
     to = hb.to_terakhir(r.id)
     return {'id': r.id, 'tanggal': _iso(r.production_date), 'shift': int(r.shift), 'karton': r.karton or 0,
-            'fg': float(r.quantity_good or 0), 'output_mesin': _f(r.output_mesin), 'speed': _f(r.speed),
-            'jam_shift': _f(r.jam_shift), 'kapasitas': _f(r.kapasitas_per_jam), 'efisiensi': _f(r.efisiensi),
-            'downtime': r.downtime_rinci or [], 'downtime_menit': r.downtime_minutes or 0,
-            'shift_leader': r.shift_leader, 'operator': r.operator_nama, 'jumlah_orang': r.jumlah_orang,
+            'fg': float(r.quantity_good or 0), 'shift_leader': r.shift_leader, 'operator': r.operator_nama,
             'catatan': r.notes,
             'to': {'id': to.id, 'nomor': to.nomor, 'status': to.status, 'karton': to.karton,
                    'fisik_karton': to.fisik_karton, 'catatan': to.catatan} if to else None}
@@ -668,7 +667,7 @@ def _bahan_tutup(b):
 
 def _efisiensi_batch(rec):
     """Output mesin seluruh shift / (kapasitas x total jam shift)."""
-    r = [x for x in rec if x.kapasitas_per_jam and x.output_mesin is not None]
+    r = [x for x in rec if x.kapasitas_per_jam]
     bagi = sum(float(x.kapasitas_per_jam) * float(x.jam_shift) for x in r)
     return round(sum(float(x.output_mesin) for x in r) / bagi * 100, 2) if bagi else None
 
@@ -700,12 +699,14 @@ def daftar():
 @require_permission(*LIHAT)
 def detail(bid):
     b = _batch(bid)
-    rec = hb.isian_batch(b.id)
+    rec, ef = hb.isian_batch(b.id), hb.efisiensi_batch(b.id)
     tutup = next(iter(hb.penutupan(b.id, 'tutup')), None)
-    return jsonify({**_ringkas(b), **hb.pengaturan(), 'kapasitas': _f(hb.kapasitas_mesin(b)) or None,
-                    'kategori_downtime': list(hb.KATEGORI_DOWNTIME), 'isian': [_record(r) for r in rec],
-                    'efisiensi': _efisiensi_batch(rec),
-                    'output_mesin': sum(float(r.output_mesin or 0) for r in rec), 'bahan': _bahan_tutup(b),
+    return jsonify({**_ringkas(b), **hb.pengaturan(), 'isian': [_record(r) for r in rec],
+                    'efisiensi': _efisiensi_batch(ef), 'efisiensi_shift': [
+                        {'tanggal': _iso(e.tanggal), 'shift': e.shift, 'output_mesin': float(e.output_mesin),
+                         'efisiensi': _f(e.efisiensi), 'downtime': e.downtime_rinci or [],
+                         'downtime_menit': e.downtime_menit} for e in ef],
+                    'output_mesin': sum(float(e.output_mesin) for e in ef), 'bahan': _bahan_tutup(b),
                     'umur_simpan_bulan': next((s.umur_simpan_bulan for s in ProductProductionSetting.query.filter_by(
                         product_id=b.work_order.product_id)), None),
                     'tutup': {'tanggal': _iso(tutup.tanggal), 'nilai_fg': float(tutup.nilai_fg),
@@ -924,7 +925,7 @@ def _data_laporan():
         q = q.filter(ProductionBatch.admin_closed.is_(False))
     atur, rows = hb.pengaturan(), []
     for b in q.order_by(ProductionBatch.scheduled_date, ProductionBatch.id).all():
-        r, rec, bahan = _ringkas(b), hb.isian_batch(b.id), _bahan_tutup(b) if b.admin_closed else []
+        r, ef, bahan = _ringkas(b), hb.efisiensi_batch(b.id), _bahan_tutup(b) if b.admin_closed else []
         tinggi = max((x for x in bahan if x['persen'] is not None), key=lambda x: x['persen'], default=None)
         doc = next(iter(hb.penutupan(b.id, 'tutup')), None)
         capaian = round(r['fg'] / r['target'] * 100, 1) if r['target'] else None
@@ -932,8 +933,8 @@ def _data_laporan():
                                                       and abs(capaian - 100) > atur['toleransi']),
                  waste_tertinggi={'nama': tinggi['nama'], 'persen': tinggi['persen'],
                                   'lewat': tinggi['persen'] > atur['batas_waste']} if tinggi else None,
-                 output_mesin=sum(float(x.output_mesin or 0) for x in rec), efisiensi=_efisiensi_batch(rec),
-                 downtime_menit=sum(x.downtime_minutes or 0 for x in rec), bahan=bahan,
+                 output_mesin=sum(float(x.output_mesin) for x in ef), efisiensi=_efisiensi_batch(ef),
+                 downtime_menit=sum(x.downtime_menit for x in ef), bahan=bahan,
                  tanggal_tutup=_iso(doc.tanggal) if doc else None,
                  nilai_waste=float(doc.nilai_waste) if doc else 0,
                  nilai_fg=sum(float(p.nilai_fg) for p in hb.penutupan(b.id)) if doc else 0)

@@ -4,8 +4,8 @@ Aturan pemilik (rancangan disetujui 2026-12-22).
 Sejak 2026-12-30: 1 SPK (WorkOrder) = banyak WO, 1 WO (ProductionBatch) = 1 batch = 1 mixing.
 
 Hasil shift (catat_hasil)
-  Output mesin hanya untuk efisiensi: output / (kapasitas per jam x TOTAL jam
-  shift), downtime terencana tidak mengurangi pembagi. Karton x isi karton =
+  Efisiensi diisi terpisah (isi_efisiensi, 2026-12-31): output mesin / (kapasitas
+  per jam x TOTAL jam shift), downtime terencana tidak mengurangi pembagi. Karton x isi karton =
   barang jadi yang masuk Staging FG (karantina, nilai 0) dan melahirkan satu
   transfer order ke Gudang Barang Jadi.
 
@@ -328,64 +328,119 @@ def _isi_record(rec, batch, data):
     shift = _bulat(data.get('shift'), 'Shift')
     if shift not in JAM_SHIFT:
         raise HasilError('Shift harus 1, 2, atau 3')
-    jam = _angka(data.get('jam_shift') or 8, 'Jam shift')
-    if not 0 < jam <= 24:
-        raise HasilError('Jam shift harus antara 1 dan 24')
     karton = _bulat(data.get('karton') or 0, 'Jumlah karton')
     if karton and untuk_development(batch):
         raise HasilError(f'WO {JENIS_SPK[batch.jenis_spk]} tidak menghasilkan barang jadi, isi karton dengan 0')
-    mesin = _angka(data.get('output_mesin'), 'Output mesin', boleh_kosong=True)
-    rinci, menit = _downtime(data.get('downtime'), jam)
     fg = Decimal(karton * (batch.isi_karton or 1))
-    kapasitas = kapasitas_mesin(batch)
     rec.production_date = datetime.combine(tgl, time())
     rec.shift = str(shift)
-    rec.karton, rec.output_mesin, rec.speed = karton, mesin, _angka(data.get('speed'), 'Speed', True)
-    rec.quantity_good, rec.quantity_produced = fg, mesin if mesin is not None else fg
-    rec.jam_shift, rec.kapasitas_per_jam = jam, kapasitas or None
-    rec.efisiensi = (round(mesin / (kapasitas * jam) * 100, 2) if kapasitas and mesin is not None else None)
-    if rec.efisiensi is not None and rec.efisiensi > 1000:
-        raise HasilError(f'Efisiensi {float(rec.efisiensi):.0f}% tidak masuk akal. Periksa output mesin atau '
-                         'kapasitas mesin di Setelan Produksi.')
-    rec.downtime_rinci, rec.downtime_minutes = rinci, menit
+    rec.karton, rec.quantity_good, rec.quantity_produced = karton, fg, fg
     rec.shift_leader = (data.get('shift_leader') or '').strip()[:150] or None
     rec.operator_nama = (data.get('operator') or '').strip()[:300] or None
-    rec.jumlah_orang = _bulat(data.get('jumlah_orang'), 'Jumlah orang', True)
     rec.notes = (data.get('catatan') or '').strip() or None
     return fg
 
 
-def _isi_shift(rec, batch, user_id):
-    """ShiftProduction pendamping: sumber dasbor efisiensi, controller, dan laporan lama."""
-    from models.production import ShiftProduction
-    sp = db.session.get(ShiftProduction, rec.shift_production_id) if rec.shift_production_id else None
+def efisiensi_batch(batch_id):
+    from models.efisiensi_mesin import MachineEfficiency
+    return MachineEfficiency.query.filter_by(production_batch_id=batch_id).order_by(
+        MachineEfficiency.tanggal, MachineEfficiency.shift).all()
+
+
+def segarkan_shift(batch, tanggal, shift, user_id):
+    """ShiftProduction feeds the dashboards and older reports: output from the shift result, the rest from the
+    efficiency report. Either may come first; without both the row goes away."""
+    from models.efisiensi_mesin import MachineEfficiency
+    from models.ews import EWSPrediction
+    from models.production import ProductionRecord, ShiftProduction
+    db.session.flush()
+    shift = int(shift)
+    rec = ProductionRecord.query.filter_by(production_batch_id=batch.id, status='posted', shift=str(shift),
+                                           production_date=datetime.combine(tanggal, time())).all()
+    ef = MachineEfficiency.query.filter_by(production_batch_id=batch.id, tanggal=tanggal, shift=shift).first()
+    sp = ShiftProduction.query.filter_by(production_batch_id=batch.id, production_date=tanggal,
+                                         shift=f'shift_{shift}').first()
+    if not rec and not ef:
+        if sp:
+            EWSPrediction.query.filter_by(shift_production_id=sp.id).delete()
+            db.session.delete(sp)
+            db.session.flush()
+        return
     baru = sp is None
     sp = sp or ShiftProduction(created_by=user_id)
-    menit = int(_d(rec.jam_shift) * 60)
-    per = {k: sum(d['menit'] for d in rec.downtime_rinci or [] if d['kategori'] == k) for k in KATEGORI_DOWNTIME}
-    mulai, selesai = JAM_SHIFT[int(rec.shift)]
+    fg = sum((_d(r.quantity_good) for r in rec), NOL)
+    jam, rinci = _d(ef.jam_shift) if ef else Decimal(8), (ef.downtime_rinci or []) if ef else []
+    henti, efisien = (ef.downtime_menit, _d(ef.efisiensi)) if ef else (0, NOL)
+    menit = int(jam * 60)
+    per = {k: sum(d['menit'] for d in rinci if d['kategori'] == k) for k in KATEGORI_DOWNTIME}
+    mulai, selesai = JAM_SHIFT[shift]
     pakai = lambda n: min(round(n / menit * 100, 2), 999) if menit else 0       # noqa: E731
     nilai = dict(
-        production_date=rec.production_date.date(), shift=f'shift_{rec.shift}', shift_start=mulai, shift_end=selesai,
-        machine_id=batch.machine_id, product_id=batch.work_order.product_id, work_order_id=batch.work_order_id,
-        batch_number=batch.batch_number, production_batch_id=batch.id,
-        target_quantity=_d(rec.kapasitas_per_jam) * _d(rec.jam_shift) or batch.planned_qty,
-        actual_quantity=rec.quantity_produced, good_quantity=rec.quantity_good, uom=rec.uom,
-        planned_runtime=menit, actual_runtime=menit - rec.downtime_minutes, downtime_minutes=rec.downtime_minutes,
-        machine_speed=int(_d(rec.speed)), downtime_mesin=per['Mesin'], downtime_operator=per['Operator'],
+        production_date=tanggal, shift=f'shift_{shift}', shift_start=mulai, shift_end=selesai,
+        machine_id=ef.machine_id if ef else batch.machine_id, product_id=batch.work_order.product_id,
+        work_order_id=batch.work_order_id, batch_number=batch.batch_number, production_batch_id=batch.id,
+        target_quantity=(_d(ef.kapasitas_per_jam) * jam if ef else NOL) or batch.planned_qty,
+        actual_quantity=ef.output_mesin if ef else fg, good_quantity=fg, uom=batch.work_order.uom,
+        planned_runtime=menit, actual_runtime=menit - henti, downtime_minutes=henti,
+        machine_speed=int(_d(ef.speed)) if ef else 0, downtime_mesin=per['Mesin'], downtime_operator=per['Operator'],
         downtime_material=per['Material'], downtime_design=per['Desain'], downtime_others=per['Lainnya'],
         idle_time=per['Terencana'], loss_mesin=pakai(per['Mesin']), loss_operator=pakai(per['Operator']),
         loss_material=pakai(per['Material']), loss_design=pakai(per['Desain']), loss_others=pakai(per['Lainnya']),
-        efficiency_rate=min(_d(rec.efisiensi), Decimal('999')), quality_rate=100,
-        oee_score=min(_d(rec.efisiensi), Decimal('999')), pack_per_carton=batch.isi_karton or 0,
-        issues='; '.join(f"{d['keterangan'] or d['kategori']} {d['menit']} menit" for d in rec.downtime_rinci or [])
-        or None, notes=rec.notes, status='completed')
+        efficiency_rate=min(efisien, Decimal('999')), quality_rate=100, oee_score=min(efisien, Decimal('999')),
+        pack_per_carton=batch.isi_karton or 0,
+        issues='; '.join(f"{d['keterangan'] or d['kategori']} {d['menit']} menit" for d in rinci) or None,
+        notes='\n'.join(x for x in [*(r.notes for r in rec), ef.catatan if ef else None] if x) or None,
+        status='completed')
     for k, v in nilai.items():
         setattr(sp, k, v)
     if baru:
         db.session.add(sp)
-        db.session.flush()
-        rec.shift_production_id = sp.id
+    db.session.flush()
+
+
+def isi_efisiensi(ef, batch, data, user_id):
+    """Fill one efficiency row. It stands apart from output and stock, so a closed batch may still get one."""
+    from models.efisiensi_mesin import MachineEfficiency
+    if batch.status in ('draft', 'cancelled'):
+        raise HasilError(f'WO {batch.nomor_spk} belum diterbitkan atau sudah dibatalkan', 409)
+    tgl, shift = _tanggal(data.get('tanggal'), 'Tanggal'), _bulat(data.get('shift'), 'Shift')
+    if shift not in JAM_SHIFT:
+        raise HasilError('Shift harus 1, 2, atau 3')
+    jam = _angka(data.get('jam_shift') or 8, 'Jam shift')
+    if not 0 < jam <= 24:
+        raise HasilError('Jam shift harus antara 1 dan 24')
+    mesin = _angka(data.get('output_mesin'), 'Output mesin')
+    rinci, menit = _downtime(data.get('downtime'), jam)
+    lain = MachineEfficiency.query.filter(MachineEfficiency.id != (ef.id or 0), MachineEfficiency.tanggal == tgl,
+                                          MachineEfficiency.shift == shift)
+    if lain.filter(MachineEfficiency.production_batch_id == batch.id).first():
+        raise HasilError(f'Efisiensi {batch.nomor_spk} shift {shift} tanggal {tgl:%d/%m/%Y} sudah diisi. '
+                         'Ubah isian yang ada.', 409)
+    # Two WOs may share a shift, but then they also share its hours.
+    bersama = lain.filter(MachineEfficiency.machine_id == batch.machine_id).all() if batch.machine_id else []
+    terpakai = sum((_d(x.jam_shift) for x in bersama), NOL)
+    if bersama and terpakai + jam > 12:
+        raise HasilError(f'Mesin ini sudah terisi {float(terpakai):g} jam di shift itu untuk '
+                         f'{", ".join(x.batch.nomor_spk for x in bersama)}. Bagi jam shift-nya antar WO.', 409)
+    kapasitas = kapasitas_mesin(batch)
+    efisien = round(mesin / (kapasitas * jam) * 100, 2) if kapasitas else None
+    if efisien is not None and efisien > 1000:
+        raise HasilError(f'Efisiensi {float(efisien):.0f}% tidak masuk akal. Periksa output mesin atau kapasitas mesin '
+                         'di Setelan Produksi.')
+    lama = (ef.tanggal, ef.shift) if ef.id else None
+    ef.tanggal, ef.shift, ef.production_batch_id, ef.machine_id = tgl, shift, batch.id, batch.machine_id
+    ef.jam_shift, ef.output_mesin, ef.speed = jam, mesin, _angka(data.get('speed'), 'Speed', True)
+    ef.kapasitas_per_jam, ef.efisiensi = kapasitas or None, efisien
+    ef.jumlah_orang = _bulat(data.get('jumlah_orang'), 'Jumlah orang', True)
+    ef.downtime_rinci, ef.downtime_menit = rinci, menit
+    ef.catatan = (data.get('catatan') or '').strip() or None
+    ef.updated_by = user_id
+    if not ef.id:
+        ef.created_by = user_id
+        db.session.add(ef)
+    segarkan_shift(batch, tgl, shift, user_id)
+    if lama and lama != (tgl, shift):
+        segarkan_shift(batch, *lama, user_id)
 
 
 def _buat_to(rec, batch, user_id):
@@ -462,8 +517,7 @@ def catat_hasil(batch, data, user_id):
                              'Ubah isian yang ada.', 409)
     _nomor_dan_ed(batch, data)
     db.session.add(rec)
-    db.session.flush()
-    _isi_shift(rec, batch, user_id)
+    segarkan_shift(batch, rec.production_date.date(), rec.shift, user_id)
     to = None
     if fg > 0:
         _gerak_fg(batch, lokasi_staging(), fg, 'in', 'stock_in', 'production_record', rec.id, batch.batch_number,
@@ -503,14 +557,15 @@ def ubah_hasil(rec, data, user_id):
             to.status, to.catatan = 'dibatalkan', 'Hasil dikoreksi menjadi 0'
     elif fg > 0 and not (to and to.status == 'dikonfirmasi'):
         to = _buat_to(rec, batch, user_id)
-    _isi_shift(rec, batch, user_id)
+    segarkan_shift(batch, rec.production_date.date(), rec.shift, user_id)
+    if kapan != (rec.production_date, rec.shift):
+        segarkan_shift(batch, kapan[0].date(), kapan[1], user_id)
     _segarkan(batch)
     return rec, to
 
 
 def batalkan_hasil(rec, alasan, user_id):
     from models.batch_scheduling import ProductionBatch
-    from models.production import ShiftProduction
     batch = db.session.get(ProductionBatch, rec.production_batch_id)
     _cek_terbuka(batch)
     if not alasan:
@@ -523,11 +578,8 @@ def batalkan_hasil(rec, alasan, user_id):
                   batch.batch_number, user_id, f'Pembatalan hasil {batch.nomor_spk}: {alasan}')
     if to and to.status in TO_TERBUKA:
         to.status, to.catatan = 'dibatalkan', alasan
-    sp = db.session.get(ShiftProduction, rec.shift_production_id) if rec.shift_production_id else None
-    if sp:
-        db.session.delete(sp)
-    rec.shift_production_id = None
     rec.status = 'cancelled'
+    segarkan_shift(batch, rec.production_date.date(), rec.shift, user_id)
     rec.notes = f'{rec.notes or ""}\n[DIBATALKAN] {alasan}'.strip()
     _segarkan(batch)
     return batch

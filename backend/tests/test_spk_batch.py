@@ -220,22 +220,6 @@ def test_setelan_belum_lengkap_ditolak_dengan_pesan_jelas(siap):
 
 
 # ───────── hasil shift ─────────
-def test_efisiensi_dari_total_jam_shift_downtime_terencana_tidak_mengurangi(siap):
-    s = siap
-    bid = terbit(s)['ids'][0]
-    hasil(s, bid, 60, output_mesin=1200, jam_shift=8, downtime=[
-        {'kategori': 'Terencana', 'keterangan': 'Istirahat', 'frekuensi': 1, 'menit': 60},
-        {'kategori': 'Mesin', 'keterangan': 'Seal', 'frekuensi': 2, 'menit': 40, 'no_wo': 'MWO-1'}])
-    d = get(s, f'/{bid}').get_json()
-    assert d['isian'][0]['efisiensi'] == 75.0                # 1200 / (200 x 8)
-    assert d['isian'][0]['downtime_menit'] == 100 and d['fg'] == 600
-    from models.production import ShiftProduction
-    sp = ShiftProduction.query.one()
-    assert float(sp.efficiency_rate) == 75 and sp.idle_time == 60 and sp.downtime_mesin == 40
-    r = hasil(s, bid, 1, shift=2, ok=False, downtime=[{'kategori': 'Mesin', 'menit': 500}])
-    assert r.status_code == 400 and 'melebihi jam shift' in r.get_json()['error']
-
-
 def test_nomor_batch_diusulkan_dan_ed_dari_umur_simpan(siap):
     s = siap
     a, b = terbit(s, 2000)['ids']
@@ -392,7 +376,7 @@ def test_toleransi_memperingatkan_tapi_bisa_dilanjutkan(siap):
 def test_batch_gagal_seluruhnya_waste(siap):
     s = siap
     bid = terbit(s)['ids'][0]
-    hasil(s, bid, 0, output_mesin=50)
+    hasil(s, bid, 0)
     d = tutup(s, bid, baris(s, 10, 10.4, 1), abaikan_toleransi=True).get_json()
     assert d['nilai_fg'] == 0 and saldo('WASTE') == d['nilai_waste'] == 1000 + 208000 + 50000 and saldo('BDP') == 0
 
@@ -401,7 +385,7 @@ def test_trial_tanpa_barang_jadi_seluruhnya_development(siap):
     s = siap
     bid = terbit(s, 0, jenis='trial')['ids'][0]
     assert hasil(s, bid, 1, ok=False).status_code == 400
-    hasil(s, bid, 0, output_mesin=100)
+    hasil(s, bid, 0)
     tutup(s, bid, baris(s, 10, 1, 0)[:2])
     assert saldo('RND') == 21000 and saldo('BDP') == 0 and saldo('WASTE') == 0
 
@@ -520,7 +504,7 @@ def test_laporan_dan_excel(siap):
     from openpyxl import load_workbook
     s = siap
     bid = terbit(s)['ids'][0]
-    hasil(s, bid, 104, output_mesin=1100)
+    hasil(s, bid, 104)
     tutup(s, bid, baris(s, kemasan=1092))
     q = {'dari': HARI, 'sampai': HARI}
     r, = get(s, '/laporan', **q).get_json()['spk']

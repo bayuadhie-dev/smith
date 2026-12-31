@@ -329,6 +329,7 @@ function SidebarContent({ collapsed = false, onToggleCollapse }: { collapsed?: b
           children: [
             { name: 'Dashboard', href: '/app/production', icon: PresentationChartLineIcon },
             { name: 'Laporan Harian Produksi', description: 'Hasil, waste, dan trouble per mesin', href: '/app/production/laporan-harian', icon: ClipboardDocumentCheckIcon },
+            { name: 'Efisiensi Mesin', description: 'Output mesin dan downtime per shift', href: '/app/production/efisiensi-mesin', icon: ClipboardDocumentCheckIcon },
             {
               name: 'Rencana, SPK, WO', icon: ClipboardDocumentListIcon, isSubMenu: true, subChildren: [
                 { name: 'Rencana Bulanan', href: '/app/production/rencana-bulanan' },

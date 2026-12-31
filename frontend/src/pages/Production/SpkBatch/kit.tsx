@@ -15,19 +15,19 @@ export interface Spk {
 }
 export interface Downtime { kategori: string; keterangan: string; frekuensi: number | string; menit: number | string; no_wo: string }
 export interface Isian {
-  id: number; tanggal: string; shift: number; karton: number; fg: number; output_mesin: number | null
-  speed: number | null; jam_shift: number | null; kapasitas: number | null; efisiensi: number | null
-  downtime: Downtime[]; downtime_menit: number; shift_leader: string | null; operator: string | null
-  jumlah_orang: number | null; catatan: string | null
+  id: number; tanggal: string; shift: number; karton: number; fg: number
+  shift_leader: string | null; operator: string | null; catatan: string | null
   to: { id: number; nomor: string; status: string; karton: number; fisik_karton: number | null; catatan: string | null } | null
 }
+/** Entered apart from the output, on Efisiensi Mesin. */
+export interface EfisiensiShift { tanggal: string; shift: number; output_mesin: number; efisiensi: number | null; downtime: Downtime[]; downtime_menit: number }
 export interface BahanTutup {
   nama: string; uom: string; tambahan: boolean; teoritis: number; aktual: number; waste: number
   persen: number | null; lots: string[]; nilai?: number; nilai_waste?: number
 }
 export interface SpkDetail extends Spk {
-  toleransi: number; batas_waste: number; kapasitas: number | null; kategori_downtime: string[]
-  isian: Isian[]; efisiensi: number | null; output_mesin: number; bahan: BahanTutup[]; umur_simpan_bulan: number | null
+  toleransi: number; batas_waste: number
+  isian: Isian[]; efisiensi_shift: EfisiensiShift[]; efisiensi: number | null; output_mesin: number; bahan: BahanTutup[]; umur_simpan_bulan: number | null
   tutup: { tanggal: string; nilai_fg?: number; nilai_waste?: number; nilai_development?: number } | null
 }
 
