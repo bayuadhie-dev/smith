@@ -75,8 +75,15 @@ class Role(db.Model):
     is_active = db.Column(db.Boolean, default=True, nullable=False)
     created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+    # Akses Grup (utils/akses.py): lama / uji / berlaku, and the permissions to restore
+    akses_mode = db.Column(db.String(10), default='lama', server_default='lama', nullable=False)
+    izin_lama = db.Column(db.JSON, nullable=True)
+    # Optional working hours of the group, 'HH:MM' Jakarta time
+    jam_mulai = db.Column(db.String(5), nullable=True)
+    jam_selesai = db.Column(db.String(5), nullable=True)
     
     # Relationships
+    akses = db.relationship('RoleAccess', cascade='all, delete-orphan')
     users = db.relationship('UserRole', back_populates='role', cascade='all, delete-orphan')
     permissions = db.relationship('RolePermission', back_populates='role', cascade='all, delete-orphan')
     
@@ -132,3 +139,30 @@ class RolePermission(db.Model):
     __table_args__ = (
         db.UniqueConstraint('role_id', 'permission_id', name='unique_role_permission'),
     )
+
+
+class RoleAccess(db.Model):
+    """One right of one group on one submenu. See utils/akses.py."""
+    __tablename__ = 'role_access'
+
+    id = db.Column(db.Integer, primary_key=True)
+    role_id = db.Column(db.Integer, db.ForeignKey('roles.id', ondelete='CASCADE'), nullable=False, index=True)
+    kunci = db.Column(db.String(120), nullable=False)
+    hak = db.Column(db.String(40), nullable=False)
+
+    __table_args__ = (db.UniqueConstraint('role_id', 'kunci', 'hak', name='unique_role_access'),)
+
+
+class AccessTrial(db.Model):
+    """What a group on trial would have been refused, one row per user and function."""
+    __tablename__ = 'access_trials'
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
+    metode = db.Column(db.String(10), nullable=False)
+    rute = db.Column(db.String(255), nullable=False)
+    hari = db.Column(db.Integer, default=1, nullable=False)
+    pertama = db.Column(db.DateTime, nullable=False)
+    terakhir = db.Column(db.DateTime, nullable=False)
+
+    __table_args__ = (db.UniqueConstraint('user_id', 'metode', 'rute', name='unique_access_trial'),)

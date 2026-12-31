@@ -554,6 +554,7 @@ def get_user_permissions():
     try:
         from sqlalchemy.orm import joinedload
         from models import RolePermission, Permission
+        from utils.akses import menu_user, model_baru
         
         user_id = get_jwt_identity()
         user = User.query.options(
@@ -564,7 +565,7 @@ def get_user_permissions():
             return jsonify({'error': 'User not found'}), 404
         
         # Super admin or is_admin gets all permissions
-        if user.is_admin:
+        if user.is_super_admin or (user.is_admin and not model_baru(user)):
             all_permissions = Permission.query.filter_by(is_active=True).all()
             permissions = [p.name for p in all_permissions]
             modules = list(set([p.module for p in all_permissions]))
@@ -593,7 +594,8 @@ def get_user_permissions():
             'is_super_admin': getattr(user, 'is_super_admin', False),
             'roles': roles,
             'permissions': permissions,
-            'modules': modules
+            'modules': modules,
+            'menu': menu_user(user),
         }), 200
         
     except Exception as e:

@@ -1,0 +1,150 @@
+{
+ "Purchasing Staff": {
+  "dari": [
+   "Manager Purchasing",
+   "Manager Warehouse",
+   "Purchasing Staff"
+  ],
+  "cabut": [
+   "returns"
+  ],
+  "lihat_saja": [
+   "documents",
+   "production/demand-planning",
+   "production/machines",
+   "production/material-usages",
+   "production/mbf-report",
+   "production/mrp-run",
+   "production/rencana-bulanan",
+   "production/wo",
+   "production/work-orders",
+   "shipping/orders",
+   "shipping/providers",
+   "shipping/surat-jalan-uji",
+   "shipping/tracking",
+   "wms/material-consumption",
+   "wms/pick-lists",
+   "wms/transactions",
+   "wms/transfers"
+  ],
+  "cabut_modul": [
+   "Asset Management",
+   "Maintenance",
+   "Maintenance & R&D",
+   "Quality Control",
+   "R&D",
+   "Sales"
+  ]
+ },
+ "Manager Warehouse": {
+  "dari": [
+   "Warehouse Staff"
+  ],
+  "cabut": [
+   "ews",
+   "maintenance",
+   "maintenance/analytics",
+   "maintenance/checklist-ng",
+   "maintenance/machine-parts",
+   "maintenance/records",
+   "maintenance/schedules",
+   "maintenance/spare-parts",
+   "oee",
+   "purchasing/contracts",
+   "purchasing/down-payments",
+   "purchasing/invoices",
+   "purchasing/price-comparison",
+   "purchasing/rfq",
+   "sales/leads",
+   "sales/opportunities",
+   "sales/proformas",
+   "sales/quotations",
+   "sales/repeat-order"
+  ],
+  "lihat_saja": [
+   "production/demand-planning",
+   "production/machines",
+   "production/mbf-report",
+   "production/work-orders",
+   "returns",
+   "sales/customers",
+   "wms/material-consumption",
+   "wms/pick-lists"
+  ],
+  "cabut_modul": [
+   "Asset Management",
+   "R&D"
+  ]
+ },
+ "Finance Staff": {
+  "dari": [
+   "Finance Staff"
+  ],
+  "cabut": [
+   "ews",
+   "maintenance",
+   "maintenance/analytics",
+   "maintenance/checklist-ng",
+   "maintenance/machine-parts",
+   "maintenance/records",
+   "maintenance/schedules",
+   "maintenance/spare-parts",
+   "oee",
+   "production/material-usages",
+   "wms/transactions"
+  ],
+  "lihat_saja": [
+   "finance/invoices?scope=sales"
+  ],
+  "tambah": [
+   [
+    "finance/invoices?scope=sales",
+    "lihat"
+   ],
+   [
+    "purchasing/down-payments",
+    "proses"
+   ]
+  ],
+  "cabut_modul": [
+   "Document Control",
+   "Production",
+   "Quality Control",
+   "R&D",
+   "Shipping"
+  ]
+ },
+ "Operational": {
+  "dari": [
+   "Finance Staff"
+  ],
+  "cabut": [
+   "production/material-usages"
+  ],
+  "lihat_saja": [
+   "finance/invoices?scope=sales"
+  ],
+  "tambah": [
+   [
+    "finance/invoices?scope=sales",
+    "lihat"
+   ],
+   [
+    "purchasing/down-payments",
+    "proses"
+   ],
+   [
+    "purchasing/requisitions",
+    "lihat"
+   ],
+   [
+    "purchasing/requisitions",
+    "setujui"
+   ]
+  ],
+  "cabut_modul": [
+   "Production",
+   "Quality Control"
+  ]
+ }
+}

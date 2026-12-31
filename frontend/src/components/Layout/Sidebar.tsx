@@ -137,7 +137,7 @@ function SidebarContent({ collapsed = false, onToggleCollapse }: { collapsed?: b
   const companyInitials = companyName
     ? companyName.replace(/^PT\.?\s*/i, '').replace(/,?\s*Tbk\.?$/i, '').trim().split(/\s+/).slice(0, 2).map((w) => w[0]).join('').toUpperCase()
     : 'ER'
-  const { hasPermission, hasAnyPermission, isAdmin, isSuperAdmin, isLoading } = usePermissions()
+  const { hasPermission, hasAnyPermission, isAdmin, isSuperAdmin, isLoading, menu } = usePermissions()
   const { user } = useAppSelector((state) => state.auth)
   const dispatch = useAppDispatch()
   const navigate = useNavigate()
@@ -689,6 +689,7 @@ function SidebarContent({ collapsed = false, onToggleCollapse }: { collapsed?: b
         { name: 'Preferensi Akun', href: '/app/settings/account-preferences', icon: Cog6ToothIcon, adminOnly: true },
         { name: 'Accurate Integration', href: '/app/integration/accurate', icon: ArrowPathIcon, adminOnly: true },
         { name: 'Pengaturan Sistem', href: '/app/settings', icon: Cog6ToothIcon, permission: 'settings', superAdminOnly: true },
+        { name: 'Akses Grup', description: 'Siapa boleh membuka, membuat, mengubah, menghapus apa, per submenu', href: '/app/settings/akses-grup', icon: Cog6ToothIcon, superAdminOnly: true },
         { name: 'Konfigurasi Approval', description: 'Siapa me-review dan menyetujui per jenis transaksi, plus pemisahan tugas', href: '/app/settings/approval-config', icon: Cog6ToothIcon, permission: 'settings', superAdminOnly: true },
         { name: 'Laporan Pemisahan Tugas', description: 'Akun yang bisa mengajukan sekaligus meloloskan, dan dokumen yang disetujui pengajunya sendiri', href: '/app/settings/sod-report', icon: Cog6ToothIcon, permission: 'settings', superAdminOnly: true },
         { name: 'Tautan Pengawasan Ethanol', description: 'Salin atau ganti tautan kartu ethanol untuk Bea Cukai', href: '/app/settings/tautan-ethanol', icon: Cog6ToothIcon, permission: 'settings', superAdminOnly: true },
@@ -696,11 +697,16 @@ function SidebarContent({ collapsed = false, onToggleCollapse }: { collapsed?: b
     }
   ]
 
-  const menuGroups = allMenuGroups
+  // Akses Grup: centang grup yang menentukan; induk tampil kalau ada isinya yang boleh dibuka.
+  const punyaIsi = (item: any): boolean =>
+    [...(item.children || []), ...(item.subChildren || [])].some((c: any) => itemAllowed(c))
+  const menuGroups = menu ? allMenuGroups.map((g: any) => ({ ...g, show: undefined })) : allMenuGroups
   const itemAllowed = (item: any) => {
     // Dari server: akun pemilik DAN halamannya dinyalakan di server ini.
     if (item.pemilikOnly && !(user as any)?.beranda_pemilik) return false
     if (item.superAdminOnly && !isSuperAdmin) return false
+    if (menu && item.href in menu) return menu[item.href] || punyaIsi(item)
+    if (menu && (item.children || item.subChildren)) return punyaIsi(item)
     if (item.adminOnly && !isAdmin && !isSuperAdmin) return false
     if (item.permission && !canView(item.permission)) return false
     // Laporan yang isinya rupiah melulu - tanpa izin harga.lihat isinya kosong.
@@ -710,7 +716,7 @@ function SidebarContent({ collapsed = false, onToggleCollapse }: { collapsed?: b
   const menuQuery = menuSearch.trim()
   const searching = menuQuery.length > 0
   const menuHits = searching ? searchMenu(menuQuery) : []
-  setMenuEntries(flattenMenu(allMenuGroups as any[], itemAllowed))
+  setMenuEntries(flattenMenu(menuGroups as any[], itemAllowed, (item) => !menu || menu[item.href] !== false))
 
   // Penanda menu aktif: hanya menu dengan jalur TERPANJANG yang cocok yang disorot, supaya
   // "Dashboard" (/app/finance) tidak ikut menyala saat membuka /app/finance/pembayaran-pembelian.
@@ -902,7 +908,7 @@ function SidebarContent({ collapsed = false, onToggleCollapse }: { collapsed?: b
                             )}>
                               <ul className="ml-[18px] space-y-0.5 border-l border-gray-200 pl-3 dark:border-white/10">
                                 {item.children
-                                  .filter((child: any) => !child.permission || canView(child.permission))
+                                  .filter(itemAllowed)
                                   .map((child: any) => (
                                     <li key={child.name}>
                                       {child.isSubMenu ? (

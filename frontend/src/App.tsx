@@ -431,6 +431,7 @@ const TemplateVersionEditor = lazy(() => muat(() => import('./pages/Documents/Te
 const WorkOrderDetail = lazy(() => muat(() => import('./pages/Production/WorkOrderDetail')))
 const Settings = lazy(() => muat(() => import('./pages/Settings/Settings')))
 const AdvancedSystemConfig = lazy(() => muat(() => import('./pages/Settings/AdvancedSystemConfig')))
+const AksesGrup = lazy(() => muat(() => import('./pages/Settings/AksesGrup')))
 const UserRoleManagement = lazy(() => muat(() => import('./pages/Settings/UserRoleManagement')))
 const AuditTrail = lazy(() => muat(() => import('./pages/Settings/AuditTrail')))
 const BackupRestore = lazy(() => muat(() => import('./pages/Settings/BackupRestore')))
@@ -1112,6 +1113,7 @@ function AppChildRoutes() {
                 <Route path="settings/backup-restore" element={<AdminRoute><BackupRestore /></AdminRoute>} />
                 <Route path="settings/email" element={<AdminRoute><EmailSettings /></AdminRoute>} />
                 <Route path="settings/kpi-targets" element={<AdminRoute><KPITargetSettings /></AdminRoute>} />
+                <Route path="settings/akses-grup" element={<AdminRoute><AksesGrup /></AdminRoute>} />
                 <Route path="settings/approval-config" element={<AdminRoute><ApprovalConfigPage /></AdminRoute>} />
                 <Route path="settings/sod-report" element={<AdminRoute><SodReportPage /></AdminRoute>} />
                 <Route path="settings/tautan-ethanol" element={<AdminRoute><TautanEthanolPage /></AdminRoute>} />

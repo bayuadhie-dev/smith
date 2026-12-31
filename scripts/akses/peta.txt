@@ -1,0 +1,216 @@
+/app | dashboard/
+/app/beranda-pemilik | beranda-pemilik/
+/app/executive/production-monitoring | executive/production-monitoring executive/fg-conversion-summary executive/all-time-downtime converting/dashboard
+/app/production/live-monitoring | live-monitoring/
+/app/production/pre-shift-checklist | pre-shift-checklist/
+/app/purchasing/bon-pembelian | purchase-vouchers
+/app/sales/dashboard | sales/analytics
+/app/sales/customers | sales/customers
+/app/sales/repeat-order | sales/repeat-order
+/app/sales/leads | sales/leads
+/app/sales/opportunities | sales/opportunities sales/pipelines
+/app/sales/quotations | sales/quotations
+/app/sales/orders | sales/orders
+/app/sales/proformas | documents/proformas documents/generate-proforma documents/generate-kwitansi-from-proforma
+/app/shipping/orders | shipping/orders shipping/create-from-qc
+/app/finance/invoices?scope=sales | finance/invoices finance/down-payment-invoices
+/app/sales/tukar-faktur | finance/laporan-tukar-faktur
+/app/sales/forecasts | sales/forecasts sales/forecast-lines
+/app/purchasing | purchasing/purchase-orders:GET purchasing/contracts:GET purchasing/quotes:GET
+/app/purchasing/suppliers | purchasing/suppliers
+/app/purchasing/requisitions | purchasing/purchase-requisitions
+/app/purchasing/rfq | purchasing/rfqs purchasing/quotes
+/app/purchasing/orders | purchasing/purchase-orders
+/app/purchasing/grn | purchasing/grn purchasing/quarantine
+/app/purchasing/invoices | purchasing/purchase-invoices
+/app/purchasing/down-payments | purchasing/down-payments
+/app/purchasing/returns | purchasing/purchase-returns
+/app/purchasing/contracts | purchasing/contracts
+/app/purchasing/price-comparison | purchasing/price-comparison
+/app/returns | returns/
+/app/master-data | master-data/ products/:GET materials/:GET
+/app/products | products-new/ products/#
+/app/products/dashboard | products/dashboard
+/app/products/analytics | products/analytics
+/app/products/categories | products/categories products/product-categories
+/app/products/bom | boms
+/app/products/lifecycle | products/lifecycle
+/app/warehouse | warehouse-enhanced/dashboard warehouse-enhanced/alerts
+/app/warehouse/material-issues | production/material-issues
+/app/warehouse/transfers | stock-transfers
+/app/warehouse/terima-barang-jadi | spk-batch/transfer-order
+/app/production/material-usages | material-usages
+/app/production/material-returns/new | stock-transfers:POST
+/app/warehouse/adjustments | wms/adjustments
+/app/warehouse/stock-input | warehouse/stock-input
+/app/warehouse/inventory | warehouse/inventory
+/app/warehouse/stock-opname | stock-opname/orders
+/app/warehouse/stock-opname/results | stock-opname/orders:GET
+/app/wms/cycle-counts | wms/cycle-counts
+/app/warehouse/materials | materials/dashboard
+/app/warehouse/materials/list | materials
+/app/warehouse/zones | warehouse/zones
+/app/warehouse/locations | warehouse/locations
+/app/warehouse/uom | uom/
+/app/warehouse/stock-summary | warehouse/inventory:GET warehouse/stock-summary
+/app/warehouse/movements | warehouse/movements
+/app/finance/reports/inventory-mutation | finance/reports/inventory-mutation
+/app/finance/reports/inventory-by-warehouse | finance/reports/inventory-by-warehouse
+/app/finance/reports/stock-vs-ledger | finance/reports/stock-vs-ledger
+/app/finance/reports/near-expiry | finance/reports/near-expiry
+/app/warehouse/alerts | warehouse/alerts
+/app/warehouse/analytics | warehouse-enhanced/analytics
+/app/production | production/dashboard
+/app/production/laporan-harian | laporan-harian-produksi
+/app/production/rencana-bulanan | rencana-bulanan
+/app/production/spk | spk-batch/spk spk-batch/kebutuhan spk-batch/bom spk-batch/pilihan
+/app/production/wo | spk-batch/$ spk-batch/#/ spk-batch/hasil spk-batch/lot spk-batch/barang spk-batch/akhir-bulan spk-batch/bom spk-batch/pilihan
+/app/production/efisiensi-mesin | efisiensi-mesin
+/app/production/spk/laporan | spk-batch/laporan
+/app/production/spk/setelan | spk-batch/setelan
+/app/production/work-orders | production/work-orders
+/app/production/rolls | production/rolls
+/app/production/batch-close | production/batches
+/app/production/batch-records | production/batches:GET
+/app/production/wip-stock | production/wip-stock
+/app/production/approvals | production/production-approvals production/monthly-schedule/pending production/monthly-schedule/approve production/schedule-grid/approve production/schedule-grid/pending
+/app/production/work-order-status | production/work-orders/status-tracking
+/app/production/work-orders-monitoring | work-orders/monitoring
+/app/production/jejak-so | production/jejak-so
+/app/production/planning | production-planning/production-plans
+/app/production/monthly-schedule | production/monthly-schedule
+/app/production/scheduling | production/schedule-grid
+/app/production/batch-planning | batch-scheduling/batches batch-scheduling/work-orders
+/app/settings/batch-scheduling | batch-scheduling/recipes batch-scheduling/calendar
+/app/production/batch-scheduling | batch-scheduling/calendar/machine-override batch-scheduling/machines
+/app/production/controller | oee/daily-controller
+/app/production/weekly-controller | oee/weekly-controller
+/app/production/monthly-controller | oee/monthly-controller
+/app/production/converting | converting/
+/app/production/fg-conversion | fg-conversion/
+/app/production/changeovers | production/changeovers
+/app/production/mrp-run | mrp/run
+/app/production/demand-planning | mrp/demand
+/app/production/capacity-planning | mrp/capacity
+/app/wms | wms/dashboard
+/app/wms/stock-by-wo | wms/stock-by-wo
+/app/wms/material-consumption | wms/material-consumption
+/app/wms/pick-lists | wms/pick-lists
+/app/wms/transfers | wms/transfers
+/app/wms/batch-traceability | wms/reports wms/batch
+/app/production/machines | production/machines
+/app/production/machine-capacity | production/machines/kapasitas
+/app/production/work-center | production/work-center-summary
+/app/production/remaining-stock | production/remaining-stocks
+/app/quality/objective/production | oee/quality-objectives oee/machine-monthly-targets
+/app/production/efficiency | production/machines:GET oee/efficiency
+/app/production/traceability | production/traceability
+/app/production/mbf-report | mbf-report/
+/app/quality | quality-enhanced/dashboard quality-enhanced/alerts
+/app/quality/incoming | quality/incoming-materials
+/app/quality/in-process | quality/in-process
+/app/quality/finish-good | quality/pending-qc quality/inspections quality/work-order quality/tests
+/app/quality/batch-masuk | qc-batch-status/barang-masuk
+/app/quality/release-batch | spk-batch/release spk-batch/#/release qc-batch-status/batches
+/app/quality/batch-status | qc-batch-status/batches quality/inventory-disposition
+/app/quality/analytics | quality-enhanced/analytics
+/app/quality/spc | spc/
+/app/finance | finance/dashboard
+/app/finance/search | finance/search
+/app/finance/reports | finance/reports
+/app/finance/invoices | finance/invoices purchasing/purchase-invoices
+/app/finance/sales-report | finance/reports/sales-report
+/app/finance/aging | finance/reports/aging
+/app/finance/credit-memos | finance/credit-memos
+/app/finance/penerimaan-penjualan | finance/payments
+/app/finance/pembayaran-pembelian | finance/payments
+/app/finance/penerimaan | finance/payments
+/app/finance/pembayaran | finance/payments
+/app/finance/bank-transfers | finance/bank-transfers
+/app/finance/rekonsiliasi-bank | finance/bank-reconciliation
+/app/finance/rekap-uang-muka | finance/advances-summary
+/app/finance/budget | finance/budget
+/app/finance/cash-flow | finance/cash-flow
+/app/finance/expenses | expenses
+/app/finance/recurring-payments | finance/recurring-payment
+/app/approval | approval/dashboard approval/workflows
+/app/accounting/chart-of-accounts | finance/chart-of-accounts finance/accounts
+/app/accounting/general-ledger | finance/general-ledger:GET
+/app/accounting/journal | finance/general-ledger finance/accounting
+/app/accounting/receivable | finance/accounts-receivable
+/app/accounting/payable | finance/accounts-payable
+/app/accounting/bank-reconciliation | finance/bank-reconciliation
+/app/accounting/period-close | finance/period- finance/closing-tasks
+/app/accounting/tax | finance/tax-management finance/invoices/efaktur
+/app/accounting/laporan-ppn | finance/laporan-ppn
+/app/finance/wip-ledger | wip-accounting/
+/app/accounting/reports | finance/reports/balance-sheet finance/reports/cash-flow finance/reports/income-statement
+/app/hr/dashboard | hr/employees:GET hr/attendance:GET staff-leave/pending
+/app/hr/staff-leave | staff-leave/approve staff-leave/balance staff-leave/calendar staff-leave/list staff-leave/manager staff-leave/office staff-leave/pending staff-leave/reject staff-leave/submit
+/app/hr/roster | hr/work-roster
+/app/hr/payroll | hr/payroll
+/app/hr/petty-cash | petty-cash/
+/app/hr/appraisal | hr/appraisal
+/app/hr/training | hr/training
+/app/hr/employees | hr/employees
+/app/hr/departments | hr/departments
+/app/hr/positions | hr/job-positions hr/positions
+/app/hr/absensi | attendance/clock attendance/correction-requests attendance/history attendance/today
+/app/hr/fingerprint-attendance | hr/fingerprint/attendance hr/fingerprint/adjustments hr/fingerprint/refresh
+/app/hr/attendance-schedules | hr/fingerprint/schedules
+/app/hr/attendance-report | attendance/report attendance/summary attendance/dashboard/stats attendance/today
+/app/hr/attendance-not-clocked-out | attendance/dashboard/not-clocked-out
+/app/hr/attendance-admin | attendance/admin
+/app/hr/attendance-reconciliation | attendance/reconciliation attendance/correction-requests
+/app/hr/work-schedules | attendance/work-schedules
+/app/hr/face-admin | face/list face/delete
+/app/hr/reports | hr/reports
+/app/shipping | shipping/orders:GET shipping/ready-for-shipping
+/app/shipping/surat-jalan-uji | surat-jalan
+/app/shipping/tracking | shipping/tracking
+/app/shipping/calculator | shipping/providers:GET
+/app/shipping/providers | shipping/providers
+/app/assets | assets/reports
+/app/assets/list | assets
+/app/assets/spare-parts | assets/spare-parts
+/app/assets/depreciation | assets/batch-depreciation assets/reports/depreciation
+/app/assets/new | assets:POST
+/app/assets/functional-locations | assets/functional-locations
+/app/maintenance | maintenance/dashboard maintenance/alerts maintenance/analytics
+/app/maintenance/records | maintenance/records maintenance/work-orders
+/app/maintenance/schedules | maintenance/schedules
+/app/maintenance/checklist-ng | pre-shift-checklist/ng-items pre-shift-checklist/answers
+/app/maintenance/request/new | maintenance/maintenance maintenance/records:POST
+/app/maintenance/spare-parts | spare-parts
+/app/maintenance/machine-parts | spare-parts/machines spare-parts/machine-links
+/app/maintenance/spare-part-requests | spare-parts/requests
+/app/maintenance/analytics | maintenance/analytics
+/app/rnd | rnd/dashboard
+/app/rnd/projects | rnd/projects rnd/experiments rnd/formulas
+/app/rnd/approvals | rnd/approvals
+/app/waste | waste/
+/app/oee | oee/dashboard oee/alerts oee/records oee/downtime
+/app/ews | ews/
+/app/dcc?tab=dashboard | dcc/dashboard
+/app/dcc?tab=documents | dcc/documents dcc/revisions
+/app/dcc?tab=change_notice | dcc/change-notices dcc/dashboard
+/app/dcc?tab=review | dcc/documents:GET dcc/revisions
+/app/dcc?tab=quality_records | dcc/quality-records
+/app/dcc?tab=capa | dcc/capa
+/app/dcc?tab=memos | dcc/memos
+/app/dcc?tab=destruction | dcc/destructions
+/app/reports | reports/
+/app/imports | imports
+/app/wms/transactions | wms/transactions
+/app/documents | documents
+/app/tv-display | tv-display/
+/app/manual | manual/articles:GET manual/categories:GET
+/app/manual/faq | manual/faqs:GET
+/app/manual/admin | manual/
+/app/settings/account-preferences | finance/account-preferences
+/app/integration/accurate | integrations/accurate
+/app/settings | settings/
+/app/settings/approval-config | approval/configurations approval/saklar
+/app/settings/sod-report | sod/laporan
+/app/settings/tautan-ethanol | pengawasan/ethanol/tautan
+/app/shipping/cetak-ulang | shipping/cetak-ulang

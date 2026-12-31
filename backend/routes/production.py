@@ -193,7 +193,14 @@ def get_machines():
     except Exception as e:
         return jsonify({'error': str(e)}), 500
 
-@production_bp.route('/machines/<int:id>', methods=['GET', 'PUT'])
+@production_bp.route('/machines/<int:id>', methods=['PUT'])
+@jwt_required()
+@require_permission('production.edit', 'maintenance.edit')
+def ubah_mesin(id):
+    return get_or_update_machine(id)
+
+
+@production_bp.route('/machines/<int:id>', methods=['GET'])
 @jwt_required()
 def get_or_update_machine(id):
     """

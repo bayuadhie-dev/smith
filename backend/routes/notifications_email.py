@@ -7,6 +7,7 @@ API endpoints for sending email notifications.
 
 from flask import Blueprint, request, jsonify
 from flask_jwt_extended import jwt_required, get_jwt_identity
+from utils.auth_decorators import require_super_admin
 from utils.email_service import get_email_service
 from models import User
 
@@ -67,6 +68,7 @@ def send_test_email():
 
 @notifications_email_bp.route('/send', methods=['POST'])
 @jwt_required()
+@require_super_admin()
 def send_notification():
     """Send custom email notification"""
     try:

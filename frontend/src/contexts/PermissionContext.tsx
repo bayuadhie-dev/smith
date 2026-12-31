@@ -8,6 +8,8 @@ interface PermissionContextType {
   isAdmin: boolean;        // Staff Admin (Admin Produksi, Admin Gudang)
   isSuperAdmin: boolean;   // System Administrator (full access to Settings)
   isLoading: boolean;
+  /** Submenu yang boleh dibuka menurut Akses Grup; null selama hak lama yang berlaku. */
+  menu: Record<string, boolean> | null;
   hasPermission: (permission: string) => boolean;
   hasAnyPermission: (permissions: string[]) => boolean;
   hasAllPermissions: (permissions: string[]) => boolean;
@@ -25,6 +27,7 @@ export const PermissionProvider: React.FC<{ children: React.ReactNode }> = ({ ch
   const [isAdmin, setIsAdmin] = useState(false);
   const [isSuperAdmin, setIsSuperAdmin] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
+  const [menu, setMenu] = useState<Record<string, boolean> | null>(null);
 
   const fetchPermissions = useCallback(async () => {
     try {
@@ -49,6 +52,7 @@ export const PermissionProvider: React.FC<{ children: React.ReactNode }> = ({ ch
       setRoles(data.roles || []);
       setIsAdmin(data.is_admin || false);
       setIsSuperAdmin(data.is_super_admin || false);
+      setMenu(data.menu || null);
     } catch (error) {
       console.error('Failed to fetch permissions:', error);
       // If error, use fallback from localStorage
@@ -98,25 +102,28 @@ export const PermissionProvider: React.FC<{ children: React.ReactNode }> = ({ ch
     };
   }, [fetchPermissions]);
 
+  // Dalam Akses Grup, centang grup yang menentukan, bukan tanda staff admin.
+  const lolosSemua = isSuperAdmin || (isAdmin && !menu);
+
   const hasPermission = useCallback((permission: string): boolean => {
-    if (isAdmin) return true;
+    if (lolosSemua) return true;
     return permissions.includes(permission);
-  }, [permissions, isAdmin]);
+  }, [permissions, lolosSemua]);
 
   const hasAnyPermission = useCallback((perms: string[]): boolean => {
-    if (isAdmin) return true;
+    if (lolosSemua) return true;
     return perms.some(p => permissions.includes(p));
-  }, [permissions, isAdmin]);
+  }, [permissions, lolosSemua]);
 
   const hasAllPermissions = useCallback((perms: string[]): boolean => {
-    if (isAdmin) return true;
+    if (lolosSemua) return true;
     return perms.every(p => permissions.includes(p));
-  }, [permissions, isAdmin]);
+  }, [permissions, lolosSemua]);
 
   const hasModuleAccess = useCallback((module: string): boolean => {
-    if (isAdmin) return true;
+    if (lolosSemua) return true;
     return modules.includes(module);
-  }, [modules, isAdmin]);
+  }, [modules, lolosSemua]);
 
   const hasRole = useCallback((role: string): boolean => {
     return roles.includes(role);
@@ -136,6 +143,7 @@ export const PermissionProvider: React.FC<{ children: React.ReactNode }> = ({ ch
         isAdmin,
         isSuperAdmin,
         isLoading,
+        menu,
         hasPermission,
         hasAnyPermission,
         hasAllPermissions,

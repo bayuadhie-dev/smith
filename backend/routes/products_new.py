@@ -341,6 +341,7 @@ def search_products():
 
 @products_new_bp.route('/import/excel', methods=['POST'])
 @jwt_required()
+@require_permission('products.create')
 def import_excel():
     """Import Excel file directly"""
     try:

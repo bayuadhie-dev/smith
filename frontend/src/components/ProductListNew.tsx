@@ -159,10 +159,9 @@ const ProductListNew: React.FC<ProductListNewProps> = ({ onEdit, onView, onAdd, 
 
   const handleExport = async () => {
     try {
-      const response = await fetch(getApiURL('/api/products-new/export'));
-      if (response.ok) {
-        const blob = await response.blob();
-        const url = window.URL.createObjectURL(blob);
+      const response = await axiosInstance.get('/api/products-new/export', { responseType: 'blob' });
+      if (response.data) {
+        const url = window.URL.createObjectURL(response.data);
         const a = document.createElement('a');
         a.href = url;
         a.download = `products_${new Date().toISOString().split('T')[0]}.xlsx`;

@@ -1,0 +1,6278 @@
+[
+ {
+  "kunci": "dashboard",
+  "href": "/app",
+  "modul": "Utama",
+  "bagian": "",
+  "nama": "Dashboard",
+  "pola": [
+   "dashboard/"
+  ],
+  "syarat": [
+   "dashboard"
+  ],
+  "syarat_grup": [],
+  "butuh_harga": false,
+  "pendukung": []
+ },
+ {
+  "kunci": "executive/production-monitoring",
+  "href": "/app/executive/production-monitoring",
+  "modul": "Utama",
+  "bagian": "",
+  "nama": "Monitoring Produksi",
+  "pola": [
+   "executive/production-monitoring",
+   "executive/fg-conversion-summary",
+   "executive/all-time-downtime",
+   "converting/dashboard"
+  ],
+  "syarat": [
+   "dashboard"
+  ],
+  "syarat_grup": [],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/converting/dashboard",
+   "/api/converting/monthly-summary",
+   "/api/downtime-actions/action-items",
+   "/api/downtime-actions/action-items/*",
+   "/api/downtime-actions/export-excel",
+   "/api/downtime-actions/export-pdf",
+   "/api/executive/all-time-downtime",
+   "/api/executive/fg-conversion-summary",
+   "/api/executive/production-monitoring",
+   "/api/machine-health/history/*",
+   "/api/machine-health/status",
+   "/api/oee/daily-controller",
+   "/api/oee/daily-controller-detail",
+   "/api/oee/public/daily-controller",
+   "/api/packing-list",
+   "/api/public"
+  ]
+ },
+ {
+  "kunci": "production/live-monitoring",
+  "href": "/app/production/live-monitoring",
+  "modul": "Utama",
+  "bagian": "",
+  "nama": "Patroli Mesin",
+  "pola": [
+   "live-monitoring/"
+  ],
+  "syarat": [
+   "dashboard"
+  ],
+  "syarat_grup": [],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/app",
+   "/api/live-monitoring/check",
+   "/api/live-monitoring/check/*",
+   "/api/live-monitoring/checklist-items/*",
+   "/api/live-monitoring/dashboard",
+   "/api/live-monitoring/mismatch-count",
+   "/api/live-monitoring/mismatches",
+   "/api/live-monitoring/weekly-summary",
+   "/api/transfers/7",
+   "/api/transfers/7/edit",
+   "/api/transfers/new"
+  ]
+ },
+ {
+  "kunci": "production/pre-shift-checklist",
+  "href": "/app/production/pre-shift-checklist",
+  "modul": "Utama",
+  "bagian": "",
+  "nama": "Checklist Awal Shift",
+  "pola": [
+   "pre-shift-checklist/"
+  ],
+  "syarat": [
+   "production"
+  ],
+  "syarat_grup": [],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/pre-shift-checklist/machines/*/items",
+   "/api/pre-shift-checklist/status",
+   "/api/pre-shift-checklist/submissions/*",
+   "/api/pre-shift-checklist/weekly-summary",
+   "/api/products"
+  ]
+ },
+ {
+  "kunci": "purchasing/bon-pembelian",
+  "href": "/app/purchasing/bon-pembelian",
+  "modul": "Utama",
+  "bagian": "",
+  "nama": "Bon Pembelian Barang",
+  "pola": [
+   "purchase-vouchers"
+  ],
+  "syarat": [],
+  "syarat_grup": [],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/master-data/items-version",
+   "/api/purchase-vouchers",
+   "/api/purchase-vouchers/*",
+   "/api/purchase-vouchers/*/bukti",
+   "/api/purchase-vouchers/*/bukti/*",
+   "/api/purchase-vouchers/*/cancel",
+   "/api/purchase-vouchers/*/dibelanjakan",
+   "/api/purchase-vouchers/*/proses",
+   "/api/purchase-vouchers/*/setujui",
+   "/api/purchase-vouchers/*/tolak",
+   "/api/purchase-vouchers/barang",
+   "/api/purchase-vouchers/pilihan",
+   "/api/users"
+  ]
+ },
+ {
+  "kunci": "sales/dashboard",
+  "href": "/app/sales/dashboard",
+  "modul": "Sales",
+  "bagian": "",
+  "nama": "Dashboard",
+  "pola": [
+   "sales/analytics"
+  ],
+  "syarat": [
+   "sales"
+  ],
+  "syarat_grup": [
+   "sales",
+   "purchasing",
+   "returns"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/sales/analytics/dashboard"
+  ]
+ },
+ {
+  "kunci": "sales/customers",
+  "href": "/app/sales/customers",
+  "modul": "Sales",
+  "bagian": "",
+  "nama": "Pelanggan",
+  "pola": [
+   "sales/customers"
+  ],
+  "syarat": [
+   "customers",
+   "sales"
+  ],
+  "syarat_grup": [
+   "sales",
+   "purchasing",
+   "returns"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/products",
+   "/api/sales/customer-material-info",
+   "/api/sales/customers",
+   "/api/sales/customers/*",
+   "/api/sales/customers/types",
+   "/api/sales/pricing-conditions"
+  ]
+ },
+ {
+  "kunci": "sales/repeat-order",
+  "href": "/app/sales/repeat-order",
+  "modul": "Sales",
+  "bagian": "",
+  "nama": "Pengingat Repeat Order",
+  "pola": [
+   "sales/repeat-order"
+  ],
+  "syarat": [
+   "customers",
+   "sales"
+  ],
+  "syarat_grup": [
+   "sales",
+   "purchasing",
+   "returns"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/sales/customers",
+   "/api/sales/customers/*/repeat-order",
+   "/api/sales/customers/*/repeat-order/kontak",
+   "/api/sales/repeat-order"
+  ]
+ },
+ {
+  "kunci": "sales/leads",
+  "href": "/app/sales/leads",
+  "modul": "Sales",
+  "bagian": "",
+  "nama": "Calon Pelanggan (Lead)",
+  "pola": [
+   "sales/leads"
+  ],
+  "syarat": [
+   "leads",
+   "sales"
+  ],
+  "syarat_grup": [
+   "sales",
+   "purchasing",
+   "returns"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/auth/users",
+   "/api/sales/leads",
+   "/api/sales/leads/*",
+   "/api/sales/leads/*/convert",
+   "/api/sales/leads/bulk-action"
+  ]
+ },
+ {
+  "kunci": "sales/opportunities",
+  "href": "/app/sales/opportunities",
+  "modul": "Sales",
+  "bagian": "",
+  "nama": "Peluang Penjualan",
+  "pola": [
+   "sales/opportunities",
+   "sales/pipelines"
+  ],
+  "syarat": [
+   "sales"
+  ],
+  "syarat_grup": [
+   "sales",
+   "purchasing",
+   "returns"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/sales/customers",
+   "/api/sales/leads",
+   "/api/sales/opportunities",
+   "/api/sales/opportunities/*",
+   "/api/sales/pipelines",
+   "/api/users"
+  ]
+ },
+ {
+  "kunci": "sales/quotations",
+  "href": "/app/sales/quotations",
+  "modul": "Sales",
+  "bagian": "",
+  "nama": "Penawaran Harga",
+  "pola": [
+   "sales/quotations"
+  ],
+  "syarat": [
+   "quotations",
+   "sales"
+  ],
+  "syarat_grup": [
+   "sales",
+   "purchasing",
+   "returns"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/documents/*/*",
+   "/api/documents/*/excel",
+   "/api/documents/*/pdf",
+   "/api/documents/*/preview",
+   "/api/documents/generate-from-purchase-invoice/*",
+   "/api/documents/purchase-invoice/*/preview",
+   "/api/master-data/items-version",
+   "/api/products-new",
+   "/api/sales/customers",
+   "/api/sales/quotations",
+   "/api/sales/quotations/*",
+   "/api/sales/quotations/*/convert",
+   "/api/sales/quotations/isian-awal",
+   "/api/uom/units",
+   "/api/users"
+  ]
+ },
+ {
+  "kunci": "sales/orders",
+  "href": "/app/sales/orders",
+  "modul": "Sales",
+  "bagian": "",
+  "nama": "Pesanan Penjualan (SO)",
+  "pola": [
+   "sales/orders"
+  ],
+  "syarat": [
+   "sales",
+   "sales_orders"
+  ],
+  "syarat_grup": [
+   "sales",
+   "purchasing",
+   "returns"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/attachments",
+   "/api/attachments/*",
+   "/api/attachments/*/file",
+   "/api/documents/*/*",
+   "/api/documents/*/excel",
+   "/api/documents/*/pdf",
+   "/api/documents/*/preview",
+   "/api/documents/generate-from-purchase-invoice/*",
+   "/api/documents/purchase-invoice/*/preview",
+   "/api/history",
+   "/api/master-data/items-version",
+   "/api/mrp/check-and-create-po",
+   "/api/production/boms",
+   "/api/production/boms/*/shortage-analysis",
+   "/api/production/jejak-so/*",
+   "/api/products",
+   "/api/sales/customers",
+   "/api/sales/orders",
+   "/api/sales/orders/*",
+   "/api/sales/orders/*/atp-preview",
+   "/api/sales/orders/*/confirm",
+   "/api/sales/orders/*/jejak-produksi",
+   "/api/sales/orders/import-po/create",
+   "/api/sales/orders/import-po/preview",
+   "/api/sales/orders/import-po/products",
+   "/api/sales/quotations",
+   "/api/sales/quotations/*",
+   "/api/sales/quotations/*/convert",
+   "/api/uom/units",
+   "/api/users",
+   "/api/workflow-complete/quality/*/approve",
+   "/api/workflow-complete/shipping/*/ship",
+   "/api/workflow-complete/status/*"
+  ]
+ },
+ {
+  "kunci": "sales/proformas",
+  "href": "/app/sales/proformas",
+  "modul": "Sales",
+  "bagian": "",
+  "nama": "Proforma Invoice",
+  "pola": [
+   "documents/proformas",
+   "documents/generate-proforma",
+   "documents/generate-kwitansi-from-proforma"
+  ],
+  "syarat": [
+   "documents",
+   "sales"
+  ],
+  "syarat_grup": [
+   "sales",
+   "purchasing",
+   "returns"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/documents/*/pdf",
+   "/api/documents/*/preview",
+   "/api/documents/generate-kwitansi-from-proforma/*",
+   "/api/documents/proformas"
+  ]
+ },
+ {
+  "kunci": "finance/invoices?scope=sales",
+  "href": "/app/finance/invoices?scope=sales",
+  "modul": "Sales",
+  "bagian": "",
+  "nama": "Faktur Penjualan",
+  "pola": [
+   "finance/invoices",
+   "finance/down-payment-invoices"
+  ],
+  "syarat": [
+   "invoices",
+   "sales"
+  ],
+  "syarat_grup": [
+   "sales",
+   "purchasing",
+   "returns"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/app",
+   "/api/attachments",
+   "/api/attachments/*",
+   "/api/attachments/*/file",
+   "/api/documents/*/*",
+   "/api/documents/*/excel",
+   "/api/documents/*/pdf",
+   "/api/documents/*/preview",
+   "/api/documents/generate-from-purchase-invoice/*",
+   "/api/documents/purchase-invoice/*/preview",
+   "/api/finance/down-payment-invoices/available",
+   "/api/finance/down-payment-invoices/basis",
+   "/api/finance/invoices",
+   "/api/finance/invoices/*",
+   "/api/finance/invoices/*/faktur-pajak",
+   "/api/finance/invoices/*/void",
+   "/api/master-data/items-version",
+   "/api/products-new",
+   "/api/purchasing/purchase-orders",
+   "/api/purchasing/suppliers",
+   "/api/sales/customers",
+   "/api/sales/orders",
+   "/api/sales/orders/*",
+   "/api/shipping/orders/uninvoiced",
+   "/api/shipping/stock-options",
+   "/api/transfers/7",
+   "/api/transfers/7/edit",
+   "/api/transfers/new",
+   "/api/users"
+  ]
+ },
+ {
+  "kunci": "sales/tukar-faktur",
+  "href": "/app/sales/tukar-faktur",
+  "modul": "Sales",
+  "bagian": "",
+  "nama": "Tukar Faktur",
+  "pola": [
+   "finance/laporan-tukar-faktur"
+  ],
+  "syarat": [
+   "invoices",
+   "sales"
+  ],
+  "syarat_grup": [
+   "sales",
+   "purchasing",
+   "returns"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/finance/laporan-tukar-faktur"
+  ]
+ },
+ {
+  "kunci": "sales/forecasts",
+  "href": "/app/sales/forecasts",
+  "modul": "Sales",
+  "bagian": "",
+  "nama": "Forecast Penjualan",
+  "pola": [
+   "sales/forecasts",
+   "sales/forecast-lines"
+  ],
+  "syarat": [
+   "sales"
+  ],
+  "syarat_grup": [
+   "sales",
+   "purchasing",
+   "returns"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/master-data/items-version",
+   "/api/products",
+   "/api/sales/forecast-lines/*",
+   "/api/sales/forecast-lines/*/inventory",
+   "/api/sales/forecasts",
+   "/api/sales/forecasts/*",
+   "/api/sales/forecasts/*/lines",
+   "/api/users"
+  ]
+ },
+ {
+  "kunci": "purchasing",
+  "href": "/app/purchasing",
+  "modul": "Purchasing",
+  "bagian": "",
+  "nama": "Dashboard",
+  "pola": [
+   "purchasing/purchase-orders:GET",
+   "purchasing/contracts:GET",
+   "purchasing/quotes:GET"
+  ],
+  "syarat": [
+   "purchasing"
+  ],
+  "syarat_grup": [
+   "sales",
+   "purchasing",
+   "returns"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/purchasing/contracts",
+   "/api/purchasing/purchase-orders",
+   "/api/purchasing/quotes",
+   "/api/purchasing/suppliers"
+  ]
+ },
+ {
+  "kunci": "purchasing/suppliers",
+  "href": "/app/purchasing/suppliers",
+  "modul": "Purchasing",
+  "bagian": "",
+  "nama": "Pemasok",
+  "pola": [
+   "purchasing/suppliers"
+  ],
+  "syarat": [
+   "purchasing",
+   "suppliers"
+  ],
+  "syarat_grup": [
+   "sales",
+   "purchasing",
+   "returns"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/purchasing/suppliers",
+   "/api/purchasing/suppliers/*",
+   "/api/purchasing/suppliers/scorecards",
+   "/api/purchasing/suppliers/types"
+  ]
+ },
+ {
+  "kunci": "purchasing/requisitions",
+  "href": "/app/purchasing/requisitions",
+  "modul": "Purchasing",
+  "bagian": "",
+  "nama": "Permintaan Pembelian (PR)",
+  "pola": [
+   "purchasing/purchase-requisitions"
+  ],
+  "syarat": [
+   "purchasing"
+  ],
+  "syarat_grup": [
+   "sales",
+   "purchasing",
+   "returns"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/attachments",
+   "/api/attachments/*",
+   "/api/attachments/*/file",
+   "/api/documents/*/*",
+   "/api/documents/*/excel",
+   "/api/documents/*/pdf",
+   "/api/documents/*/preview",
+   "/api/documents/generate-from-purchase-invoice/*",
+   "/api/documents/purchase-invoice/*/preview",
+   "/api/history",
+   "/api/master-data/items-version",
+   "/api/materials",
+   "/api/materials/*/inventory",
+   "/api/purchasing/exchange-rate",
+   "/api/purchasing/purchase-requisitions",
+   "/api/purchasing/purchase-requisitions/*",
+   "/api/purchasing/purchase-requisitions/*/approval-steps/*/action",
+   "/api/purchasing/purchase-requisitions/*/approve",
+   "/api/purchasing/purchase-requisitions/*/convert-to-po",
+   "/api/purchasing/purchase-requisitions/*/submit",
+   "/api/purchasing/suppliers",
+   "/api/purchasing/uom-options",
+   "/api/users"
+  ]
+ },
+ {
+  "kunci": "purchasing/rfq",
+  "href": "/app/purchasing/rfq",
+  "modul": "Purchasing",
+  "bagian": "",
+  "nama": "Permintaan Penawaran (RFQ)",
+  "pola": [
+   "purchasing/rfqs",
+   "purchasing/quotes"
+  ],
+  "syarat": [
+   "purchasing"
+  ],
+  "syarat_grup": [
+   "sales",
+   "purchasing",
+   "returns"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/purchasing/rfqs"
+  ]
+ },
+ {
+  "kunci": "purchasing/orders",
+  "href": "/app/purchasing/orders",
+  "modul": "Purchasing",
+  "bagian": "",
+  "nama": "Pesanan Pembelian (PO)",
+  "pola": [
+   "purchasing/purchase-orders"
+  ],
+  "syarat": [
+   "purchase_orders",
+   "purchasing"
+  ],
+  "syarat_grup": [
+   "sales",
+   "purchasing",
+   "returns"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/attachments",
+   "/api/attachments/*",
+   "/api/attachments/*/file",
+   "/api/materials",
+   "/api/products",
+   "/api/purchasing/exchange-rate",
+   "/api/purchasing/export/pembelian-excel",
+   "/api/purchasing/purchase-orders",
+   "/api/purchasing/purchase-orders/*",
+   "/api/purchasing/purchase-orders/*/close",
+   "/api/purchasing/purchase-orders/next-number",
+   "/api/purchasing/suppliers",
+   "/api/settings/company",
+   "/api/uom/units"
+  ]
+ },
+ {
+  "kunci": "purchasing/grn",
+  "href": "/app/purchasing/grn",
+  "modul": "Purchasing",
+  "bagian": "",
+  "nama": "Penerimaan Barang (GRN)",
+  "pola": [
+   "purchasing/grn",
+   "purchasing/quarantine"
+  ],
+  "syarat": [
+   "purchasing"
+  ],
+  "syarat_grup": [
+   "sales",
+   "purchasing",
+   "returns"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/attachments",
+   "/api/attachments/*",
+   "/api/attachments/*/file",
+   "/api/doc-actions/*/*",
+   "/api/doc-actions/*/*/can-delete",
+   "/api/doc-actions/*/*/number",
+   "/api/documents/*/*",
+   "/api/documents/*/excel",
+   "/api/documents/*/pdf",
+   "/api/documents/*/preview",
+   "/api/documents/generate-from-purchase-invoice/*",
+   "/api/documents/purchase-invoice/*/preview",
+   "/api/history",
+   "/api/master-data/items-version",
+   "/api/materials",
+   "/api/purchasing/export/penerimaan-excel",
+   "/api/purchasing/grn",
+   "/api/purchasing/grn/*",
+   "/api/purchasing/grn/*/approve",
+   "/api/purchasing/grn/*/inspect",
+   "/api/purchasing/grn/next-number",
+   "/api/purchasing/purchase-orders",
+   "/api/purchasing/purchase-orders/*",
+   "/api/purchasing/suppliers",
+   "/api/purchasing/uom-options",
+   "/api/users",
+   "/api/warehouse/locations"
+  ]
+ },
+ {
+  "kunci": "purchasing/invoices",
+  "href": "/app/purchasing/invoices",
+  "modul": "Purchasing",
+  "bagian": "",
+  "nama": "Faktur Pembelian & Pencocokan",
+  "pola": [
+   "purchasing/purchase-invoices"
+  ],
+  "syarat": [
+   "purchasing"
+  ],
+  "syarat_grup": [
+   "sales",
+   "purchasing",
+   "returns"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/app",
+   "/api/attachments",
+   "/api/attachments/*",
+   "/api/attachments/*/file",
+   "/api/doc-actions/*/*",
+   "/api/doc-actions/*/*/can-delete",
+   "/api/doc-actions/*/*/number",
+   "/api/documents/*/*",
+   "/api/documents/*/excel",
+   "/api/documents/*/pdf",
+   "/api/documents/*/preview",
+   "/api/documents/generate-from-purchase-invoice/*",
+   "/api/documents/purchase-invoice/*/preview",
+   "/api/finance/chart-of-accounts",
+   "/api/finance/invoices/*/faktur-pajak",
+   "/api/history",
+   "/api/match",
+   "/api/purchasing/down-payments",
+   "/api/purchasing/down-payments/*/allocate",
+   "/api/purchasing/export/faktur-pembelian-excel",
+   "/api/purchasing/grn",
+   "/api/purchasing/grn/*",
+   "/api/purchasing/purchase-invoices",
+   "/api/purchasing/purchase-invoices/*",
+   "/api/purchasing/purchase-invoices/*/release-hold",
+   "/api/purchasing/purchase-invoices/*/three-way-match",
+   "/api/purchasing/purchase-invoices/next-number",
+   "/api/purchasing/purchase-invoices/summary",
+   "/api/purchasing/purchase-orders",
+   "/api/purchasing/purchase-orders/*",
+   "/api/purchasing/suppliers",
+   "/api/transfers/7",
+   "/api/transfers/7/edit",
+   "/api/transfers/new"
+  ]
+ },
+ {
+  "kunci": "purchasing/down-payments",
+  "href": "/app/purchasing/down-payments",
+  "modul": "Purchasing",
+  "bagian": "",
+  "nama": "Uang Muka Pembelian",
+  "pola": [
+   "purchasing/down-payments"
+  ],
+  "syarat": [
+   "purchasing"
+  ],
+  "syarat_grup": [
+   "sales",
+   "purchasing",
+   "returns"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/attachments",
+   "/api/attachments/*",
+   "/api/attachments/*/file",
+   "/api/doc-actions/*/*",
+   "/api/doc-actions/*/*/can-delete",
+   "/api/doc-actions/*/*/number",
+   "/api/finance/chart-of-accounts",
+   "/api/history",
+   "/api/purchasing/down-payments",
+   "/api/purchasing/down-payments/*",
+   "/api/purchasing/down-payments/*/allocate",
+   "/api/purchasing/down-payments/*/cancel",
+   "/api/purchasing/down-payments/allocations/*/reverse",
+   "/api/purchasing/invoices",
+   "/api/purchasing/purchase-orders",
+   "/api/purchasing/purchase-orders/*",
+   "/api/purchasing/suppliers"
+  ]
+ },
+ {
+  "kunci": "purchasing/returns",
+  "href": "/app/purchasing/returns",
+  "modul": "Purchasing",
+  "bagian": "",
+  "nama": "Retur Pembelian",
+  "pola": [
+   "purchasing/purchase-returns"
+  ],
+  "syarat": [
+   "purchasing"
+  ],
+  "syarat_grup": [
+   "sales",
+   "purchasing",
+   "returns"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/attachments",
+   "/api/attachments/*",
+   "/api/attachments/*/file",
+   "/api/history",
+   "/api/purchasing/purchase-invoices",
+   "/api/purchasing/purchase-invoices/*",
+   "/api/purchasing/purchase-returns",
+   "/api/purchasing/purchase-returns/*",
+   "/api/purchasing/purchase-returns/*/approve",
+   "/api/purchasing/purchase-returns/*/reject"
+  ]
+ },
+ {
+  "kunci": "purchasing/contracts",
+  "href": "/app/purchasing/contracts",
+  "modul": "Purchasing",
+  "bagian": "",
+  "nama": "Kontrak Pemasok",
+  "pola": [
+   "purchasing/contracts"
+  ],
+  "syarat": [
+   "purchasing"
+  ],
+  "syarat_grup": [
+   "sales",
+   "purchasing",
+   "returns"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/products",
+   "/api/purchasing/contracts",
+   "/api/purchasing/contracts/*",
+   "/api/purchasing/suppliers"
+  ]
+ },
+ {
+  "kunci": "purchasing/price-comparison",
+  "href": "/app/purchasing/price-comparison",
+  "modul": "Purchasing",
+  "bagian": "",
+  "nama": "Perbandingan Harga",
+  "pola": [
+   "purchasing/price-comparison"
+  ],
+  "syarat": [
+   "purchasing"
+  ],
+  "syarat_grup": [
+   "sales",
+   "purchasing",
+   "returns"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/products"
+  ]
+ },
+ {
+  "kunci": "returns",
+  "href": "/app/returns",
+  "modul": "Sales & Purchasing",
+  "bagian": "",
+  "nama": "Retur Penjualan",
+  "pola": [
+   "returns/"
+  ],
+  "syarat": [
+   "returns"
+  ],
+  "syarat_grup": [
+   "sales",
+   "purchasing",
+   "returns"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/analytics",
+   "/api/products",
+   "/api/sales/customers"
+  ]
+ },
+ {
+  "kunci": "master-data",
+  "href": "/app/master-data",
+  "modul": "Operations",
+  "bagian": "",
+  "nama": "Master Data",
+  "pola": [
+   "master-data/",
+   "products/:GET",
+   "materials/:GET"
+  ],
+  "syarat": [
+   "products"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/api",
+   "/api/batch-scheduling/recipes",
+   "/api/finance/accounts/names",
+   "/api/finance/chart-of-accounts",
+   "/api/master-data/barang-excel",
+   "/api/materials",
+   "/api/production/machines",
+   "/api/products",
+   "/api/purchasing/approved-vendors",
+   "/api/purchasing/suppliers",
+   "/api/uom/conversions",
+   "/api/uom/units",
+   "/api/users"
+  ]
+ },
+ {
+  "kunci": "products",
+  "href": "/app/products",
+  "modul": "Products",
+  "bagian": "",
+  "nama": "Daftar Produk",
+  "pola": [
+   "products-new/",
+   "products/#"
+  ],
+  "syarat": [
+   "products"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/api",
+   "/api/finance/accounts/names",
+   "/api/master-data/items-version",
+   "/api/production/machines",
+   "/api/products-excel",
+   "/api/products-excel/*",
+   "/api/products-excel/dashboard",
+   "/api/products-new",
+   "/api/products-new/*/versions",
+   "/api/products-new/auto-link-process",
+   "/api/products-new/export",
+   "/api/products-new/kode/*",
+   "/api/uom/units",
+   "/api/users"
+  ]
+ },
+ {
+  "kunci": "products/dashboard",
+  "href": "/app/products/dashboard",
+  "modul": "Products",
+  "bagian": "",
+  "nama": "Dashboard",
+  "pola": [
+   "products/dashboard"
+  ],
+  "syarat": [
+   "products"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/products/dashboard/categories",
+   "/api/products/dashboard/kpis",
+   "/api/products/dashboard/stock-alerts",
+   "/api/products/dashboard/top-products",
+   "/api/products/dashboard/trends"
+  ]
+ },
+ {
+  "kunci": "products/analytics",
+  "href": "/app/products/analytics",
+  "modul": "Products",
+  "bagian": "",
+  "nama": "Analisa Produk",
+  "pola": [
+   "products/analytics"
+  ],
+  "syarat": [
+   "products"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/products/analytics/categories",
+   "/api/products/analytics/performance",
+   "/api/products/analytics/profitability",
+   "/api/products/analytics/seasonality",
+   "/api/products/analytics/timeline"
+  ]
+ },
+ {
+  "kunci": "products/categories",
+  "href": "/app/products/categories",
+  "modul": "Products",
+  "bagian": "",
+  "nama": "Kategori Produk",
+  "pola": [
+   "products/categories",
+   "products/product-categories"
+  ],
+  "syarat": [
+   "products"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/products/categories",
+   "/api/products/categories/*",
+   "/api/products/product-categories"
+  ]
+ },
+ {
+  "kunci": "products/bom",
+  "href": "/app/products/bom",
+  "modul": "Products",
+  "bagian": "",
+  "nama": "BOM (Bill of Materials)",
+  "pola": [
+   "boms"
+  ],
+  "syarat": [
+   "bom",
+   "products"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/boms",
+   "/api/boms/*",
+   "/api/boms/*/items/*",
+   "/api/boms/*/make-main",
+   "/api/boms/*/rincian",
+   "/api/etc",
+   "/api/master-data/items-version",
+   "/api/materials",
+   "/api/products",
+   "/api/products/bom/*/items",
+   "/api/products/bom/*/items/*",
+   "/api/users"
+  ]
+ },
+ {
+  "kunci": "products/lifecycle",
+  "href": "/app/products/lifecycle",
+  "modul": "Products",
+  "bagian": "",
+  "nama": "Siklus Hidup Produk",
+  "pola": [
+   "products/lifecycle"
+  ],
+  "syarat": [
+   "products"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/products/lifecycle/products",
+   "/api/products/lifecycle/stage-metrics",
+   "/api/products/lifecycle/timeline",
+   "/api/products/lifecycle/transitions"
+  ]
+ },
+ {
+  "kunci": "warehouse",
+  "href": "/app/warehouse",
+  "modul": "Inventory",
+  "bagian": "",
+  "nama": "Dashboard",
+  "pola": [
+   "warehouse-enhanced/dashboard",
+   "warehouse-enhanced/alerts"
+  ],
+  "syarat": [
+   "warehouse"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/warehouse-enhanced/alerts",
+   "/api/warehouse/dashboard",
+   "/api/warehouse/locations",
+   "/api/warehouse/zones"
+  ]
+ },
+ {
+  "kunci": "warehouse/material-issues",
+  "href": "/app/warehouse/material-issues",
+  "modul": "Inventory",
+  "bagian": "Transaksi",
+  "nama": "Permintaan Barang",
+  "pola": [
+   "production/material-issues"
+  ],
+  "syarat": [
+   "warehouse"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/production/material-issues"
+  ]
+ },
+ {
+  "kunci": "warehouse/transfers",
+  "href": "/app/warehouse/transfers",
+  "modul": "Inventory",
+  "bagian": "Transaksi",
+  "nama": "Pemindahan & Penerimaan Barang",
+  "pola": [
+   "stock-transfers"
+  ],
+  "syarat": [
+   "warehouse"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/documents/*/*",
+   "/api/documents/*/excel",
+   "/api/documents/*/pdf",
+   "/api/documents/*/preview",
+   "/api/documents/generate-from-purchase-invoice/*",
+   "/api/documents/purchase-invoice/*/preview",
+   "/api/production/material-issues/satuan",
+   "/api/receive",
+   "/api/stock-transfers",
+   "/api/stock-transfers/*",
+   "/api/stock-transfers/*/*",
+   "/api/stock-transfers/*/receive",
+   "/api/stock-transfers/location-stock/*",
+   "/api/stock-transfers/locations",
+   "/api/stock-transfers/pemindahan",
+   "/api/stock-transfers/receipts",
+   "/api/stock-transfers/sources",
+   "/api/warehouse/zones"
+  ]
+ },
+ {
+  "kunci": "warehouse/terima-barang-jadi",
+  "href": "/app/warehouse/terima-barang-jadi",
+  "modul": "Inventory",
+  "bagian": "Transaksi",
+  "nama": "Terima Barang Jadi",
+  "pola": [
+   "spk-batch/transfer-order"
+  ],
+  "syarat": [
+   "warehouse"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/api",
+   "/api/spk-batch",
+   "/api/transfer-order",
+   "/api/transfer-order/*/*"
+  ]
+ },
+ {
+  "kunci": "production/material-usages",
+  "href": "/app/production/material-usages",
+  "modul": "Inventory",
+  "bagian": "Transaksi",
+  "nama": "Pemakaian Barang",
+  "pola": [
+   "material-usages"
+  ],
+  "syarat": [
+   "warehouse"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/material-usages",
+   "/api/material-usages/*",
+   "/api/material-usages/*/cancel",
+   "/api/material-usages/pilihan",
+   "/api/material-usages/stok/*"
+  ]
+ },
+ {
+  "kunci": "production/material-returns/new",
+  "href": "/app/production/material-returns/new",
+  "modul": "Inventory",
+  "bagian": "Transaksi",
+  "nama": "Pengembalian Barang ke Gudang",
+  "pola": [
+   "stock-transfers:POST"
+  ],
+  "syarat": [
+   "warehouse"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/material-usages/pilihan",
+   "/api/stock-transfers",
+   "/api/stock-transfers/location-stock/*",
+   "/api/stock-transfers/locations"
+  ]
+ },
+ {
+  "kunci": "warehouse/adjustments",
+  "href": "/app/warehouse/adjustments",
+  "modul": "Inventory",
+  "bagian": "Opname & Penyesuaian",
+  "nama": "Penyesuaian Stok",
+  "pola": [
+   "wms/adjustments"
+  ],
+  "syarat": [
+   "warehouse"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/app",
+   "/api/approval/workflows",
+   "/api/finance/accounts",
+   "/api/history",
+   "/api/transfers/7",
+   "/api/transfers/7/edit",
+   "/api/transfers/new",
+   "/api/warehouse/inventory",
+   "/api/wms/adjustments",
+   "/api/wms/adjustments/*",
+   "/api/wms/adjustments/*/submit-approval"
+  ]
+ },
+ {
+  "kunci": "warehouse/stock-input",
+  "href": "/app/warehouse/stock-input",
+  "modul": "Inventory",
+  "bagian": "Opname & Penyesuaian",
+  "nama": "Input Stok Manual",
+  "pola": [
+   "warehouse/stock-input"
+  ],
+  "syarat": [
+   "warehouse"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/master-data/items-version",
+   "/api/production/materials",
+   "/api/products-new",
+   "/api/users",
+   "/api/warehouse/locations",
+   "/api/warehouse/stock-input"
+  ]
+ },
+ {
+  "kunci": "warehouse/inventory",
+  "href": "/app/warehouse/inventory",
+  "modul": "Inventory",
+  "bagian": "Opname & Penyesuaian",
+  "nama": "Penambahan Bahan Baku",
+  "pola": [
+   "warehouse/inventory"
+  ],
+  "syarat": [
+   "warehouse"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/master-data/items-version",
+   "/api/products-new",
+   "/api/stock-transfers/item-stock",
+   "/api/users",
+   "/api/warehouse/inventory",
+   "/api/warehouse/inventory/*",
+   "/api/warehouse/inventory/add",
+   "/api/warehouse/inventory/export",
+   "/api/warehouse/locations",
+   "/api/warehouse/zones"
+  ]
+ },
+ {
+  "kunci": "warehouse/stock-opname",
+  "href": "/app/warehouse/stock-opname",
+  "modul": "Inventory",
+  "bagian": "Opname & Penyesuaian",
+  "nama": "Perintah Opname",
+  "pola": [
+   "stock-opname/orders"
+  ],
+  "syarat": [
+   "warehouse"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/stock-opname/orders",
+   "/api/stock-opname/orders/*",
+   "/api/stock-opname/orders/*/start"
+  ]
+ },
+ {
+  "kunci": "warehouse/stock-opname/results",
+  "href": "/app/warehouse/stock-opname/results",
+  "modul": "Inventory",
+  "bagian": "Opname & Penyesuaian",
+  "nama": "Hasil Opname",
+  "pola": [
+   "stock-opname/orders:GET"
+  ],
+  "syarat": [
+   "warehouse"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/stock-opname/orders",
+   "/api/stock-opname/orders/*",
+   "/api/stock-opname/orders/*/start"
+  ]
+ },
+ {
+  "kunci": "wms/cycle-counts",
+  "href": "/app/wms/cycle-counts",
+  "modul": "Inventory",
+  "bagian": "Opname & Penyesuaian",
+  "nama": "Hitung Siklus (Cycle Count)",
+  "pola": [
+   "wms/cycle-counts"
+  ],
+  "syarat": [
+   "warehouse"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/wms/cycle-counts"
+  ]
+ },
+ {
+  "kunci": "warehouse/materials",
+  "href": "/app/warehouse/materials",
+  "modul": "Inventory",
+  "bagian": "Barang & Gudang",
+  "nama": "Dashboard Material",
+  "pola": [
+   "materials/dashboard"
+  ],
+  "syarat": [
+   "warehouse"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/materials/dashboard"
+  ]
+ },
+ {
+  "kunci": "warehouse/materials/list",
+  "href": "/app/warehouse/materials/list",
+  "modul": "Inventory",
+  "bagian": "Barang & Gudang",
+  "nama": "Daftar Barang & Material",
+  "pola": [
+   "materials"
+  ],
+  "syarat": [
+   "warehouse"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/master-data/items-version",
+   "/api/materials",
+   "/api/materials/*",
+   "/api/users",
+   "/api/warehouse/locations",
+   "/api/warehouse/stock-input/quick-add"
+  ]
+ },
+ {
+  "kunci": "warehouse/zones",
+  "href": "/app/warehouse/zones",
+  "modul": "Inventory",
+  "bagian": "Barang & Gudang",
+  "nama": "Master Gudang",
+  "pola": [
+   "warehouse/zones"
+  ],
+  "syarat": [
+   "warehouse"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/warehouse/locations",
+   "/api/warehouse/zones"
+  ]
+ },
+ {
+  "kunci": "warehouse/locations",
+  "href": "/app/warehouse/locations",
+  "modul": "Inventory",
+  "bagian": "Barang & Gudang",
+  "nama": "Lokasi Gudang",
+  "pola": [
+   "warehouse/locations"
+  ],
+  "syarat": [
+   "warehouse"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/stock-transfers/item-stock",
+   "/api/users",
+   "/api/warehouse/locations",
+   "/api/warehouse/locations/*",
+   "/api/warehouse/zones"
+  ]
+ },
+ {
+  "kunci": "warehouse/uom",
+  "href": "/app/warehouse/uom",
+  "modul": "Inventory",
+  "bagian": "Barang & Gudang",
+  "nama": "Satuan Barang",
+  "pola": [
+   "uom/"
+  ],
+  "syarat": [
+   "warehouse"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/uom/conversions",
+   "/api/uom/conversions/*",
+   "/api/uom/units",
+   "/api/uom/units/*"
+  ]
+ },
+ {
+  "kunci": "warehouse/stock-summary",
+  "href": "/app/warehouse/stock-summary",
+  "modul": "Inventory",
+  "bagian": "Laporan",
+  "nama": "Ringkasan Stok per Gudang",
+  "pola": [
+   "warehouse/inventory:GET",
+   "warehouse/stock-summary"
+  ],
+  "syarat": [
+   "warehouse"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/stock-transfers/item-stock",
+   "/api/warehouse/inventory",
+   "/api/warehouse/inventory/export",
+   "/api/warehouse/zones"
+  ]
+ },
+ {
+  "kunci": "warehouse/movements",
+  "href": "/app/warehouse/movements",
+  "modul": "Inventory",
+  "bagian": "Laporan",
+  "nama": "Mutasi Stok",
+  "pola": [
+   "warehouse/movements"
+  ],
+  "syarat": [
+   "warehouse"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/master-data/items-version",
+   "/api/products-new",
+   "/api/users",
+   "/api/warehouse/locations",
+   "/api/warehouse/movements",
+   "/api/warehouse/movements/*",
+   "/api/warehouse/movements/export"
+  ]
+ },
+ {
+  "kunci": "finance/reports/inventory-mutation",
+  "href": "/app/finance/reports/inventory-mutation",
+  "modul": "Inventory",
+  "bagian": "Laporan",
+  "nama": "Nilai Persediaan",
+  "pola": [
+   "finance/reports/inventory-mutation"
+  ],
+  "syarat": [
+   "warehouse"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": true,
+  "pendukung": [
+   "/api/finance/reports/*"
+  ]
+ },
+ {
+  "kunci": "finance/reports/inventory-by-warehouse",
+  "href": "/app/finance/reports/inventory-by-warehouse",
+  "modul": "Inventory",
+  "bagian": "Laporan",
+  "nama": "Kuantitas Barang per Gudang",
+  "pola": [
+   "finance/reports/inventory-by-warehouse"
+  ],
+  "syarat": [
+   "warehouse"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/finance/reports/*"
+  ]
+ },
+ {
+  "kunci": "finance/reports/stock-vs-ledger",
+  "href": "/app/finance/reports/stock-vs-ledger",
+  "modul": "Inventory",
+  "bagian": "Laporan",
+  "nama": "Selisih Stok Fisik vs Buku Stok",
+  "pola": [
+   "finance/reports/stock-vs-ledger"
+  ],
+  "syarat": [
+   "warehouse"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/finance/reports/*"
+  ]
+ },
+ {
+  "kunci": "finance/reports/near-expiry",
+  "href": "/app/finance/reports/near-expiry",
+  "modul": "Inventory",
+  "bagian": "Laporan",
+  "nama": "Batch Segera Kedaluwarsa",
+  "pola": [
+   "finance/reports/near-expiry"
+  ],
+  "syarat": [
+   "warehouse"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/finance/reports/*"
+  ]
+ },
+ {
+  "kunci": "warehouse/alerts",
+  "href": "/app/warehouse/alerts",
+  "modul": "Inventory",
+  "bagian": "Laporan",
+  "nama": "Stok Minimum",
+  "pola": [
+   "warehouse/alerts"
+  ],
+  "syarat": [
+   "warehouse"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/warehouse/alerts"
+  ]
+ },
+ {
+  "kunci": "warehouse/analytics",
+  "href": "/app/warehouse/analytics",
+  "modul": "Inventory",
+  "bagian": "Laporan",
+  "nama": "Analisa Gudang",
+  "pola": [
+   "warehouse-enhanced/analytics"
+  ],
+  "syarat": [
+   "warehouse"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": true,
+  "pendukung": [
+   "/api/warehouse-enhanced/analytics"
+  ]
+ },
+ {
+  "kunci": "production",
+  "href": "/app/production",
+  "modul": "Production",
+  "bagian": "",
+  "nama": "Dashboard",
+  "pola": [
+   "production/dashboard"
+  ],
+  "syarat": [
+   "production"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/oee/efficiency-alerts",
+   "/api/production/dashboard/summary"
+  ]
+ },
+ {
+  "kunci": "production/laporan-harian",
+  "href": "/app/production/laporan-harian",
+  "modul": "Production",
+  "bagian": "",
+  "nama": "Laporan Harian Produksi",
+  "pola": [
+   "laporan-harian-produksi"
+  ],
+  "syarat": [
+   "production"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/api",
+   "/api/excel",
+   "/api/isi",
+   "/api/laporan-harian-produksi",
+   "/api/pilihan",
+   "/api/settings/company/public",
+   "/api/spk-batch",
+   "/api/standar"
+  ]
+ },
+ {
+  "kunci": "production/efisiensi-mesin",
+  "href": "/app/production/efisiensi-mesin",
+  "modul": "Production",
+  "bagian": "",
+  "nama": "Efisiensi Mesin",
+  "pola": [
+   "efisiensi-mesin"
+  ],
+  "syarat": [
+   "production"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/api",
+   "/api/efisiensi-mesin",
+   "/api/excel",
+   "/api/setelan",
+   "/api/spk-batch",
+   "/api/wo"
+  ]
+ },
+ {
+  "kunci": "production/rencana-bulanan",
+  "href": "/app/production/rencana-bulanan",
+  "modul": "Production",
+  "bagian": "Rencana, SPK, WO",
+  "nama": "Rencana Bulanan",
+  "pola": [
+   "rencana-bulanan"
+  ],
+  "syarat": [
+   "production"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/api",
+   "/api/rencana-bulanan",
+   "/api/spk-batch",
+   "/api/sumber"
+  ]
+ },
+ {
+  "kunci": "production/spk",
+  "href": "/app/production/spk",
+  "modul": "Production",
+  "bagian": "Rencana, SPK, WO",
+  "nama": "SPK",
+  "pola": [
+   "spk-batch/spk",
+   "spk-batch/kebutuhan",
+   "spk-batch/bom",
+   "spk-batch/pilihan"
+  ],
+  "syarat": [
+   "production"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/api",
+   "/api/bom",
+   "/api/spk",
+   "/api/spk-batch"
+  ]
+ },
+ {
+  "kunci": "production/wo",
+  "href": "/app/production/wo",
+  "modul": "Production",
+  "bagian": "Rencana, SPK, WO",
+  "nama": "WO dan Batch",
+  "pola": [
+   "spk-batch/$",
+   "spk-batch/#/",
+   "spk-batch/hasil",
+   "spk-batch/lot",
+   "spk-batch/barang",
+   "spk-batch/akhir-bulan",
+   "spk-batch/bom",
+   "spk-batch/pilihan"
+  ],
+  "syarat": [
+   "production"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/akhir-bulan",
+   "/api/api",
+   "/api/barang",
+   "/api/hasil/*",
+   "/api/hasil/*/batalkan",
+   "/api/lot",
+   "/api/settings/company/public",
+   "/api/spk-batch"
+  ]
+ },
+ {
+  "kunci": "production/spk/laporan",
+  "href": "/app/production/spk/laporan",
+  "modul": "Production",
+  "bagian": "Rencana, SPK, WO",
+  "nama": "Laporan Konfirmasi WO",
+  "pola": [
+   "spk-batch/laporan"
+  ],
+  "syarat": [
+   "production"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/api",
+   "/api/laporan",
+   "/api/laporan/excel",
+   "/api/setelan",
+   "/api/settings/company/public",
+   "/api/spk-batch"
+  ]
+ },
+ {
+  "kunci": "production/spk/setelan",
+  "href": "/app/production/spk/setelan",
+  "modul": "Production",
+  "bagian": "Rencana, SPK, WO",
+  "nama": "Setelan Produksi",
+  "pola": [
+   "spk-batch/setelan"
+  ],
+  "syarat": [
+   "production"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/api",
+   "/api/jam",
+   "/api/setelan",
+   "/api/spk-batch"
+  ]
+ },
+ {
+  "kunci": "production/rolls",
+  "href": "/app/production/rolls",
+  "modul": "Production",
+  "bagian": "",
+  "nama": "Roll Spunlace",
+  "pola": [
+   "production/rolls"
+  ],
+  "syarat": [
+   "production"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/master-data/items-version",
+   "/api/material-usage",
+   "/api/materials",
+   "/api/meta",
+   "/api/production/rolls",
+   "/api/products",
+   "/api/summary",
+   "/api/users"
+  ]
+ },
+ {
+  "kunci": "production/batch-records",
+  "href": "/app/production/batch-records",
+  "modul": "Production",
+  "bagian": "",
+  "nama": "Laporan Batch",
+  "pola": [
+   "production/batches:GET"
+  ],
+  "syarat": [
+   "production"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/production/batches/records"
+  ]
+ },
+ {
+  "kunci": "production/wip-stock",
+  "href": "/app/production/wip-stock",
+  "modul": "Production",
+  "bagian": "",
+  "nama": "Stok WIP",
+  "pola": [
+   "production/wip-stock"
+  ],
+  "syarat": [
+   "production"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/production/wip-stock",
+   "/api/production/wip-stock/*/movements",
+   "/api/production/wip-stock/adjustment"
+  ]
+ },
+ {
+  "kunci": "production/approvals",
+  "href": "/app/production/approvals",
+  "modul": "Production",
+  "bagian": "",
+  "nama": "Persetujuan Produksi",
+  "pola": [
+   "production/production-approvals",
+   "production/monthly-schedule/pending",
+   "production/monthly-schedule/approve",
+   "production/schedule-grid/approve",
+   "production/schedule-grid/pending"
+  ],
+  "syarat": [
+   "production"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/app",
+   "/api/production/monthly-schedule/approve",
+   "/api/production/monthly-schedule/pending-approval",
+   "/api/production/production-approvals",
+   "/api/production/production-approvals/*",
+   "/api/production/production-approvals/*/approve",
+   "/api/production/production-approvals/*/forward-to-finance",
+   "/api/production/production-approvals/*/reject",
+   "/api/production/schedule-grid/approve",
+   "/api/production/schedule-grid/pending-approval",
+   "/api/production/weekly-plans/pending-approval",
+   "/api/transfers/7",
+   "/api/transfers/7/edit",
+   "/api/transfers/new"
+  ]
+ },
+ {
+  "kunci": "production/work-order-status",
+  "href": "/app/production/work-order-status",
+  "modul": "Production",
+  "bagian": "Monitoring SPK",
+  "nama": "Status Pengerjaan",
+  "pola": [
+   "production/work-orders/status-tracking"
+  ],
+  "syarat": [
+   "production"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/production/work-orders/status-tracking"
+  ]
+ },
+ {
+  "kunci": "production/work-orders-monitoring",
+  "href": "/app/production/work-orders-monitoring",
+  "modul": "Production",
+  "bagian": "Monitoring SPK",
+  "nama": "Monitoring SPK Real-time",
+  "pola": [
+   "work-orders/monitoring"
+  ],
+  "syarat": [
+   "production"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/work-orders/monitoring"
+  ]
+ },
+ {
+  "kunci": "production/jejak-so",
+  "href": "/app/production/jejak-so",
+  "modul": "Production",
+  "bagian": "Perencanaan Produksi",
+  "nama": "Jejak Produksi (dari SO)",
+  "pola": [
+   "production/jejak-so"
+  ],
+  "syarat": [
+   "production"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/production/jejak-so",
+   "/api/production/jejak-so/*",
+   "/api/sales/orders/*/jejak-produksi"
+  ]
+ },
+ {
+  "kunci": "settings/batch-scheduling",
+  "href": "/app/settings/batch-scheduling",
+  "modul": "Production",
+  "bagian": "Perencanaan Produksi",
+  "nama": "Resep & Kalender Batch",
+  "pola": [
+   "batch-scheduling/recipes",
+   "batch-scheduling/calendar"
+  ],
+  "syarat": [
+   "production"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/batch-scheduling/calendar/exceptions",
+   "/api/batch-scheduling/calendar/exceptions/*",
+   "/api/batch-scheduling/calendar/global",
+   "/api/batch-scheduling/machines",
+   "/api/batch-scheduling/recipes",
+   "/api/batch-scheduling/recipes/*",
+   "/api/master-data/items-version",
+   "/api/products",
+   "/api/users"
+  ]
+ },
+ {
+  "kunci": "production/batch-scheduling",
+  "href": "/app/production/batch-scheduling",
+  "modul": "Production",
+  "bagian": "Perencanaan Produksi",
+  "nama": "Override Kalender Mesin",
+  "pola": [
+   "batch-scheduling/calendar/machine-override",
+   "batch-scheduling/machines"
+  ],
+  "syarat": [
+   "production"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/batch-scheduling/calendar/machine-override-grid",
+   "/api/batch-scheduling/calendar/machine-overrides",
+   "/api/batch-scheduling/machines/*/machine-number"
+  ]
+ },
+ {
+  "kunci": "production/work-orders",
+  "href": "/app/production/work-orders",
+  "modul": "Production",
+  "bagian": "Cara Lama",
+  "nama": "SPK Kain, Roll, dan Arsip",
+  "pola": [
+   "production/work-orders"
+  ],
+  "syarat": [
+   "production",
+   "work_orders"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/app",
+   "/api/batch-scheduling/batches",
+   "/api/batch-scheduling/recipes",
+   "/api/documents/*/*",
+   "/api/documents/*/excel",
+   "/api/documents/*/pdf",
+   "/api/documents/*/preview",
+   "/api/documents/generate-from-purchase-invoice/*",
+   "/api/documents/purchase-invoice/*/preview",
+   "/api/executive/production-output-details",
+   "/api/history",
+   "/api/hr/employees",
+   "/api/hr/work-roster/operators/for-production",
+   "/api/master-data/items-version",
+   "/api/materials",
+   "/api/production-input/shift-productions",
+   "/api/production/boms",
+   "/api/production/boms/*",
+   "/api/production/boms/*/shortage-analysis",
+   "/api/production/machines",
+   "/api/production/machines/*/available-work-orders",
+   "/api/production/material-issues",
+   "/api/production/production-approvals",
+   "/api/production/production-records/*",
+   "/api/production/rolls/spk/*/summary",
+   "/api/production/work-orders",
+   "/api/production/work-orders/*",
+   "/api/production/work-orders/*/bom",
+   "/api/production/work-orders/*/bom/*",
+   "/api/production/work-orders/*/bom/actual",
+   "/api/production/work-orders/*/bom/copy-from-master",
+   "/api/production/work-orders/*/bom/reset",
+   "/api/production/work-orders/*/changeover",
+   "/api/production/work-orders/*/complete",
+   "/api/production/work-orders/*/packing-list",
+   "/api/production/work-orders/*/packing-list/batch-mixing",
+   "/api/production/work-orders/*/packing-list/items",
+   "/api/production/work-orders/*/packing-list/ocr-weigh-preview",
+   "/api/production/work-orders/*/packing-list/sync",
+   "/api/production/work-orders/*/production-records",
+   "/api/production/work-orders/*/qc-warnings",
+   "/api/production/work-orders/*/rekonsiliasi",
+   "/api/production/work-orders/*/revert-to-released",
+   "/api/production/work-orders/*/status",
+   "/api/production/work-orders/*/submit-for-approval",
+   "/api/production/work-orders/bulk-complete",
+   "/api/products",
+   "/api/products-new",
+   "/api/sales/orders",
+   "/api/settings/audit-logs",
+   "/api/spk/*/completion-records",
+   "/api/spk/*/material-breakdown",
+   "/api/spk/*/warehouse-history",
+   "/api/transfers/7",
+   "/api/transfers/7/edit",
+   "/api/transfers/new",
+   "/api/users",
+   "/api/waste/categories",
+   "/api/waste/records",
+   "/api/wip/wip-batches"
+  ]
+ },
+ {
+  "kunci": "production/batch-close",
+  "href": "/app/production/batch-close",
+  "modul": "Production",
+  "bagian": "Cara Lama",
+  "nama": "Tutup Batch Lama",
+  "pola": [
+   "production/batches"
+  ],
+  "syarat": [
+   "production"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/production/batches/records"
+  ]
+ },
+ {
+  "kunci": "production/planning",
+  "href": "/app/production/planning",
+  "modul": "Production",
+  "bagian": "Cara Lama",
+  "nama": "Rencana Produksi Lama",
+  "pola": [
+   "production-planning/production-plans"
+  ],
+  "syarat": [
+   "production"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/boms",
+   "/api/boms/*",
+   "/api/master-data/items-version",
+   "/api/production-planning/production-plans",
+   "/api/production-planning/production-plans/*",
+   "/api/production-planning/production-plans/*/approve",
+   "/api/production-planning/production-plans/*/generate-work-orders",
+   "/api/production-planning/production-plans/dashboard",
+   "/api/production-planning/production-plans/forecasts",
+   "/api/production-planning/production-plans/products",
+   "/api/production/machines",
+   "/api/users"
+  ]
+ },
+ {
+  "kunci": "production/monthly-schedule",
+  "href": "/app/production/monthly-schedule",
+  "modul": "Production",
+  "bagian": "Cara Lama",
+  "nama": "Jadwal Bulanan Lama",
+  "pola": [
+   "production/monthly-schedule"
+  ],
+  "syarat": [
+   "production"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/master-data/items-version",
+   "/api/production/machines",
+   "/api/production/monthly-schedule",
+   "/api/production/monthly-schedule/*",
+   "/api/production/monthly-schedule/print",
+   "/api/production/monthly-schedule/submit-approval",
+   "/api/products-new",
+   "/api/users"
+  ]
+ },
+ {
+  "kunci": "production/scheduling",
+  "href": "/app/production/scheduling",
+  "modul": "Production",
+  "bagian": "Cara Lama",
+  "nama": "Jadwal Mingguan",
+  "pola": [
+   "production/schedule-grid"
+  ],
+  "syarat": [
+   "production"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/ews/summary",
+   "/api/master-data/items-version",
+   "/api/production/machines",
+   "/api/production/monthly-schedule/*/add-to-weekly",
+   "/api/production/monthly-schedule/available",
+   "/api/production/schedule-grid",
+   "/api/production/schedule-grid/*",
+   "/api/production/schedule-grid/*/generate-wo",
+   "/api/production/schedule-grid/*/generate-wo-approved",
+   "/api/production/schedule-grid/generate-wo-batch",
+   "/api/production/schedule-grid/submit-approval",
+   "/api/products-new",
+   "/api/settings/company",
+   "/api/users"
+  ]
+ },
+ {
+  "kunci": "production/batch-planning",
+  "href": "/app/production/batch-planning",
+  "modul": "Production",
+  "bagian": "Cara Lama",
+  "nama": "Perencanaan Batch",
+  "pola": [
+   "batch-scheduling/batches",
+   "batch-scheduling/work-orders"
+  ],
+  "syarat": [
+   "production"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/batch-scheduling/batches",
+   "/api/batch-scheduling/batches/*/batch-number",
+   "/api/batch-scheduling/batches/*/reprint-spk",
+   "/api/batch-scheduling/batches/*/reschedule",
+   "/api/batch-scheduling/batches/approve",
+   "/api/batch-scheduling/recipes",
+   "/api/batch-scheduling/work-orders-menunggu",
+   "/api/batch-scheduling/work-orders/*/batches",
+   "/api/batch-scheduling/work-orders/*/usulan-batch",
+   "/api/documents/*/pdf",
+   "/api/documents/*/preview"
+  ]
+ },
+ {
+  "kunci": "production/controller",
+  "href": "/app/production/controller",
+  "modul": "Production",
+  "bagian": "Controller",
+  "nama": "Harian",
+  "pola": [
+   "oee/daily-controller"
+  ],
+  "syarat": [
+   "production"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/oee/daily-controller",
+   "/api/oee/daily-controller-detail"
+  ]
+ },
+ {
+  "kunci": "production/weekly-controller",
+  "href": "/app/production/weekly-controller",
+  "modul": "Production",
+  "bagian": "Controller",
+  "nama": "Mingguan",
+  "pola": [
+   "oee/weekly-controller"
+  ],
+  "syarat": [
+   "production"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/oee/weekly-controller"
+  ]
+ },
+ {
+  "kunci": "production/monthly-controller",
+  "href": "/app/production/monthly-controller",
+  "modul": "Production",
+  "bagian": "Controller",
+  "nama": "Bulanan",
+  "pola": [
+   "oee/monthly-controller"
+  ],
+  "syarat": [
+   "production"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/oee/monthly-controller"
+  ]
+ },
+ {
+  "kunci": "production/converting",
+  "href": "/app/production/converting",
+  "modul": "Production",
+  "bagian": "Proses Produksi",
+  "nama": "Converting",
+  "pola": [
+   "converting/"
+  ],
+  "syarat": [
+   "production"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/converting/dashboard",
+   "/api/converting/machines",
+   "/api/converting/machines/seed",
+   "/api/converting/production",
+   "/api/converting/production/*"
+  ]
+ },
+ {
+  "kunci": "production/fg-conversion",
+  "href": "/app/production/fg-conversion",
+  "modul": "Production",
+  "bagian": "Proses Produksi",
+  "nama": "Konversi Barang Jadi",
+  "pola": [
+   "fg-conversion/"
+  ],
+  "syarat": [
+   "production"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/fg-conversion/*",
+   "/api/fg-conversion/*/complete",
+   "/api/fg-conversion/dashboard-stats",
+   "/api/fg-conversion/list"
+  ]
+ },
+ {
+  "kunci": "production/changeovers",
+  "href": "/app/production/changeovers",
+  "modul": "Production",
+  "bagian": "Proses Produksi",
+  "nama": "Changeover Mesin",
+  "pola": [
+   "production/changeovers"
+  ],
+  "syarat": [
+   "production"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/production/changeovers"
+  ]
+ },
+ {
+  "kunci": "production/mrp-run",
+  "href": "/app/production/mrp-run",
+  "modul": "Production",
+  "bagian": "MRP",
+  "nama": "MRP Run",
+  "pola": [
+   "mrp/run"
+  ],
+  "syarat": [
+   "mrp",
+   "production"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/mrp/run",
+   "/api/mrp/run/convert-to-pr",
+   "/api/production/work-orders"
+  ]
+ },
+ {
+  "kunci": "production/demand-planning",
+  "href": "/app/production/demand-planning",
+  "modul": "Production",
+  "bagian": "MRP",
+  "nama": "Perencanaan Kebutuhan",
+  "pola": [
+   "mrp/demand"
+  ],
+  "syarat": [
+   "mrp",
+   "production"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/mrp/demand/accuracy",
+   "/api/mrp/demand/calculate-forecast",
+   "/api/mrp/demand/forecast",
+   "/api/mrp/demand/historical",
+   "/api/mrp/demand/seasonality"
+  ]
+ },
+ {
+  "kunci": "production/capacity-planning",
+  "href": "/app/production/capacity-planning",
+  "modul": "Production",
+  "bagian": "MRP",
+  "nama": "Kapasitas Produksi",
+  "pola": [
+   "mrp/capacity"
+  ],
+  "syarat": [
+   "mrp",
+   "production"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/mrp/capacity/resources",
+   "/api/mrp/capacity/timeline"
+  ]
+ },
+ {
+  "kunci": "wms",
+  "href": "/app/wms",
+  "modul": "Production",
+  "bagian": "WMS (Gudang Produksi)",
+  "nama": "Dashboard WMS",
+  "pola": [
+   "wms/dashboard"
+  ],
+  "syarat": [
+   "production"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/wms/dashboard"
+  ]
+ },
+ {
+  "kunci": "wms/stock-by-wo",
+  "href": "/app/wms/stock-by-wo",
+  "modul": "Production",
+  "bagian": "WMS (Gudang Produksi)",
+  "nama": "Stok per SPK",
+  "pola": [
+   "wms/stock-by-wo"
+  ],
+  "syarat": [
+   "production"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/wms/stock-by-wo",
+   "/api/wms/stock-by-wo/*"
+  ]
+ },
+ {
+  "kunci": "wms/material-consumption",
+  "href": "/app/wms/material-consumption",
+  "modul": "Production",
+  "bagian": "WMS (Gudang Produksi)",
+  "nama": "Konsumsi Material",
+  "pola": [
+   "wms/material-consumption"
+  ],
+  "syarat": [
+   "production"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/wms/material-consumption"
+  ]
+ },
+ {
+  "kunci": "wms/pick-lists",
+  "href": "/app/wms/pick-lists",
+  "modul": "Production",
+  "bagian": "WMS (Gudang Produksi)",
+  "nama": "Daftar Ambil (Pick List)",
+  "pola": [
+   "wms/pick-lists"
+  ],
+  "syarat": [
+   "production"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/wms/pick-lists"
+  ]
+ },
+ {
+  "kunci": "wms/transfers",
+  "href": "/app/wms/transfers",
+  "modul": "Production",
+  "bagian": "WMS (Gudang Produksi)",
+  "nama": "Transfer Stok",
+  "pola": [
+   "wms/transfers"
+  ],
+  "syarat": [
+   "production"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/wms/transfers",
+   "/api/wms/transfers/*/execute",
+   "/api/wms/transfers/*/submit-approval"
+  ]
+ },
+ {
+  "kunci": "wms/batch-traceability",
+  "href": "/app/wms/batch-traceability",
+  "modul": "Production",
+  "bagian": "WMS (Gudang Produksi)",
+  "nama": "Telusur Batch",
+  "pola": [
+   "wms/reports",
+   "wms/batch"
+  ],
+  "syarat": [
+   "production"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/wms/reports/batch-traceability/*"
+  ]
+ },
+ {
+  "kunci": "production/machines",
+  "href": "/app/production/machines",
+  "modul": "Production",
+  "bagian": "Sumber Daya",
+  "nama": "Data Mesin",
+  "pola": [
+   "production/machines"
+  ],
+  "syarat": [
+   "production"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/maintenance",
+   "/api/oee/downtime",
+   "/api/oee/export-excel",
+   "/api/oee/records",
+   "/api/production/machines",
+   "/api/production/machines/*",
+   "/api/settings/audit-logs",
+   "/api/spare-parts",
+   "/api/spare-parts/machine-links/*",
+   "/api/spare-parts/machines/*"
+  ]
+ },
+ {
+  "kunci": "production/machine-capacity",
+  "href": "/app/production/machine-capacity",
+  "modul": "Production",
+  "bagian": "Sumber Daya",
+  "nama": "Kapasitas & Efisiensi Mesin",
+  "pola": [
+   "production/machines/kapasitas"
+  ],
+  "syarat": [
+   "production"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/production/machines/*/kapasitas",
+   "/api/production/machines/kapasitas"
+  ]
+ },
+ {
+  "kunci": "production/work-center",
+  "href": "/app/production/work-center",
+  "modul": "Production",
+  "bagian": "Sumber Daya",
+  "nama": "Pusat Kerja (Work Center)",
+  "pola": [
+   "production/work-center-summary"
+  ],
+  "syarat": [
+   "production"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/production/machines/*/detail",
+   "/api/production/work-center-summary"
+  ]
+ },
+ {
+  "kunci": "production/remaining-stock",
+  "href": "/app/production/remaining-stock",
+  "modul": "Production",
+  "bagian": "Laporan & Analisa",
+  "nama": "Sisa Order",
+  "pola": [
+   "production/remaining-stocks"
+  ],
+  "syarat": [
+   "production"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/master-data/items-version",
+   "/api/production/remaining-stocks",
+   "/api/production/remaining-stocks/*",
+   "/api/production/remaining-stocks/export-excel",
+   "/api/products-excel",
+   "/api/users"
+  ]
+ },
+ {
+  "kunci": "quality/objective/production",
+  "href": "/app/quality/objective/production",
+  "modul": "Production",
+  "bagian": "Laporan & Analisa",
+  "nama": "Sasaran Mutu",
+  "pola": [
+   "oee/quality-objectives",
+   "oee/machine-monthly-targets"
+  ],
+  "syarat": [
+   "production"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/oee/machine-monthly-targets/bulk",
+   "/api/oee/quality-objectives/production"
+  ]
+ },
+ {
+  "kunci": "production/efficiency",
+  "href": "/app/production/efficiency",
+  "modul": "Production",
+  "bagian": "Laporan & Analisa",
+  "nama": "Efisiensi Produksi",
+  "pola": [
+   "production/machines:GET",
+   "oee/efficiency"
+  ],
+  "syarat": [
+   "production"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/production/machines",
+   "/api/production/machines/*/efficiency"
+  ]
+ },
+ {
+  "kunci": "production/traceability",
+  "href": "/app/production/traceability",
+  "modul": "Production",
+  "bagian": "Laporan & Analisa",
+  "nama": "Telusur Produksi",
+  "pola": [
+   "production/traceability"
+  ],
+  "syarat": [
+   "production"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/production/traceability/*"
+  ]
+ },
+ {
+  "kunci": "production/mbf-report",
+  "href": "/app/production/mbf-report",
+  "modul": "Production",
+  "bagian": "Laporan & Analisa",
+  "nama": "Laporan Customer MBF",
+  "pola": [
+   "mbf-report/"
+  ],
+  "syarat": [
+   "production"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/mbf-report/reports",
+   "/api/mbf-report/reports/*",
+   "/api/mbf-report/reports/*/approve",
+   "/api/mbf-report/reports/*/reject",
+   "/api/mbf-report/reports/*/submit",
+   "/api/mbf-report/sync-production-data"
+  ]
+ },
+ {
+  "kunci": "quality",
+  "href": "/app/quality",
+  "modul": "Quality Control",
+  "bagian": "",
+  "nama": "Dashboard",
+  "pola": [
+   "quality-enhanced/dashboard",
+   "quality-enhanced/alerts"
+  ],
+  "syarat": [
+   "quality"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/quality-enhanced/alerts",
+   "/api/quality-enhanced/alerts/*/acknowledge",
+   "/api/quality-enhanced/dashboard"
+  ]
+ },
+ {
+  "kunci": "quality/incoming",
+  "href": "/app/quality/incoming",
+  "modul": "Quality Control",
+  "bagian": "",
+  "nama": "QC Barang Masuk",
+  "pola": [
+   "quality/incoming-materials"
+  ],
+  "syarat": [
+   "quality"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/quality/incoming-materials",
+   "/api/quality/incoming-materials/*/inspect",
+   "/api/users"
+  ]
+ },
+ {
+  "kunci": "quality/batch-masuk",
+  "href": "/app/quality/batch-masuk",
+  "modul": "Quality Control",
+  "bagian": "",
+  "nama": "Batch Barang Masuk",
+  "pola": [
+   "qc-batch-status/barang-masuk"
+  ],
+  "syarat": [
+   "quality"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/api",
+   "/api/qc-batch-status/barang-masuk",
+   "/api/spk-batch"
+  ]
+ },
+ {
+  "kunci": "quality/in-process",
+  "href": "/app/quality/in-process",
+  "modul": "Quality Control",
+  "bagian": "",
+  "nama": "QC Dalam Proses",
+  "pola": [
+   "quality/in-process"
+  ],
+  "syarat": [
+   "quality"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/quality/in-process",
+   "/api/quality/in-process/*/inspect",
+   "/api/users"
+  ]
+ },
+ {
+  "kunci": "quality/finish-good",
+  "href": "/app/quality/finish-good",
+  "modul": "Quality Control",
+  "bagian": "",
+  "nama": "QC Barang Jadi",
+  "pola": [
+   "quality/pending-qc",
+   "quality/inspections",
+   "quality/work-order",
+   "quality/tests"
+  ],
+  "syarat": [
+   "quality"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/quality/inspections/*/transfer-to-warehouse",
+   "/api/quality/inspections/pending-transfer",
+   "/api/quality/pending-qc",
+   "/api/quality/tests/*/result",
+   "/api/quality/warehouse/by-status",
+   "/api/quality/work-order/*/detail",
+   "/api/quality/work-order/*/qc-test",
+   "/api/users",
+   "/api/warehouse/locations"
+  ]
+ },
+ {
+  "kunci": "quality/release-batch",
+  "href": "/app/quality/release-batch",
+  "modul": "Quality Control",
+  "bagian": "",
+  "nama": "Release Barang Jadi",
+  "pola": [
+   "spk-batch/release",
+   "spk-batch/#/release",
+   "qc-batch-status/batches"
+  ],
+  "syarat": [
+   "quality"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/api",
+   "/api/qc-batch-status/batches/*/status",
+   "/api/release",
+   "/api/spk-batch"
+  ]
+ },
+ {
+  "kunci": "quality/batch-status",
+  "href": "/app/quality/batch-status",
+  "modul": "Quality Control",
+  "bagian": "",
+  "nama": "Ubah Status Batch",
+  "pola": [
+   "qc-batch-status/batches",
+   "quality/inventory-disposition"
+  ],
+  "syarat": [
+   "quality"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/qc-batch-status/batches",
+   "/api/quality/inventory-disposition",
+   "/api/settings/audit-logs"
+  ]
+ },
+ {
+  "kunci": "quality/analytics",
+  "href": "/app/quality/analytics",
+  "modul": "Quality Control",
+  "bagian": "",
+  "nama": "Analisa Mutu",
+  "pola": [
+   "quality-enhanced/analytics"
+  ],
+  "syarat": [
+   "quality"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/products",
+   "/api/quality-enhanced/analytics"
+  ]
+ },
+ {
+  "kunci": "quality/spc",
+  "href": "/app/quality/spc",
+  "modul": "Quality Control",
+  "bagian": "",
+  "nama": "SPC (Kendali Proses)",
+  "pola": [
+   "spc/"
+  ],
+  "syarat": [
+   "quality"
+  ],
+  "syarat_grup": [
+   "products",
+   "inventory",
+   "warehouse",
+   "production",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/production/machines",
+   "/api/production/work-orders",
+   "/api/spc/chart-data",
+   "/api/spc/dashboard",
+   "/api/spc/parameters",
+   "/api/spc/specs"
+  ]
+ },
+ {
+  "kunci": "finance",
+  "href": "/app/finance",
+  "modul": "Finance",
+  "bagian": "",
+  "nama": "Dashboard",
+  "pola": [
+   "finance/dashboard"
+  ],
+  "syarat": [
+   "finance"
+  ],
+  "syarat_grup": [
+   "finance",
+   "accounting",
+   "hr",
+   "employees",
+   "payroll"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/finance/dashboard/cash-flow",
+   "/api/finance/dashboard/expenses",
+   "/api/finance/dashboard/kpis",
+   "/api/finance/dashboard/revenue"
+  ]
+ },
+ {
+  "kunci": "finance/search",
+  "href": "/app/finance/search",
+  "modul": "Finance",
+  "bagian": "",
+  "nama": "Pencarian Transaksi",
+  "pola": [
+   "finance/search"
+  ],
+  "syarat": [
+   "finance"
+  ],
+  "syarat_grup": [
+   "finance",
+   "accounting",
+   "hr",
+   "employees",
+   "payroll"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/finance/reports/*",
+   "/api/finance/search"
+  ]
+ },
+ {
+  "kunci": "finance/reports",
+  "href": "/app/finance/reports",
+  "modul": "Finance",
+  "bagian": "",
+  "nama": "Pusat Laporan Keuangan",
+  "pola": [
+   "finance/reports"
+  ],
+  "syarat": [
+   "finance"
+  ],
+  "syarat_grup": [
+   "finance",
+   "accounting",
+   "hr",
+   "employees",
+   "payroll"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/finance/reports/*"
+  ]
+ },
+ {
+  "kunci": "finance/invoices",
+  "href": "/app/finance/invoices",
+  "modul": "Finance",
+  "bagian": "",
+  "nama": "Faktur Penjualan & Pembelian",
+  "pola": [
+   "finance/invoices",
+   "purchasing/purchase-invoices"
+  ],
+  "syarat": [
+   "finance"
+  ],
+  "syarat_grup": [
+   "finance",
+   "accounting",
+   "hr",
+   "employees",
+   "payroll"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/app",
+   "/api/attachments",
+   "/api/attachments/*",
+   "/api/attachments/*/file",
+   "/api/documents/*/*",
+   "/api/documents/*/excel",
+   "/api/documents/*/pdf",
+   "/api/documents/*/preview",
+   "/api/documents/generate-from-purchase-invoice/*",
+   "/api/documents/purchase-invoice/*/preview",
+   "/api/finance/down-payment-invoices/available",
+   "/api/finance/down-payment-invoices/basis",
+   "/api/finance/invoices",
+   "/api/finance/invoices/*",
+   "/api/finance/invoices/*/faktur-pajak",
+   "/api/finance/invoices/*/void",
+   "/api/master-data/items-version",
+   "/api/products-new",
+   "/api/purchasing/purchase-orders",
+   "/api/purchasing/suppliers",
+   "/api/sales/customers",
+   "/api/sales/orders",
+   "/api/sales/orders/*",
+   "/api/shipping/orders/uninvoiced",
+   "/api/shipping/stock-options",
+   "/api/transfers/7",
+   "/api/transfers/7/edit",
+   "/api/transfers/new",
+   "/api/users"
+  ]
+ },
+ {
+  "kunci": "finance/sales-report",
+  "href": "/app/finance/sales-report",
+  "modul": "Finance",
+  "bagian": "",
+  "nama": "Laporan Penjualan",
+  "pola": [
+   "finance/reports/sales-report"
+  ],
+  "syarat": [
+   "finance"
+  ],
+  "syarat_grup": [
+   "finance",
+   "accounting",
+   "hr",
+   "employees",
+   "payroll"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/finance/reports/sales-report",
+   "/api/finance/reports/sales-report-by-product"
+  ]
+ },
+ {
+  "kunci": "finance/aging",
+  "href": "/app/finance/aging",
+  "modul": "Finance",
+  "bagian": "",
+  "nama": "Umur Piutang & Hutang",
+  "pola": [
+   "finance/reports/aging"
+  ],
+  "syarat": [
+   "finance"
+  ],
+  "syarat_grup": [
+   "finance",
+   "accounting",
+   "hr",
+   "employees",
+   "payroll"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/finance/reports/aging"
+  ]
+ },
+ {
+  "kunci": "finance/credit-memos",
+  "href": "/app/finance/credit-memos",
+  "modul": "Finance",
+  "bagian": "",
+  "nama": "Nota Kredit Pelanggan",
+  "pola": [
+   "finance/credit-memos"
+  ],
+  "syarat": [
+   "finance"
+  ],
+  "syarat_grup": [
+   "finance",
+   "accounting",
+   "hr",
+   "employees",
+   "payroll"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/finance/chart-of-accounts",
+   "/api/finance/credit-memos",
+   "/api/finance/credit-memos/*",
+   "/api/finance/credit-memos/*/apply",
+   "/api/finance/credit-memos/*/refund",
+   "/api/finance/credit-memos/applications/*/undo"
+  ]
+ },
+ {
+  "kunci": "finance/penerimaan-penjualan",
+  "href": "/app/finance/penerimaan-penjualan",
+  "modul": "Finance",
+  "bagian": "",
+  "nama": "Penerimaan Penjualan",
+  "pola": [
+   "finance/payments"
+  ],
+  "syarat": [
+   "finance"
+  ],
+  "syarat_grup": [
+   "finance",
+   "accounting",
+   "hr",
+   "employees",
+   "payroll"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/attachments",
+   "/api/attachments/*",
+   "/api/attachments/*/file",
+   "/api/finance/advances-summary",
+   "/api/finance/chart-of-accounts",
+   "/api/finance/invoices/*",
+   "/api/finance/invoices/unpaid",
+   "/api/finance/payments",
+   "/api/finance/payments/*",
+   "/api/finance/payments/next-number",
+   "/api/finance/reports/cash-accounts",
+   "/api/purchasing/exchange-rate",
+   "/api/purchasing/suppliers",
+   "/api/sales/customers"
+  ]
+ },
+ {
+  "kunci": "finance/pembayaran-pembelian",
+  "href": "/app/finance/pembayaran-pembelian",
+  "modul": "Finance",
+  "bagian": "",
+  "nama": "Pembayaran Pembelian",
+  "pola": [
+   "finance/payments"
+  ],
+  "syarat": [
+   "finance"
+  ],
+  "syarat_grup": [
+   "finance",
+   "accounting",
+   "hr",
+   "employees",
+   "payroll"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/attachments",
+   "/api/attachments/*",
+   "/api/attachments/*/file",
+   "/api/finance/advances-summary",
+   "/api/finance/chart-of-accounts",
+   "/api/finance/invoices/*",
+   "/api/finance/invoices/unpaid",
+   "/api/finance/payments",
+   "/api/finance/payments/*",
+   "/api/finance/payments/next-number",
+   "/api/finance/reports/cash-accounts",
+   "/api/purchasing/exchange-rate",
+   "/api/purchasing/suppliers",
+   "/api/sales/customers"
+  ]
+ },
+ {
+  "kunci": "finance/penerimaan",
+  "href": "/app/finance/penerimaan",
+  "modul": "Finance",
+  "bagian": "",
+  "nama": "Penerimaan Kas/Bank",
+  "pola": [
+   "finance/payments"
+  ],
+  "syarat": [
+   "finance"
+  ],
+  "syarat_grup": [
+   "finance",
+   "accounting",
+   "hr",
+   "employees",
+   "payroll"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/attachments",
+   "/api/attachments/*",
+   "/api/attachments/*/file",
+   "/api/finance/advances-summary",
+   "/api/finance/chart-of-accounts",
+   "/api/finance/invoices/*",
+   "/api/finance/invoices/unpaid",
+   "/api/finance/payments",
+   "/api/finance/payments/*",
+   "/api/finance/payments/next-number",
+   "/api/finance/reports/cash-accounts",
+   "/api/purchasing/exchange-rate",
+   "/api/purchasing/suppliers",
+   "/api/sales/customers"
+  ]
+ },
+ {
+  "kunci": "finance/pembayaran",
+  "href": "/app/finance/pembayaran",
+  "modul": "Finance",
+  "bagian": "",
+  "nama": "Pembayaran Kas/Bank",
+  "pola": [
+   "finance/payments"
+  ],
+  "syarat": [
+   "finance"
+  ],
+  "syarat_grup": [
+   "finance",
+   "accounting",
+   "hr",
+   "employees",
+   "payroll"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/attachments",
+   "/api/attachments/*",
+   "/api/attachments/*/file",
+   "/api/finance/advances-summary",
+   "/api/finance/chart-of-accounts",
+   "/api/finance/invoices/*",
+   "/api/finance/invoices/unpaid",
+   "/api/finance/payments",
+   "/api/finance/payments/*",
+   "/api/finance/payments/next-number",
+   "/api/finance/reports/cash-accounts",
+   "/api/purchasing/exchange-rate",
+   "/api/purchasing/suppliers",
+   "/api/sales/customers"
+  ]
+ },
+ {
+  "kunci": "finance/bank-transfers",
+  "href": "/app/finance/bank-transfers",
+  "modul": "Finance",
+  "bagian": "",
+  "nama": "Transfer Kas/Bank",
+  "pola": [
+   "finance/bank-transfers"
+  ],
+  "syarat": [
+   "finance"
+  ],
+  "syarat_grup": [
+   "finance",
+   "accounting",
+   "hr",
+   "employees",
+   "payroll"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/finance/bank-transfers",
+   "/api/finance/bank-transfers/*",
+   "/api/finance/bank-transfers/*/cancel",
+   "/api/finance/bank-transfers/accounts",
+   "/api/finance/bank-transfers/expense-accounts",
+   "/api/finance/bank-transfers/petty-cash-funds"
+  ]
+ },
+ {
+  "kunci": "finance/rekonsiliasi-bank",
+  "href": "/app/finance/rekonsiliasi-bank",
+  "modul": "Finance",
+  "bagian": "",
+  "nama": "Rekonsiliasi Bank",
+  "pola": [
+   "finance/bank-reconciliation"
+  ],
+  "syarat": [
+   "finance"
+  ],
+  "syarat_grup": [
+   "finance",
+   "accounting",
+   "hr",
+   "employees",
+   "payroll"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/finance/bank-reconciliation/mutasi",
+   "/api/finance/bank-reconciliation/mutasi/tandai",
+   "/api/finance/bank-reconciliation/rekening",
+   "/api/finance/bank-reconciliation/rekening-koran",
+   "/api/finance/bank-reconciliation/rekening-koran/*/berkas"
+  ]
+ },
+ {
+  "kunci": "finance/rekap-uang-muka",
+  "href": "/app/finance/rekap-uang-muka",
+  "modul": "Finance",
+  "bagian": "",
+  "nama": "Rekap Uang Muka Lainnya",
+  "pola": [
+   "finance/advances-summary"
+  ],
+  "syarat": [
+   "finance"
+  ],
+  "syarat_grup": [
+   "finance",
+   "accounting",
+   "hr",
+   "employees",
+   "payroll"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/finance/advances-summary"
+  ]
+ },
+ {
+  "kunci": "finance/budget",
+  "href": "/app/finance/budget",
+  "modul": "Finance",
+  "bagian": "",
+  "nama": "Anggaran",
+  "pola": [
+   "finance/budget"
+  ],
+  "syarat": [
+   "finance"
+  ],
+  "syarat_grup": [
+   "finance",
+   "accounting",
+   "hr",
+   "employees",
+   "payroll"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/finance/budget/budgets",
+   "/api/finance/budget/variance-analysis",
+   "/api/finance/budgets",
+   "/api/finance/chart-of-accounts"
+  ]
+ },
+ {
+  "kunci": "finance/cash-flow",
+  "href": "/app/finance/cash-flow",
+  "modul": "Finance",
+  "bagian": "",
+  "nama": "Arus Kas",
+  "pola": [
+   "finance/cash-flow"
+  ],
+  "syarat": [
+   "finance"
+  ],
+  "syarat_grup": [
+   "finance",
+   "accounting",
+   "hr",
+   "employees",
+   "payroll"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/finance/cash-flow/analysis",
+   "/api/finance/cash-flow/forecast"
+  ]
+ },
+ {
+  "kunci": "finance/expenses",
+  "href": "/app/finance/expenses",
+  "modul": "Finance",
+  "bagian": "",
+  "nama": "Klaim Biaya Karyawan",
+  "pola": [
+   "expenses"
+  ],
+  "syarat": [
+   "expense",
+   "finance"
+  ],
+  "syarat_grup": [
+   "finance",
+   "accounting",
+   "hr",
+   "employees",
+   "payroll"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/app",
+   "/api/attachments",
+   "/api/attachments/*",
+   "/api/attachments/*/file",
+   "/api/expenses",
+   "/api/expenses/*",
+   "/api/expenses/*/approve",
+   "/api/expenses/*/manager-approve",
+   "/api/expenses/*/receipt",
+   "/api/expenses/*/reject",
+   "/api/expenses/*/submit",
+   "/api/expenses/*/upload-receipt",
+   "/api/expenses/reimbursements",
+   "/api/expenses/reimbursements/*/approve",
+   "/api/expenses/reimbursements/*/pay",
+   "/api/finance/accounts",
+   "/api/finance/chart-of-accounts",
+   "/api/finance/cost-centers",
+   "/api/finance/exchange-rates/current/*",
+   "/api/history",
+   "/api/hr/employees",
+   "/api/transfers/7",
+   "/api/transfers/7/edit",
+   "/api/transfers/new"
+  ]
+ },
+ {
+  "kunci": "finance/recurring-payments",
+  "href": "/app/finance/recurring-payments",
+  "modul": "Finance",
+  "bagian": "",
+  "nama": "Tagihan Rutin",
+  "pola": [
+   "finance/recurring-payment"
+  ],
+  "syarat": [
+   "expense",
+   "finance"
+  ],
+  "syarat_grup": [
+   "finance",
+   "accounting",
+   "hr",
+   "employees",
+   "payroll"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/api",
+   "/api/app",
+   "/api/finance/recurring-payments",
+   "/api/finance/recurring-payments/*/transactions",
+   "/api/finance/recurring-payments/*/transactions/*",
+   "/api/transfers/7",
+   "/api/transfers/7/edit",
+   "/api/transfers/new",
+   "/api/users"
+  ]
+ },
+ {
+  "kunci": "approval",
+  "href": "/app/approval",
+  "modul": "Finance",
+  "bagian": "",
+  "nama": "Persetujuan Dokumen",
+  "pola": [
+   "approval/dashboard",
+   "approval/workflows"
+  ],
+  "syarat": [
+   "approval",
+   "finance"
+  ],
+  "syarat_grup": [
+   "finance",
+   "accounting",
+   "hr",
+   "employees",
+   "payroll"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/app",
+   "/api/approval/dashboard",
+   "/api/approval/saklar",
+   "/api/approval/workflows",
+   "/api/approval/workflows/*",
+   "/api/approval/workflows/*/approve",
+   "/api/approval/workflows/*/reject",
+   "/api/approval/workflows/*/review"
+  ]
+ },
+ {
+  "kunci": "accounting/chart-of-accounts",
+  "href": "/app/accounting/chart-of-accounts",
+  "modul": "Accounting",
+  "bagian": "Buku Besar",
+  "nama": "Daftar Akun (COA)",
+  "pola": [
+   "finance/chart-of-accounts",
+   "finance/accounts"
+  ],
+  "syarat": [
+   "finance"
+  ],
+  "syarat_grup": [
+   "finance",
+   "accounting",
+   "hr",
+   "employees",
+   "payroll"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/finance/accounts/*/transactions",
+   "/api/finance/chart-of-accounts",
+   "/api/finance/chart-of-accounts/*",
+   "/api/finance/chart-of-accounts/next-code",
+   "/api/finance/recurring-payment-transactions/*",
+   "/api/finance/recurring-payments/*/transactions/*",
+   "/api/hr/payroll/periods/*"
+  ]
+ },
+ {
+  "kunci": "accounting/general-ledger",
+  "href": "/app/accounting/general-ledger",
+  "modul": "Accounting",
+  "bagian": "Buku Besar",
+  "nama": "Buku Besar",
+  "pola": [
+   "finance/general-ledger:GET"
+  ],
+  "syarat": [
+   "finance"
+  ],
+  "syarat_grup": [
+   "finance",
+   "accounting",
+   "hr",
+   "employees",
+   "payroll"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/finance/accounts",
+   "/api/finance/general-ledger"
+  ]
+ },
+ {
+  "kunci": "accounting/journal",
+  "href": "/app/accounting/journal",
+  "modul": "Accounting",
+  "bagian": "Buku Besar",
+  "nama": "Jurnal Umum",
+  "pola": [
+   "finance/general-ledger",
+   "finance/accounting"
+  ],
+  "syarat": [
+   "finance"
+  ],
+  "syarat_grup": [
+   "finance",
+   "accounting",
+   "hr",
+   "employees",
+   "payroll"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/finance/accounting/journal-entries",
+   "/api/finance/accounting/journal-entries/*",
+   "/api/finance/accounts/*/transactions",
+   "/api/finance/chart-of-accounts",
+   "/api/finance/chart-of-accounts/*",
+   "/api/finance/chart-of-accounts/next-code",
+   "/api/finance/general-ledger",
+   "/api/finance/general-ledger/*",
+   "/api/finance/recurring-payment-transactions/*",
+   "/api/finance/recurring-payments/*/transactions/*",
+   "/api/hr/payroll/periods/*",
+   "/api/purchasing/exchange-rate"
+  ]
+ },
+ {
+  "kunci": "accounting/receivable",
+  "href": "/app/accounting/receivable",
+  "modul": "Accounting",
+  "bagian": "Piutang & Hutang",
+  "nama": "Piutang Usaha",
+  "pola": [
+   "finance/accounts-receivable"
+  ],
+  "syarat": [
+   "finance"
+  ],
+  "syarat_grup": [
+   "finance",
+   "accounting",
+   "hr",
+   "employees",
+   "payroll"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/finance/accounts-receivable"
+  ]
+ },
+ {
+  "kunci": "accounting/payable",
+  "href": "/app/accounting/payable",
+  "modul": "Accounting",
+  "bagian": "Piutang & Hutang",
+  "nama": "Utang Usaha",
+  "pola": [
+   "finance/accounts-payable"
+  ],
+  "syarat": [
+   "finance"
+  ],
+  "syarat_grup": [
+   "finance",
+   "accounting",
+   "hr",
+   "employees",
+   "payroll"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/finance/accounts-payable"
+  ]
+ },
+ {
+  "kunci": "accounting/bank-reconciliation",
+  "href": "/app/accounting/bank-reconciliation",
+  "modul": "Accounting",
+  "bagian": "",
+  "nama": "Rekonsiliasi Bank (impor rekening koran)",
+  "pola": [
+   "finance/bank-reconciliation"
+  ],
+  "syarat": [
+   "finance"
+  ],
+  "syarat_grup": [
+   "finance",
+   "accounting",
+   "hr",
+   "employees",
+   "payroll"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/finance/bank-reconciliation/lines/*/match",
+   "/api/finance/bank-reconciliation/lines/*/unmatch",
+   "/api/finance/bank-reconciliation/statements",
+   "/api/finance/bank-reconciliation/statements/*/lines",
+   "/api/finance/chart-of-accounts"
+  ]
+ },
+ {
+  "kunci": "accounting/period-close",
+  "href": "/app/accounting/period-close",
+  "modul": "Accounting",
+  "bagian": "",
+  "nama": "Proses Akhir Bulan",
+  "pola": [
+   "finance/period-",
+   "finance/closing-tasks"
+  ],
+  "syarat": [
+   "finance"
+  ],
+  "syarat_grup": [
+   "finance",
+   "accounting",
+   "hr",
+   "employees",
+   "payroll"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/api",
+   "/api/finance/closing-tasks",
+   "/api/finance/closing-tasks/*",
+   "/api/finance/closing-tasks/status",
+   "/api/finance/period-account-type-locks",
+   "/api/finance/period-account-type-locks/*",
+   "/api/finance/period-close",
+   "/api/finance/period-close/*",
+   "/api/finance/period-transaction-locks",
+   "/api/finance/period-transaction-locks/*",
+   "/api/users"
+  ]
+ },
+ {
+  "kunci": "accounting/tax",
+  "href": "/app/accounting/tax",
+  "modul": "Accounting",
+  "bagian": "",
+  "nama": "Pajak & e-Faktur",
+  "pola": [
+   "finance/tax-management",
+   "finance/invoices/efaktur"
+  ],
+  "syarat": [
+   "finance"
+  ],
+  "syarat_grup": [
+   "finance",
+   "accounting",
+   "hr",
+   "employees",
+   "payroll"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/finance/invoices/efaktur-export",
+   "/api/finance/invoices/efaktur-retur-export",
+   "/api/finance/tax-management",
+   "/api/finance/tax-management/*",
+   "/api/finance/tax-management/*/submit",
+   "/api/finance/tax-management/report"
+  ]
+ },
+ {
+  "kunci": "accounting/laporan-ppn",
+  "href": "/app/accounting/laporan-ppn",
+  "modul": "Accounting",
+  "bagian": "",
+  "nama": "Laporan PPN Masukan & Keluaran",
+  "pola": [
+   "finance/laporan-ppn"
+  ],
+  "syarat": [
+   "finance"
+  ],
+  "syarat_grup": [
+   "finance",
+   "accounting",
+   "hr",
+   "employees",
+   "payroll"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/finance/laporan-ppn"
+  ]
+ },
+ {
+  "kunci": "finance/wip-ledger",
+  "href": "/app/finance/wip-ledger",
+  "modul": "Accounting",
+  "bagian": "",
+  "nama": "Buku Besar WIP",
+  "pola": [
+   "wip-accounting/"
+  ],
+  "syarat": [
+   "finance"
+  ],
+  "syarat_grup": [
+   "finance",
+   "accounting",
+   "hr",
+   "employees",
+   "payroll"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/wip-accounting/cogm/transfer",
+   "/api/wip-accounting/dashboard",
+   "/api/wip-accounting/gl-balance",
+   "/api/wip-accounting/ledger",
+   "/api/wip-accounting/ledger/*"
+  ]
+ },
+ {
+  "kunci": "accounting/reports",
+  "href": "/app/accounting/reports",
+  "modul": "Accounting",
+  "bagian": "",
+  "nama": "Laporan Keuangan",
+  "pola": [
+   "finance/reports/balance-sheet",
+   "finance/reports/cash-flow",
+   "finance/reports/income-statement"
+  ],
+  "syarat": [
+   "finance"
+  ],
+  "syarat_grup": [
+   "finance",
+   "accounting",
+   "hr",
+   "employees",
+   "payroll"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/finance/reports/balance-sheet",
+   "/api/finance/reports/cash-flow",
+   "/api/finance/reports/generate-pdf",
+   "/api/finance/reports/income-statement",
+   "/api/users"
+  ]
+ },
+ {
+  "kunci": "hr/dashboard",
+  "href": "/app/hr/dashboard",
+  "modul": "Human Resources",
+  "bagian": "",
+  "nama": "Dashboard",
+  "pola": [
+   "hr/employees:GET",
+   "hr/attendance:GET",
+   "staff-leave/pending"
+  ],
+  "syarat": [
+   "hr"
+  ],
+  "syarat_grup": [
+   "finance",
+   "accounting",
+   "hr",
+   "employees",
+   "payroll"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/hr/attendance",
+   "/api/hr/employees",
+   "/api/hr/payroll/periods",
+   "/api/hr/training/sessions",
+   "/api/staff-leave/pending"
+  ]
+ },
+ {
+  "kunci": "hr/staff-leave",
+  "href": "/app/hr/staff-leave",
+  "modul": "Human Resources",
+  "bagian": "",
+  "nama": "Cuti",
+  "pola": [
+   "staff-leave/approve",
+   "staff-leave/balance",
+   "staff-leave/calendar",
+   "staff-leave/list",
+   "staff-leave/manager",
+   "staff-leave/office",
+   "staff-leave/pending",
+   "staff-leave/reject",
+   "staff-leave/submit"
+  ],
+  "syarat": [
+   "hr",
+   "leave"
+  ],
+  "syarat_grup": [
+   "finance",
+   "accounting",
+   "hr",
+   "employees",
+   "payroll"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/api",
+   "/api/staff-leave/approve/*",
+   "/api/staff-leave/balance",
+   "/api/staff-leave/list",
+   "/api/staff-leave/manager-approve/*",
+   "/api/staff-leave/office-locations",
+   "/api/staff-leave/office-locations/*",
+   "/api/staff-leave/reject/*",
+   "/api/staff-leave/submit",
+   "/api/users"
+  ]
+ },
+ {
+  "kunci": "hr/roster",
+  "href": "/app/hr/roster",
+  "modul": "Human Resources",
+  "bagian": "",
+  "nama": "Roster Shift Produksi",
+  "pola": [
+   "hr/work-roster"
+  ],
+  "syarat": [
+   "hr",
+   "roster"
+  ],
+  "syarat_grup": [
+   "finance",
+   "accounting",
+   "hr",
+   "employees",
+   "payroll"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/hr/employees",
+   "/api/hr/roster",
+   "/api/hr/roster/*",
+   "/api/hr/roster/assign",
+   "/api/hr/roster/copy-week",
+   "/api/hr/shifts",
+   "/api/hr/work-roster/employees/available",
+   "/api/hr/work-roster/rosters",
+   "/api/hr/work-roster/rosters/*",
+   "/api/hr/work-roster/rosters/by-date",
+   "/api/hr/work-roster/rosters/by-week",
+   "/api/hr/work-roster/rosters/copy",
+   "/api/production/machines",
+   "/api/production/schedule-grid",
+   "/api/production/weekly-plans",
+   "/api/production/weekly-plans/*"
+  ]
+ },
+ {
+  "kunci": "hr/payroll",
+  "href": "/app/hr/payroll",
+  "modul": "Human Resources",
+  "bagian": "",
+  "nama": "Penggajian (Payroll)",
+  "pola": [
+   "hr/payroll"
+  ],
+  "syarat": [
+   "hr",
+   "payroll"
+  ],
+  "syarat_grup": [
+   "finance",
+   "accounting",
+   "hr",
+   "employees",
+   "payroll"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/hr/employees",
+   "/api/hr/payroll/outsourcing-vendors",
+   "/api/hr/payroll/outsourcing-vendors/*",
+   "/api/hr/payroll/periods",
+   "/api/hr/payroll/periods/*/approve",
+   "/api/hr/payroll/periods/*/records",
+   "/api/hr/payroll/piecework-logs",
+   "/api/hr/payroll/piecework-logs/*/verify",
+   "/api/hr/payroll/records",
+   "/api/hr/payroll/records/*",
+   "/api/hr/payroll/records/*/approve",
+   "/api/hr/payroll/records/*/pay",
+   "/api/hr/payroll/records/*/payslip",
+   "/api/slip-gaji/*",
+   "/api/users"
+  ]
+ },
+ {
+  "kunci": "hr/petty-cash",
+  "href": "/app/hr/petty-cash",
+  "modul": "Human Resources",
+  "bagian": "",
+  "nama": "Kas Kecil",
+  "pola": [
+   "petty-cash/"
+  ],
+  "syarat": [
+   "hr",
+   "petty_cash"
+  ],
+  "syarat_grup": [
+   "finance",
+   "accounting",
+   "hr",
+   "employees",
+   "payroll"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/accounts",
+   "/api/attachments",
+   "/api/attachments/*",
+   "/api/attachments/*/file",
+   "/api/category-accounts",
+   "/api/employees",
+   "/api/expense-accounts",
+   "/api/fund",
+   "/api/funds",
+   "/api/meta",
+   "/api/mutations",
+   "/api/petty-cash",
+   "/api/replenishments",
+   "/api/replenishments/*/*",
+   "/api/report",
+   "/api/transactions",
+   "/api/transactions/*",
+   "/api/transactions/*/*",
+   "/api/users"
+  ]
+ },
+ {
+  "kunci": "hr/appraisal",
+  "href": "/app/hr/appraisal",
+  "modul": "Human Resources",
+  "bagian": "",
+  "nama": "Penilaian Kinerja",
+  "pola": [
+   "hr/appraisal"
+  ],
+  "syarat": [
+   "appraisal",
+   "hr"
+  ],
+  "syarat_grup": [
+   "finance",
+   "accounting",
+   "hr",
+   "employees",
+   "payroll"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/hr/appraisal/appraisals",
+   "/api/hr/appraisal/cycles",
+   "/api/hr/appraisal/templates"
+  ]
+ },
+ {
+  "kunci": "hr/training",
+  "href": "/app/hr/training",
+  "modul": "Human Resources",
+  "bagian": "",
+  "nama": "Pelatihan",
+  "pola": [
+   "hr/training"
+  ],
+  "syarat": [
+   "hr",
+   "training"
+  ],
+  "syarat_grup": [
+   "finance",
+   "accounting",
+   "hr",
+   "employees",
+   "payroll"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/hr/training/programs",
+   "/api/hr/training/requests",
+   "/api/hr/training/sessions"
+  ]
+ },
+ {
+  "kunci": "hr/employees",
+  "href": "/app/hr/employees",
+  "modul": "Human Resources",
+  "bagian": "Master Data Karyawan",
+  "nama": "Karyawan",
+  "pola": [
+   "hr/employees"
+  ],
+  "syarat": [
+   "employees",
+   "hr"
+  ],
+  "syarat_grup": [
+   "finance",
+   "accounting",
+   "hr",
+   "employees",
+   "payroll"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/hr/departments",
+   "/api/hr/employees",
+   "/api/hr/employees/*",
+   "/api/hr/fingerprint/users/options",
+   "/api/hr/job-positions",
+   "/api/hr/payroll/outsourcing-vendors",
+   "/api/hr/positions",
+   "/api/imports/*",
+   "/api/imports/*/template",
+   "/api/imports/employee/export",
+   "/api/imports/kinds"
+  ]
+ },
+ {
+  "kunci": "hr/departments",
+  "href": "/app/hr/departments",
+  "modul": "Human Resources",
+  "bagian": "Master Data Karyawan",
+  "nama": "Departemen (Org Unit)",
+  "pola": [
+   "hr/departments"
+  ],
+  "syarat": [
+   "employees",
+   "hr"
+  ],
+  "syarat_grup": [
+   "finance",
+   "accounting",
+   "hr",
+   "employees",
+   "payroll"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/hr/departments",
+   "/api/hr/departments/*",
+   "/api/hr/employees"
+  ]
+ },
+ {
+  "kunci": "hr/positions",
+  "href": "/app/hr/positions",
+  "modul": "Human Resources",
+  "bagian": "Master Data Karyawan",
+  "nama": "Master Data Jabatan",
+  "pola": [
+   "hr/job-positions",
+   "hr/positions"
+  ],
+  "syarat": [
+   "employees",
+   "hr"
+  ],
+  "syarat_grup": [
+   "finance",
+   "accounting",
+   "hr",
+   "employees",
+   "payroll"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/hr/departments",
+   "/api/hr/employees",
+   "/api/hr/job-positions"
+  ]
+ },
+ {
+  "kunci": "hr/absensi",
+  "href": "/app/hr/absensi",
+  "modul": "Human Resources",
+  "bagian": "Absensi",
+  "nama": "Absensi (Foto)",
+  "pola": [
+   "attendance/clock",
+   "attendance/correction-requests",
+   "attendance/history",
+   "attendance/today"
+  ],
+  "syarat": [
+   "attendance",
+   "hr"
+  ],
+  "syarat_grup": [
+   "finance",
+   "accounting",
+   "hr",
+   "employees",
+   "payroll"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/attendance/clock-in",
+   "/api/attendance/clock-out",
+   "/api/attendance/correction-requests",
+   "/api/attendance/history",
+   "/api/attendance/today",
+   "/api/models"
+  ]
+ },
+ {
+  "kunci": "hr/fingerprint-attendance",
+  "href": "/app/hr/fingerprint-attendance",
+  "modul": "Human Resources",
+  "bagian": "Absensi",
+  "nama": "Log Absensi Fingerprint",
+  "pola": [
+   "hr/fingerprint/attendance",
+   "hr/fingerprint/adjustments",
+   "hr/fingerprint/refresh"
+  ],
+  "syarat": [
+   "attendance",
+   "hr"
+  ],
+  "syarat_grup": [
+   "finance",
+   "accounting",
+   "hr",
+   "employees",
+   "payroll"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/hr/fingerprint/adjustments",
+   "/api/hr/fingerprint/adjustments/*",
+   "/api/hr/fingerprint/attendance",
+   "/api/hr/fingerprint/attendance/day",
+   "/api/hr/fingerprint/attendance/export",
+   "/api/hr/fingerprint/refresh",
+   "/api/hr/fingerprint/refresh/status"
+  ]
+ },
+ {
+  "kunci": "hr/attendance-schedules",
+  "href": "/app/hr/attendance-schedules",
+  "modul": "Human Resources",
+  "bagian": "Absensi",
+  "nama": "Pola Jadwal Absensi",
+  "pola": [
+   "hr/fingerprint/schedules"
+  ],
+  "syarat": [
+   "attendance",
+   "hr"
+  ],
+  "syarat_grup": [
+   "finance",
+   "accounting",
+   "hr",
+   "employees",
+   "payroll"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/hr/fingerprint/schedules",
+   "/api/hr/fingerprint/schedules/*",
+   "/api/hr/fingerprint/schedules/assign",
+   "/api/hr/fingerprint/schedules/people"
+  ]
+ },
+ {
+  "kunci": "hr/attendance-report",
+  "href": "/app/hr/attendance-report",
+  "modul": "Human Resources",
+  "bagian": "Absensi",
+  "nama": "Laporan Absensi",
+  "pola": [
+   "attendance/report",
+   "attendance/summary",
+   "attendance/dashboard/stats",
+   "attendance/today"
+  ],
+  "syarat": [
+   "attendance",
+   "hr"
+  ],
+  "syarat_grup": [
+   "finance",
+   "accounting",
+   "hr",
+   "employees",
+   "payroll"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/attendance/dashboard/stats",
+   "/api/attendance/report",
+   "/api/attendance/summary/monthly",
+   "/api/attendance/today/late"
+  ]
+ },
+ {
+  "kunci": "hr/attendance-not-clocked-out",
+  "href": "/app/hr/attendance-not-clocked-out",
+  "modul": "Human Resources",
+  "bagian": "Absensi",
+  "nama": "Belum Clock Out",
+  "pola": [
+   "attendance/dashboard/not-clocked-out"
+  ],
+  "syarat": [
+   "attendance",
+   "hr"
+  ],
+  "syarat_grup": [
+   "finance",
+   "accounting",
+   "hr",
+   "employees",
+   "payroll"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/api",
+   "/api/app",
+   "/api/attendance/dashboard/not-clocked-out",
+   "/api/transfers/7",
+   "/api/transfers/7/edit",
+   "/api/transfers/new",
+   "/api/users"
+  ]
+ },
+ {
+  "kunci": "hr/attendance-admin",
+  "href": "/app/hr/attendance-admin",
+  "modul": "Human Resources",
+  "bagian": "Absensi",
+  "nama": "Kelola Absensi",
+  "pola": [
+   "attendance/admin"
+  ],
+  "syarat": [
+   "attendance",
+   "hr"
+  ],
+  "syarat_grup": [
+   "finance",
+   "accounting",
+   "hr",
+   "employees",
+   "payroll"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/attendance/admin/delete/*",
+   "/api/attendance/admin/search"
+  ]
+ },
+ {
+  "kunci": "hr/attendance-reconciliation",
+  "href": "/app/hr/attendance-reconciliation",
+  "modul": "Human Resources",
+  "bagian": "Absensi",
+  "nama": "Koreksi & Rekonsiliasi",
+  "pola": [
+   "attendance/reconciliation",
+   "attendance/correction-requests"
+  ],
+  "syarat": [
+   "attendance",
+   "hr"
+  ],
+  "syarat_grup": [
+   "finance",
+   "accounting",
+   "hr",
+   "employees",
+   "payroll"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/attendance/correction-requests",
+   "/api/attendance/correction-requests/*/approve",
+   "/api/attendance/correction-requests/*/reject",
+   "/api/attendance/reconciliation",
+   "/api/attendance/reconciliation/*/review",
+   "/api/attendance/reconciliation/run"
+  ]
+ },
+ {
+  "kunci": "hr/work-schedules",
+  "href": "/app/hr/work-schedules",
+  "modul": "Human Resources",
+  "bagian": "Absensi",
+  "nama": "Jadwal Kerja Staf Kantor",
+  "pola": [
+   "attendance/work-schedules"
+  ],
+  "syarat": [
+   "attendance",
+   "hr"
+  ],
+  "syarat_grup": [
+   "finance",
+   "accounting",
+   "hr",
+   "employees",
+   "payroll"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/attendance/work-schedules",
+   "/api/attendance/work-schedules/*",
+   "/api/attendance/work-schedules/*/assign",
+   "/api/hr/employees"
+  ]
+ },
+ {
+  "kunci": "hr/face-admin",
+  "href": "/app/hr/face-admin",
+  "modul": "Human Resources",
+  "bagian": "Absensi",
+  "nama": "Kelola Data Wajah",
+  "pola": [
+   "face/list",
+   "face/delete"
+  ],
+  "syarat": [
+   "attendance",
+   "hr"
+  ],
+  "syarat_grup": [
+   "finance",
+   "accounting",
+   "hr",
+   "employees",
+   "payroll"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/face/delete/*",
+   "/api/face/list"
+  ]
+ },
+ {
+  "kunci": "hr/reports",
+  "href": "/app/hr/reports",
+  "modul": "Human Resources",
+  "bagian": "",
+  "nama": "Laporan HR",
+  "pola": [
+   "hr/reports"
+  ],
+  "syarat": [
+   "hr"
+  ],
+  "syarat_grup": [
+   "finance",
+   "accounting",
+   "hr",
+   "employees",
+   "payroll"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/hr/reports/export",
+   "/api/hr/reports/generate"
+  ]
+ },
+ {
+  "kunci": "shipping",
+  "href": "/app/shipping",
+  "modul": "Shipping",
+  "bagian": "",
+  "nama": "Dashboard",
+  "pola": [
+   "shipping/orders:GET",
+   "shipping/ready-for-shipping"
+  ],
+  "syarat": [
+   "shipping"
+  ],
+  "syarat_grup": [
+   "shipping"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/shipping/orders",
+   "/api/shipping/ready-for-shipping",
+   "/api/users"
+  ]
+ },
+ {
+  "kunci": "shipping/orders",
+  "href": "/app/shipping/orders",
+  "modul": "Shipping",
+  "bagian": "",
+  "nama": "Surat Jalan",
+  "pola": [
+   "shipping/orders",
+   "shipping/create-from-qc"
+  ],
+  "syarat": [
+   "shipping"
+  ],
+  "syarat_grup": [
+   "shipping"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/documents/*/*",
+   "/api/documents/*/excel",
+   "/api/documents/*/pdf",
+   "/api/documents/*/preview",
+   "/api/documents/generate-",
+   "/api/documents/generate-from-purchase-invoice/*",
+   "/api/documents/purchase-invoice/*/preview",
+   "/api/history",
+   "/api/master-data/items-version",
+   "/api/materials",
+   "/api/pratinjau",
+   "/api/products",
+   "/api/sales/customers",
+   "/api/sales/orders",
+   "/api/sales/orders/*",
+   "/api/shipping/berat-kubikasi",
+   "/api/shipping/cetak-ulang/*/putuskan",
+   "/api/shipping/create-from-qc",
+   "/api/shipping/handling-units/*",
+   "/api/shipping/handling-units/scan/*",
+   "/api/shipping/orders",
+   "/api/shipping/orders/*",
+   "/api/shipping/orders/*/cetak",
+   "/api/shipping/orders/*/pod",
+   "/api/shipping/orders/*/status",
+   "/api/shipping/providers",
+   "/api/shipping/ready-for-shipping",
+   "/api/shipping/service-items",
+   "/api/shipping/shipping-items/*/handling-units",
+   "/api/shipping/stock-options",
+   "/api/shipping/tracking",
+   "/api/shipping/tracking/*",
+   "/api/uom/units",
+   "/api/users"
+  ]
+ },
+ {
+  "kunci": "shipping/surat-jalan-uji",
+  "href": "/app/shipping/surat-jalan-uji",
+  "modul": "Shipping",
+  "bagian": "",
+  "nama": "Surat Jalan (uji coba)",
+  "pola": [
+   "surat-jalan"
+  ],
+  "syarat": [
+   "shipping"
+  ],
+  "syarat_grup": [
+   "shipping"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/sales/customers",
+   "/api/surat-jalan",
+   "/api/surat-jalan/*",
+   "/api/surat-jalan/*/*",
+   "/api/surat-jalan/*/cetak/*",
+   "/api/surat-jalan/sumber"
+  ]
+ },
+ {
+  "kunci": "shipping/tracking",
+  "href": "/app/shipping/tracking",
+  "modul": "Shipping",
+  "bagian": "",
+  "nama": "Pelacakan Kiriman",
+  "pola": [
+   "shipping/tracking"
+  ],
+  "syarat": [
+   "shipping"
+  ],
+  "syarat_grup": [
+   "shipping"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/shipping/orders/*",
+   "/api/shipping/tracking",
+   "/api/shipping/tracking/*",
+   "/api/users"
+  ]
+ },
+ {
+  "kunci": "shipping/calculator",
+  "href": "/app/shipping/calculator",
+  "modul": "Shipping",
+  "bagian": "",
+  "nama": "Kalkulator Ongkos Kirim",
+  "pola": [
+   "shipping/providers:GET"
+  ],
+  "syarat": [
+   "shipping"
+  ],
+  "syarat_grup": [
+   "shipping"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/shipping/providers"
+  ]
+ },
+ {
+  "kunci": "shipping/cetak-ulang",
+  "href": "/app/shipping/cetak-ulang",
+  "modul": "Shipping",
+  "bagian": "",
+  "nama": "Persetujuan Surat Jalan",
+  "pola": [
+   "shipping/cetak-ulang"
+  ],
+  "syarat": [
+   "shipping"
+  ],
+  "syarat_grup": [
+   "shipping"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/shipping/cetak-ulang",
+   "/api/shipping/cetak-ulang/*/putuskan"
+  ]
+ },
+ {
+  "kunci": "shipping/providers",
+  "href": "/app/shipping/providers",
+  "modul": "Shipping",
+  "bagian": "",
+  "nama": "Ekspedisi",
+  "pola": [
+   "shipping/providers"
+  ],
+  "syarat": [
+   "shipping"
+  ],
+  "syarat_grup": [
+   "shipping"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/shipping/providers"
+  ]
+ },
+ {
+  "kunci": "assets",
+  "href": "/app/assets",
+  "modul": "Asset Management",
+  "bagian": "",
+  "nama": "Dashboard",
+  "pola": [
+   "assets/reports"
+  ],
+  "syarat": [
+   "maintenance"
+  ],
+  "syarat_grup": [
+   "maintenance",
+   "rd",
+   "waste",
+   "oee"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/assets/reports/maintenance-due",
+   "/api/assets/reports/summary"
+  ]
+ },
+ {
+  "kunci": "assets/list",
+  "href": "/app/assets/list",
+  "modul": "Asset Management",
+  "bagian": "",
+  "nama": "Daftar Aset",
+  "pola": [
+   "assets"
+  ],
+  "syarat": [
+   "maintenance"
+  ],
+  "syarat_grup": [
+   "maintenance",
+   "rd",
+   "waste",
+   "oee"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/assets"
+  ]
+ },
+ {
+  "kunci": "assets/spare-parts",
+  "href": "/app/assets/spare-parts",
+  "modul": "Asset Management",
+  "bagian": "",
+  "nama": "Suku Cadang Aset",
+  "pola": [
+   "assets/spare-parts"
+  ],
+  "syarat": [
+   "maintenance"
+  ],
+  "syarat_grup": [
+   "maintenance",
+   "rd",
+   "waste",
+   "oee"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/assets/spare-parts"
+  ]
+ },
+ {
+  "kunci": "assets/depreciation",
+  "href": "/app/assets/depreciation",
+  "modul": "Asset Management",
+  "bagian": "",
+  "nama": "Penyusutan Aset",
+  "pola": [
+   "assets/batch-depreciation",
+   "assets/reports/depreciation"
+  ],
+  "syarat": [
+   "maintenance"
+  ],
+  "syarat_grup": [
+   "maintenance",
+   "rd",
+   "waste",
+   "oee"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/assets/batch-depreciation",
+   "/api/assets/reports/depreciation"
+  ]
+ },
+ {
+  "kunci": "assets/new",
+  "href": "/app/assets/new",
+  "modul": "Asset Management",
+  "bagian": "",
+  "nama": "Tambah Aset",
+  "pola": [
+   "assets:POST"
+  ],
+  "syarat": [
+   "maintenance"
+  ],
+  "syarat_grup": [
+   "maintenance",
+   "rd",
+   "waste",
+   "oee"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/assets",
+   "/api/assets/*",
+   "/api/assets/functional-locations"
+  ]
+ },
+ {
+  "kunci": "assets/functional-locations",
+  "href": "/app/assets/functional-locations",
+  "modul": "Asset Management",
+  "bagian": "",
+  "nama": "Lokasi Fungsional",
+  "pola": [
+   "assets/functional-locations"
+  ],
+  "syarat": [
+   "maintenance"
+  ],
+  "syarat_grup": [
+   "maintenance",
+   "rd",
+   "waste",
+   "oee"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/assets",
+   "/api/assets/functional-locations",
+   "/api/assets/functional-locations/*"
+  ]
+ },
+ {
+  "kunci": "maintenance",
+  "href": "/app/maintenance",
+  "modul": "Maintenance",
+  "bagian": "",
+  "nama": "Dashboard",
+  "pola": [
+   "maintenance/dashboard",
+   "maintenance/alerts",
+   "maintenance/analytics"
+  ],
+  "syarat": [
+   "maintenance"
+  ],
+  "syarat_grup": [
+   "maintenance",
+   "rd",
+   "waste",
+   "oee"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/maintenance/alerts",
+   "/api/maintenance/analytics/equipment-performance",
+   "/api/maintenance/analytics/trends",
+   "/api/maintenance/dashboard/kpis",
+   "/api/maintenance/work-orders/summary"
+  ]
+ },
+ {
+  "kunci": "maintenance/records",
+  "href": "/app/maintenance/records",
+  "modul": "Maintenance",
+  "bagian": "",
+  "nama": "SPK Perawatan",
+  "pola": [
+   "maintenance/records",
+   "maintenance/work-orders"
+  ],
+  "syarat": [
+   "maintenance"
+  ],
+  "syarat_grup": [
+   "maintenance",
+   "rd",
+   "waste",
+   "oee"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/maintenance/records",
+   "/api/maintenance/records/*"
+  ]
+ },
+ {
+  "kunci": "maintenance/schedules",
+  "href": "/app/maintenance/schedules",
+  "modul": "Maintenance",
+  "bagian": "",
+  "nama": "Jadwal Perawatan",
+  "pola": [
+   "maintenance/schedules"
+  ],
+  "syarat": [
+   "maintenance"
+  ],
+  "syarat_grup": [
+   "maintenance",
+   "rd",
+   "waste",
+   "oee"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/maintenance/schedules",
+   "/api/maintenance/schedules/*",
+   "/api/maintenance/schedules/*/generate",
+   "/api/maintenance/schedules/bulk",
+   "/api/production/machines",
+   "/api/spare-parts"
+  ]
+ },
+ {
+  "kunci": "maintenance/checklist-ng",
+  "href": "/app/maintenance/checklist-ng",
+  "modul": "Maintenance",
+  "bagian": "",
+  "nama": "Checklist Barang Reject (NG)",
+  "pola": [
+   "pre-shift-checklist/ng-items",
+   "pre-shift-checklist/answers"
+  ],
+  "syarat": [
+   "maintenance"
+  ],
+  "syarat_grup": [
+   "maintenance",
+   "rd",
+   "waste",
+   "oee"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/machines",
+   "/api/pre-shift-checklist/answers/*/corrective-action",
+   "/api/pre-shift-checklist/ng-items"
+  ]
+ },
+ {
+  "kunci": "maintenance/request/new",
+  "href": "/app/maintenance/request/new",
+  "modul": "Maintenance",
+  "bagian": "",
+  "nama": "Buat Permintaan Perawatan",
+  "pola": [
+   "maintenance/maintenance",
+   "maintenance/records:POST"
+  ],
+  "syarat": [
+   "maintenance"
+  ],
+  "syarat_grup": [
+   "maintenance",
+   "rd",
+   "waste",
+   "oee"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/maintenance/maintenance",
+   "/api/maintenance/records/*",
+   "/api/production/machines",
+   "/api/users"
+  ]
+ },
+ {
+  "kunci": "maintenance/spare-parts",
+  "href": "/app/maintenance/spare-parts",
+  "modul": "Maintenance",
+  "bagian": "Suku Cadang",
+  "nama": "Gudang Suku Cadang",
+  "pola": [
+   "spare-parts"
+  ],
+  "syarat": [
+   "maintenance"
+  ],
+  "syarat_grup": [
+   "maintenance",
+   "rd",
+   "waste",
+   "oee"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/purchasing/suppliers",
+   "/api/spare-parts",
+   "/api/spare-parts/*",
+   "/api/spare-parts/*/movements"
+  ]
+ },
+ {
+  "kunci": "maintenance/machine-parts",
+  "href": "/app/maintenance/machine-parts",
+  "modul": "Maintenance",
+  "bagian": "Suku Cadang",
+  "nama": "Suku Cadang per Mesin",
+  "pola": [
+   "spare-parts/machines",
+   "spare-parts/machine-links"
+  ],
+  "syarat": [
+   "maintenance"
+  ],
+  "syarat_grup": [
+   "maintenance",
+   "rd",
+   "waste",
+   "oee"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/production/machines",
+   "/api/spare-parts",
+   "/api/spare-parts/machine-links/*",
+   "/api/spare-parts/machines/*"
+  ]
+ },
+ {
+  "kunci": "maintenance/spare-part-requests",
+  "href": "/app/maintenance/spare-part-requests",
+  "modul": "Maintenance",
+  "bagian": "Suku Cadang",
+  "nama": "Permintaan Suku Cadang",
+  "pola": [
+   "spare-parts/requests"
+  ],
+  "syarat": [
+   "maintenance"
+  ],
+  "syarat_grup": [
+   "maintenance",
+   "rd",
+   "waste",
+   "oee"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/spare-parts/requests",
+   "/api/spare-parts/requests/*",
+   "/api/spare-parts/requests/*/*"
+  ]
+ },
+ {
+  "kunci": "maintenance/analytics",
+  "href": "/app/maintenance/analytics",
+  "modul": "Maintenance",
+  "bagian": "",
+  "nama": "Analisa Perawatan",
+  "pola": [
+   "maintenance/analytics"
+  ],
+  "syarat": [
+   "maintenance"
+  ],
+  "syarat_grup": [
+   "maintenance",
+   "rd",
+   "waste",
+   "oee"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/hr/departments",
+   "/api/maintenance/analytics",
+   "/api/maintenance/analytics/export",
+   "/api/production/machines",
+   "/api/users"
+  ]
+ },
+ {
+  "kunci": "rnd",
+  "href": "/app/rnd",
+  "modul": "R&D",
+  "bagian": "",
+  "nama": "Dashboard",
+  "pola": [
+   "rnd/dashboard"
+  ],
+  "syarat": [
+   "rd"
+  ],
+  "syarat_grup": [
+   "maintenance",
+   "rd",
+   "waste",
+   "oee"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/rnd/dashboard"
+  ]
+ },
+ {
+  "kunci": "rnd/projects",
+  "href": "/app/rnd/projects",
+  "modul": "R&D",
+  "bagian": "",
+  "nama": "Proyek",
+  "pola": [
+   "rnd/projects",
+   "rnd/experiments",
+   "rnd/formulas"
+  ],
+  "syarat": [
+   "rd"
+  ],
+  "syarat_grup": [
+   "maintenance",
+   "rd",
+   "waste",
+   "oee"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/hr/employees",
+   "/api/rnd/formulas/*",
+   "/api/rnd/formulas/*/material-request",
+   "/api/rnd/formulas/*/select",
+   "/api/rnd/products",
+   "/api/rnd/projects",
+   "/api/rnd/projects/*",
+   "/api/rnd/projects/*/convert-to-production",
+   "/api/rnd/projects/*/request-approval"
+  ]
+ },
+ {
+  "kunci": "rnd/approvals",
+  "href": "/app/rnd/approvals",
+  "modul": "R&D",
+  "bagian": "",
+  "nama": "Persetujuan R&D",
+  "pola": [
+   "rnd/approvals"
+  ],
+  "syarat": [
+   "rd"
+  ],
+  "syarat_grup": [
+   "maintenance",
+   "rd",
+   "waste",
+   "oee"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/rnd/approvals/*/approve",
+   "/api/rnd/approvals/*/reject",
+   "/api/rnd/approvals/pending"
+  ]
+ },
+ {
+  "kunci": "waste",
+  "href": "/app/waste",
+  "modul": "Maintenance & R&D",
+  "bagian": "",
+  "nama": "Manajemen Limbah",
+  "pola": [
+   "waste/"
+  ],
+  "syarat": [
+   "waste"
+  ],
+  "syarat_grup": [
+   "maintenance",
+   "rd",
+   "waste",
+   "oee"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/waste/records",
+   "/api/waste/records/*"
+  ]
+ },
+ {
+  "kunci": "oee",
+  "href": "/app/oee",
+  "modul": "Maintenance & R&D",
+  "bagian": "",
+  "nama": "Monitoring OEE",
+  "pola": [
+   "oee/dashboard",
+   "oee/alerts",
+   "oee/records",
+   "oee/downtime"
+  ],
+  "syarat": [
+   "oee"
+  ],
+  "syarat_grup": [
+   "maintenance",
+   "rd",
+   "waste",
+   "oee"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/api",
+   "/api/oee/alerts",
+   "/api/oee/dashboard",
+   "/api/oee/downtime",
+   "/api/oee/machines/*/analytics",
+   "/api/oee/records",
+   "/api/oee/shift-production",
+   "/api/oee/shift-production/*/downtime",
+   "/api/production/machines",
+   "/api/users"
+  ]
+ },
+ {
+  "kunci": "ews",
+  "href": "/app/ews",
+  "modul": "Maintenance & R&D",
+  "bagian": "",
+  "nama": "Peringatan Dini (EWS)",
+  "pola": [
+   "ews/"
+  ],
+  "syarat": [
+   "oee"
+  ],
+  "syarat_grup": [
+   "maintenance",
+   "rd",
+   "waste",
+   "oee"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/ews/predictions",
+   "/api/ews/predictions/*",
+   "/api/ews/summary"
+  ]
+ },
+ {
+  "kunci": "dcc?tab=dashboard",
+  "href": "/app/dcc?tab=dashboard",
+  "modul": "Document Control",
+  "bagian": "",
+  "nama": "Dashboard",
+  "pola": [
+   "dcc/dashboard"
+  ],
+  "syarat": [
+   "dcc"
+  ],
+  "syarat_grup": [
+   "dcc",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/capa",
+   "/api/capa/*",
+   "/api/capa/*/cancel",
+   "/api/capa/*/investigation",
+   "/api/capa/*/verification",
+   "/api/change-notices/*/approve",
+   "/api/dashboard",
+   "/api/dcc",
+   "/api/destructions",
+   "/api/destructions/*/verify",
+   "/api/destructions/*/witness",
+   "/api/distribution/*/acknowledge",
+   "/api/documents",
+   "/api/documents/*",
+   "/api/documents/*/change-notice",
+   "/api/documents/*/change-notices",
+   "/api/documents/*/distribute",
+   "/api/documents/*/distributions",
+   "/api/documents/*/review",
+   "/api/documents/*/reviews",
+   "/api/documents/*/revisions",
+   "/api/documents/expiring",
+   "/api/memos",
+   "/api/memos/*",
+   "/api/memos/*/acknowledge",
+   "/api/memos/*/publish",
+   "/api/memos/recipients",
+   "/api/memos/unread",
+   "/api/quality-records",
+   "/api/quality-records/*",
+   "/api/revisions/*/approve",
+   "/api/revisions/*/download",
+   "/api/revisions/*/export-pdf",
+   "/api/revisions/*/upload",
+   "/api/users"
+  ]
+ },
+ {
+  "kunci": "dcc?tab=documents",
+  "href": "/app/dcc?tab=documents",
+  "modul": "Document Control",
+  "bagian": "",
+  "nama": "Daftar Induk Dokumen",
+  "pola": [
+   "dcc/documents",
+   "dcc/revisions"
+  ],
+  "syarat": [
+   "dcc"
+  ],
+  "syarat_grup": [
+   "dcc",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/capa",
+   "/api/capa/*",
+   "/api/capa/*/cancel",
+   "/api/capa/*/investigation",
+   "/api/capa/*/verification",
+   "/api/change-notices/*/approve",
+   "/api/dashboard",
+   "/api/dcc",
+   "/api/destructions",
+   "/api/destructions/*/verify",
+   "/api/destructions/*/witness",
+   "/api/distribution/*/acknowledge",
+   "/api/documents",
+   "/api/documents/*",
+   "/api/documents/*/change-notice",
+   "/api/documents/*/change-notices",
+   "/api/documents/*/distribute",
+   "/api/documents/*/distributions",
+   "/api/documents/*/review",
+   "/api/documents/*/reviews",
+   "/api/documents/*/revisions",
+   "/api/documents/expiring",
+   "/api/memos",
+   "/api/memos/*",
+   "/api/memos/*/acknowledge",
+   "/api/memos/*/publish",
+   "/api/memos/recipients",
+   "/api/memos/unread",
+   "/api/quality-records",
+   "/api/quality-records/*",
+   "/api/revisions/*/approve",
+   "/api/revisions/*/download",
+   "/api/revisions/*/export-pdf",
+   "/api/revisions/*/upload",
+   "/api/users"
+  ]
+ },
+ {
+  "kunci": "dcc?tab=change_notice",
+  "href": "/app/dcc?tab=change_notice",
+  "modul": "Document Control",
+  "bagian": "",
+  "nama": "Change Notice",
+  "pola": [
+   "dcc/change-notices",
+   "dcc/dashboard"
+  ],
+  "syarat": [
+   "dcc"
+  ],
+  "syarat_grup": [
+   "dcc",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/capa",
+   "/api/capa/*",
+   "/api/capa/*/cancel",
+   "/api/capa/*/investigation",
+   "/api/capa/*/verification",
+   "/api/change-notices/*/approve",
+   "/api/dashboard",
+   "/api/dcc",
+   "/api/destructions",
+   "/api/destructions/*/verify",
+   "/api/destructions/*/witness",
+   "/api/distribution/*/acknowledge",
+   "/api/documents",
+   "/api/documents/*",
+   "/api/documents/*/change-notice",
+   "/api/documents/*/change-notices",
+   "/api/documents/*/distribute",
+   "/api/documents/*/distributions",
+   "/api/documents/*/review",
+   "/api/documents/*/reviews",
+   "/api/documents/*/revisions",
+   "/api/documents/expiring",
+   "/api/memos",
+   "/api/memos/*",
+   "/api/memos/*/acknowledge",
+   "/api/memos/*/publish",
+   "/api/memos/recipients",
+   "/api/memos/unread",
+   "/api/quality-records",
+   "/api/quality-records/*",
+   "/api/revisions/*/approve",
+   "/api/revisions/*/download",
+   "/api/revisions/*/export-pdf",
+   "/api/revisions/*/upload",
+   "/api/users"
+  ]
+ },
+ {
+  "kunci": "dcc?tab=review",
+  "href": "/app/dcc?tab=review",
+  "modul": "Document Control",
+  "bagian": "",
+  "nama": "Kaji Ulang",
+  "pola": [
+   "dcc/documents:GET",
+   "dcc/revisions"
+  ],
+  "syarat": [
+   "dcc"
+  ],
+  "syarat_grup": [
+   "dcc",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/capa",
+   "/api/capa/*",
+   "/api/capa/*/cancel",
+   "/api/capa/*/investigation",
+   "/api/capa/*/verification",
+   "/api/change-notices/*/approve",
+   "/api/dashboard",
+   "/api/dcc",
+   "/api/destructions",
+   "/api/destructions/*/verify",
+   "/api/destructions/*/witness",
+   "/api/distribution/*/acknowledge",
+   "/api/documents",
+   "/api/documents/*",
+   "/api/documents/*/change-notice",
+   "/api/documents/*/change-notices",
+   "/api/documents/*/distribute",
+   "/api/documents/*/distributions",
+   "/api/documents/*/review",
+   "/api/documents/*/reviews",
+   "/api/documents/*/revisions",
+   "/api/documents/expiring",
+   "/api/memos",
+   "/api/memos/*",
+   "/api/memos/*/acknowledge",
+   "/api/memos/*/publish",
+   "/api/memos/recipients",
+   "/api/memos/unread",
+   "/api/quality-records",
+   "/api/quality-records/*",
+   "/api/revisions/*/approve",
+   "/api/revisions/*/download",
+   "/api/revisions/*/export-pdf",
+   "/api/revisions/*/upload",
+   "/api/users"
+  ]
+ },
+ {
+  "kunci": "dcc?tab=quality_records",
+  "href": "/app/dcc?tab=quality_records",
+  "modul": "Document Control",
+  "bagian": "",
+  "nama": "Rekaman Mutu",
+  "pola": [
+   "dcc/quality-records"
+  ],
+  "syarat": [
+   "dcc"
+  ],
+  "syarat_grup": [
+   "dcc",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/capa",
+   "/api/capa/*",
+   "/api/capa/*/cancel",
+   "/api/capa/*/investigation",
+   "/api/capa/*/verification",
+   "/api/change-notices/*/approve",
+   "/api/dashboard",
+   "/api/dcc",
+   "/api/destructions",
+   "/api/destructions/*/verify",
+   "/api/destructions/*/witness",
+   "/api/distribution/*/acknowledge",
+   "/api/documents",
+   "/api/documents/*",
+   "/api/documents/*/change-notice",
+   "/api/documents/*/change-notices",
+   "/api/documents/*/distribute",
+   "/api/documents/*/distributions",
+   "/api/documents/*/review",
+   "/api/documents/*/reviews",
+   "/api/documents/*/revisions",
+   "/api/documents/expiring",
+   "/api/memos",
+   "/api/memos/*",
+   "/api/memos/*/acknowledge",
+   "/api/memos/*/publish",
+   "/api/memos/recipients",
+   "/api/memos/unread",
+   "/api/quality-records",
+   "/api/quality-records/*",
+   "/api/revisions/*/approve",
+   "/api/revisions/*/download",
+   "/api/revisions/*/export-pdf",
+   "/api/revisions/*/upload",
+   "/api/users"
+  ]
+ },
+ {
+  "kunci": "dcc?tab=capa",
+  "href": "/app/dcc?tab=capa",
+  "modul": "Document Control",
+  "bagian": "",
+  "nama": "CAPA (Tindakan Perbaikan)",
+  "pola": [
+   "dcc/capa"
+  ],
+  "syarat": [
+   "dcc"
+  ],
+  "syarat_grup": [
+   "dcc",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/capa",
+   "/api/capa/*",
+   "/api/capa/*/cancel",
+   "/api/capa/*/investigation",
+   "/api/capa/*/verification",
+   "/api/change-notices/*/approve",
+   "/api/dashboard",
+   "/api/dcc",
+   "/api/destructions",
+   "/api/destructions/*/verify",
+   "/api/destructions/*/witness",
+   "/api/distribution/*/acknowledge",
+   "/api/documents",
+   "/api/documents/*",
+   "/api/documents/*/change-notice",
+   "/api/documents/*/change-notices",
+   "/api/documents/*/distribute",
+   "/api/documents/*/distributions",
+   "/api/documents/*/review",
+   "/api/documents/*/reviews",
+   "/api/documents/*/revisions",
+   "/api/documents/expiring",
+   "/api/memos",
+   "/api/memos/*",
+   "/api/memos/*/acknowledge",
+   "/api/memos/*/publish",
+   "/api/memos/recipients",
+   "/api/memos/unread",
+   "/api/quality-records",
+   "/api/quality-records/*",
+   "/api/revisions/*/approve",
+   "/api/revisions/*/download",
+   "/api/revisions/*/export-pdf",
+   "/api/revisions/*/upload",
+   "/api/users"
+  ]
+ },
+ {
+  "kunci": "dcc?tab=memos",
+  "href": "/app/dcc?tab=memos",
+  "modul": "Document Control",
+  "bagian": "",
+  "nama": "Komunikasi Internal",
+  "pola": [
+   "dcc/memos"
+  ],
+  "syarat": [
+   "dcc"
+  ],
+  "syarat_grup": [
+   "dcc",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/capa",
+   "/api/capa/*",
+   "/api/capa/*/cancel",
+   "/api/capa/*/investigation",
+   "/api/capa/*/verification",
+   "/api/change-notices/*/approve",
+   "/api/dashboard",
+   "/api/dcc",
+   "/api/destructions",
+   "/api/destructions/*/verify",
+   "/api/destructions/*/witness",
+   "/api/distribution/*/acknowledge",
+   "/api/documents",
+   "/api/documents/*",
+   "/api/documents/*/change-notice",
+   "/api/documents/*/change-notices",
+   "/api/documents/*/distribute",
+   "/api/documents/*/distributions",
+   "/api/documents/*/review",
+   "/api/documents/*/reviews",
+   "/api/documents/*/revisions",
+   "/api/documents/expiring",
+   "/api/memos",
+   "/api/memos/*",
+   "/api/memos/*/acknowledge",
+   "/api/memos/*/publish",
+   "/api/memos/recipients",
+   "/api/memos/unread",
+   "/api/quality-records",
+   "/api/quality-records/*",
+   "/api/revisions/*/approve",
+   "/api/revisions/*/download",
+   "/api/revisions/*/export-pdf",
+   "/api/revisions/*/upload",
+   "/api/users"
+  ]
+ },
+ {
+  "kunci": "dcc?tab=destruction",
+  "href": "/app/dcc?tab=destruction",
+  "modul": "Document Control",
+  "bagian": "",
+  "nama": "Pemusnahan Dokumen",
+  "pola": [
+   "dcc/destructions"
+  ],
+  "syarat": [
+   "dcc"
+  ],
+  "syarat_grup": [
+   "dcc",
+   "quality"
+  ],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/capa",
+   "/api/capa/*",
+   "/api/capa/*/cancel",
+   "/api/capa/*/investigation",
+   "/api/capa/*/verification",
+   "/api/change-notices/*/approve",
+   "/api/dashboard",
+   "/api/dcc",
+   "/api/destructions",
+   "/api/destructions/*/verify",
+   "/api/destructions/*/witness",
+   "/api/distribution/*/acknowledge",
+   "/api/documents",
+   "/api/documents/*",
+   "/api/documents/*/change-notice",
+   "/api/documents/*/change-notices",
+   "/api/documents/*/distribute",
+   "/api/documents/*/distributions",
+   "/api/documents/*/review",
+   "/api/documents/*/reviews",
+   "/api/documents/*/revisions",
+   "/api/documents/expiring",
+   "/api/memos",
+   "/api/memos/*",
+   "/api/memos/*/acknowledge",
+   "/api/memos/*/publish",
+   "/api/memos/recipients",
+   "/api/memos/unread",
+   "/api/quality-records",
+   "/api/quality-records/*",
+   "/api/revisions/*/approve",
+   "/api/revisions/*/download",
+   "/api/revisions/*/export-pdf",
+   "/api/revisions/*/upload",
+   "/api/users"
+  ]
+ },
+ {
+  "kunci": "reports",
+  "href": "/app/reports",
+  "modul": "Reports & Settings",
+  "bagian": "",
+  "nama": "Pusat Laporan",
+  "pola": [
+   "reports/"
+  ],
+  "syarat": [
+   "reports"
+  ],
+  "syarat_grup": [],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/executive/overview",
+   "/api/maintenance/records",
+   "/api/production/work-orders",
+   "/api/products",
+   "/api/reports/custom",
+   "/api/reports/custom/preview",
+   "/api/reports/production-by-product",
+   "/api/reports/production-by-product/export",
+   "/api/reports/save",
+   "/api/reports/scheduler",
+   "/api/reports/scheduler/*",
+   "/api/reports/scheduler/*/run-now",
+   "/api/reports/scheduler/*/toggle",
+   "/api/sales/orders",
+   "/api/warehouse/inventory",
+   "/api/waste/records"
+  ]
+ },
+ {
+  "kunci": "imports",
+  "href": "/app/imports",
+  "modul": "Reports & Settings",
+  "bagian": "",
+  "nama": "Pusat Impor & Ekspor Data",
+  "pola": [
+   "imports"
+  ],
+  "syarat": [],
+  "syarat_grup": [],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/imports/*",
+   "/api/imports/*/export",
+   "/api/imports/*/template",
+   "/api/imports/kinds"
+  ]
+ },
+ {
+  "kunci": "wms/transactions",
+  "href": "/app/wms/transactions",
+  "modul": "Reports & Settings",
+  "bagian": "",
+  "nama": "Transaksi Stok",
+  "pola": [
+   "wms/transactions"
+  ],
+  "syarat": [],
+  "syarat_grup": [],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/finance/accounts",
+   "/api/warehouse/locations",
+   "/api/wms/table-preferences/*",
+   "/api/wms/transactions",
+   "/api/wms/transactions/*",
+   "/api/wms/transactions/summary"
+  ]
+ },
+ {
+  "kunci": "documents",
+  "href": "/app/documents",
+  "modul": "Reports & Settings",
+  "bagian": "",
+  "nama": "Dokumen Transaksi",
+  "pola": [
+   "documents"
+  ],
+  "syarat": [
+   "documents"
+  ],
+  "syarat_grup": [],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/documents",
+   "/api/documents/*",
+   "/api/documents/*/excel",
+   "/api/documents/*/pdf",
+   "/api/documents/*/preview",
+   "/api/documents/*/print",
+   "/api/documents/dashboard",
+   "/api/documents/field-library/*",
+   "/api/documents/generate",
+   "/api/documents/templates",
+   "/api/documents/templates/*",
+   "/api/documents/templates/*/versions",
+   "/api/documents/templates/*/versions/*",
+   "/api/documents/templates/*/versions/*/preview-pdf",
+   "/api/documents/templates/*/versions/*/publish",
+   "/api/documents/templates/*/versions/*/rollback",
+   "/api/production/work-orders",
+   "/api/purchasing/purchase-orders",
+   "/api/sales/orders",
+   "/api/sales/quotations",
+   "/api/settings/roles",
+   "/api/shipping/orders"
+  ]
+ },
+ {
+  "kunci": "tv-display",
+  "href": "/app/tv-display",
+  "modul": "Reports & Settings",
+  "bagian": "",
+  "nama": "TV Display",
+  "pola": [
+   "tv-display/"
+  ],
+  "syarat": [
+   "tv_display"
+  ],
+  "syarat_grup": [],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/tv/overview",
+   "/api/tv/production",
+   "/api/tv/roster",
+   "/api/tv/shipping"
+  ]
+ },
+ {
+  "kunci": "manual",
+  "href": "/app/manual",
+  "modul": "User Manual",
+  "bagian": "",
+  "nama": "Dokumentasi",
+  "pola": [
+   "manual/articles:GET",
+   "manual/categories:GET"
+  ],
+  "syarat": [],
+  "syarat_grup": [],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/manual/articles",
+   "/api/manual/articles/slug/*",
+   "/api/manual/categories",
+   "/api/manual/faqs",
+   "/api/manual/search",
+   "/api/settings/company"
+  ]
+ },
+ {
+  "kunci": "manual/faq",
+  "href": "/app/manual/faq",
+  "modul": "User Manual",
+  "bagian": "",
+  "nama": "FAQ",
+  "pola": [
+   "manual/faqs:GET"
+  ],
+  "syarat": [],
+  "syarat_grup": [],
+  "butuh_harga": false,
+  "pendukung": [
+   "/api/manual/categories",
+   "/api/manual/faqs"
+  ]
+ }
+]

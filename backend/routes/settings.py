@@ -996,6 +996,9 @@ def update_role(role_id):
             role.is_active = data['is_active']
         
         # Update permissions if provided
+        if 'permissions' in data and role.akses_mode == 'berlaku':
+            db.session.rollback()
+            return jsonify({'error': 'Hak grup ini diatur di Akses Grup'}), 409
         if 'permissions' in data:
             from models import RolePermission
             # Remove existing permissions

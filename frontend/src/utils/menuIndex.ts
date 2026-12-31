@@ -20,14 +20,14 @@ export const normalizeTerm = (s: string) =>
   s.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim()
 
 /** Semua menu daun (punya href) yang lolos pemeriksaan izin, beserta jalurnya. */
-export function flattenMenu(groups: any[], allowed: (item: any) => boolean): MenuEntry[] {
+export function flattenMenu(groups: any[], allowed: (item: any) => boolean, openable: (item: any) => boolean = () => true): MenuEntry[] {
   const out: MenuEntry[] = []
   const walk = (items: any[], trail: string[], inherited?: MenuEntry['icon']) => {
     for (const it of items || []) {
       if (!it || !allowed(it)) continue
       const icon = it.icon || inherited
       const kids = [...(it.children || []), ...(it.subChildren || [])]
-      if (it.href && typeof it.href === 'string') out.push({ label: it.name, path: trail, href: it.href, icon })
+      if (it.href && typeof it.href === 'string' && openable(it)) out.push({ label: it.name, path: trail, href: it.href, icon })
       if (kids.length) walk(kids, [...trail, it.name], icon)
     }
   }

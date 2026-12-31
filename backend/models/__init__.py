@@ -4,7 +4,7 @@ from datetime import datetime
 db = SQLAlchemy()
 
 # Import all models
-from .user import User, Role, UserRole, Permission, RolePermission
+from .user import User, Role, UserRole, Permission, RolePermission, RoleAccess, AccessTrial
 from .product import Material, Product, ProductSpecification, ProductPackaging, ProductCategory
 from .product_excel_schema import ProductNew, ProductVersion
 from .warehouse import WarehouseZone, WarehouseLocation, Inventory, InventoryMovement
@@ -121,7 +121,7 @@ from . import product_new_schema
 __all__ = [
     'db',
     # User models
-    'User', 'Role', 'UserRole', 'Permission', 'RolePermission',
+    'User', 'Role', 'UserRole', 'Permission', 'RolePermission', 'RoleAccess', 'AccessTrial',
     # Product models
     'Material', 'Product', 'ProductSpecification', 'ProductPackaging', 'ProductCategory',
     # Warehouse models

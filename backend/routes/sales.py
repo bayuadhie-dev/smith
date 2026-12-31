@@ -312,18 +312,11 @@ def get_customer(id):
     except Exception as e:
         return jsonify({'error': str(e)}), 500
 
-@sales_bp.route('/customers/<int:id>', methods=['PUT', 'OPTIONS'])
+@sales_bp.route('/customers/<int:id>', methods=['PUT'])
+@jwt_required()
+@require_permission('customers.edit')
 def update_customer(id):
     """Update customer"""
-    if request.method == 'OPTIONS':
-        return '', 200
-    
-    print(f"PUT request received for customer ID: {id}")
-    
-    # Apply JWT protection only for non-OPTIONS requests
-    from flask_jwt_extended import verify_jwt_in_request
-    verify_jwt_in_request()
-    
     try:
         customer = db.session.get(Customer, id)
         if not customer:
@@ -425,16 +418,11 @@ def update_customer(id):
         db.session.rollback()
         return jsonify({'error': str(e)}), 500
 
-@sales_bp.route('/customers/<int:id>', methods=['DELETE', 'OPTIONS'])
+@sales_bp.route('/customers/<int:id>', methods=['DELETE'])
+@jwt_required()
+@require_permission('customers.delete')
 def delete_customer(id):
     """Delete customer"""
-    if request.method == 'OPTIONS':
-        return '', 200
-    
-    # Apply JWT protection only for non-OPTIONS requests
-    from flask_jwt_extended import verify_jwt_in_request
-    verify_jwt_in_request()
-    
     try:
         customer = db.session.get(Customer, id)
         if not customer:

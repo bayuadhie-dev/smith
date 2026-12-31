@@ -3,6 +3,8 @@ Extended Product Routes - Additional endpoints for new schema
 """
 
 from flask import Blueprint, request, jsonify, send_file, abort
+from flask_jwt_extended import jwt_required
+from utils.auth_decorators import require_permission
 from models import db
 from models.product_excel_schema import ProductNew, ProductVersion
 from datetime import datetime, timedelta
@@ -15,6 +17,8 @@ from utils.timezone import get_local_now, get_local_today
 products_new_extended_bp = Blueprint('products_new_extended', __name__, url_prefix='/api/products-new')
 
 @products_new_extended_bp.route('/export', methods=['GET'])
+@jwt_required()
+@require_permission('products.view')
 def export_products():
     """Export products to Excel file"""
     try:
@@ -115,6 +119,8 @@ def export_products():
         return jsonify({'error': str(e)}), 500
 
 @products_new_extended_bp.route('/options/spunlace', methods=['GET'])
+@jwt_required()
+@require_permission('products.view')
 def get_spunlace_options():
     """Get available spunlace options"""
     try:
@@ -134,6 +140,8 @@ def get_spunlace_options():
         return jsonify({'error': str(e)}), 500
 
 @products_new_extended_bp.route('/options/process', methods=['GET'])
+@jwt_required()
+@require_permission('products.view')
 def get_process_options():
     """Get available process options"""
     try:
@@ -153,6 +161,8 @@ def get_process_options():
         return jsonify({'error': str(e)}), 500
 
 @products_new_extended_bp.route('/options/machines', methods=['GET'])
+@jwt_required()
+@require_permission('products.view')
 def get_machine_options():
     """Get available machine options"""
     try:
@@ -172,6 +182,8 @@ def get_machine_options():
         return jsonify({'error': str(e)}), 500
 
 @products_new_extended_bp.route('/validate', methods=['POST'])
+@jwt_required()
+@require_permission('products.view')
 def validate_product():
     """Validate product data before saving"""
     try:
@@ -226,6 +238,8 @@ def validate_product():
         return jsonify({'error': str(e)}), 500
 
 @products_new_extended_bp.route('/check-kode', methods=['GET'])
+@jwt_required()
+@require_permission('products.view')
 def check_kode_availability():
     """Check if kode_produk is available"""
     try:
@@ -247,6 +261,8 @@ def check_kode_availability():
         return jsonify({'error': str(e)}), 500
 
 @products_new_extended_bp.route('/spunlace/<spunlace_type>', methods=['GET'])
+@jwt_required()
+@require_permission('products.view')
 def get_products_by_spunlace(spunlace_type):
     """Get products by spunlace type"""
     try:
@@ -258,6 +274,8 @@ def get_products_by_spunlace(spunlace_type):
         return jsonify({'error': str(e)}), 500
 
 @products_new_extended_bp.route('/process/<process_type>', methods=['GET'])
+@jwt_required()
+@require_permission('products.view')
 def get_products_by_process(process_type):
     """Get products by process type"""
     try:
@@ -269,6 +287,8 @@ def get_products_by_process(process_type):
         return jsonify({'error': str(e)}), 500
 
 @products_new_extended_bp.route('/suggestions', methods=['GET'])
+@jwt_required()
+@require_permission('products.view')
 def get_product_suggestions():
     """Get product suggestions for autocomplete"""
     try:
@@ -288,6 +308,8 @@ def get_product_suggestions():
         return jsonify({'error': str(e)}), 500
 
 @products_new_extended_bp.route('/<int:product_id>/material-requirements', methods=['GET'])
+@jwt_required()
+@require_permission('products.view')
 def calculate_material_requirements(product_id):
     """Calculate material requirements for a product"""
     try:
@@ -313,6 +335,8 @@ def calculate_material_requirements(product_id):
         return jsonify({'error': str(e)}), 500
 
 @products_new_extended_bp.route('/analytics', methods=['GET'])
+@jwt_required()
+@require_permission('products.view')
 def get_product_analytics():
     """Get product analytics"""
     try:
@@ -386,6 +410,8 @@ def get_product_analytics():
         return jsonify({'error': str(e)}), 500
 
 @products_new_extended_bp.route('/dashboard', methods=['GET'])
+@jwt_required()
+@require_permission('products.view')
 def get_dashboard_extended():
     """Extended dashboard with time range filtering"""
     try:

@@ -3,6 +3,7 @@ Health Check Endpoints for Docker and Monitoring
 """
 from flask import Blueprint, jsonify, request, Response
 from flask_jwt_extended import jwt_required
+from utils.auth_decorators import require_super_admin
 from datetime import datetime
 import redis
 import json
@@ -1014,6 +1015,8 @@ def cache_stats():
 
 
 @health_bp.route('/cache/clear', methods=['POST'])
+@jwt_required()
+@require_super_admin()
 def clear_cache():
     """
     Clear all Redis cache
@@ -1307,6 +1310,8 @@ def health_history():
     }), 200
 
 @health_bp.route('/health/whatsapp/reconnect', methods=['POST'])
+@jwt_required()
+@require_super_admin()
 def whatsapp_reconnect():
     """Trigger OpenWA session reconnect."""
     import requests as req, re as _re

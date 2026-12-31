@@ -140,6 +140,7 @@ const routeLabels: Record<string, string> = {
   'documents': 'Dokumen',
   'settings': 'Pengaturan',
   'user-roles': 'Pengguna & Peran',
+  'akses-grup': 'Akses Grup',
   'audit-trail': 'Jejak Audit',
   'backup-restore': 'Cadangkan & Pulihkan',
   'system-health': 'Kesehatan Sistem',

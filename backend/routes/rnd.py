@@ -565,7 +565,7 @@ def update_formula(id):
 
 @rnd_bp.route('/formulas/<int:id>/material-request', methods=['POST'])
 @jwt_required()
-@require_permission('rnd.edit', 'rnd.create')
+@require_permission('rd.edit', 'rd.create')
 def request_trial_materials(id):
     """Minta bahan trial ke gudang lewat Permintaan Barang.
 

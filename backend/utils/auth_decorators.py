@@ -1,5 +1,5 @@
 from functools import wraps
-from flask import jsonify
+from flask import jsonify, request
 from flask_jwt_extended import get_jwt_identity
 from models import db, User
 
@@ -91,7 +91,18 @@ def require_permission(*permission_names):
                 return fn(*args, **kwargs)
 
             user_perms = _get_user_permissions(user)
-            if not any(p in user_perms for p in permission_names):
+            from utils.akses import di_luar_jam, model_baru, nama_submenu, periksa
+            if di_luar_jam(user):
+                return jsonify({'error': 'Di luar jam akses grup Anda'}), 403
+            if not periksa(user, any(p in user_perms for p in permission_names)):
+                if model_baru(user):
+                    menu = nama_submenu(request.method, request.url_rule.rule) if request.url_rule else []
+                    return jsonify({
+                        'error': 'Grup Anda belum punya hak untuk ini'
+                                 + (f": {', '.join(menu[:3])}" if menu else '')
+                                 + '. Minta admin mencentangnya di Akses Grup.',
+                        'required_permission': permission_names[0] if len(permission_names) == 1 else list(permission_names)
+                    }), 403
                 # Izin yang kurang DISEBUT di pesannya. "Permission denied"
                 # saja membuat yang kena buntu: tidak tahu harus minta apa ke
                 # admin, dan admin tidak tahu harus memberi apa (gudang

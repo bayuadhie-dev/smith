@@ -87,7 +87,7 @@ def _boleh(*izin):
     from models.user import User
     from utils.auth_decorators import _get_user_permissions
 
-    u = db.session.get(User, get_jwt_identity())
+    u = db.session.get(User, int(get_jwt_identity()))
     if not u:
         return False
     if getattr(u, 'is_super_admin', False):
@@ -372,7 +372,7 @@ def daftar():
     # kalau tidak, dia tidak bisa tahu bonnya sudah diproses atau ditolak.
     q = PurchaseVoucher.query
     if not _boleh_lihat_semua():
-        q = q.filter(PurchaseVoucher.created_by == get_jwt_identity())
+        q = q.filter(PurchaseVoucher.created_by == int(get_jwt_identity()))
     if request.args.get('status'):
         q = q.filter(PurchaseVoucher.status == request.args['status'])
     dari, sampai = request.args.get('dari'), request.args.get('sampai')
@@ -393,7 +393,7 @@ def detail(vid):
     v = db.session.get(PurchaseVoucher, vid)
     if not v:
         raise BonError('Bon tidak ditemukan', 404)
-    if not _boleh_lihat_semua() and v.created_by != get_jwt_identity():
+    if not _boleh_lihat_semua() and v.created_by != int(get_jwt_identity()):
         raise BonError('Bon ini bukan milik Anda', 403)
     d = v.to_dict()
     d['boleh_proses'] = _boleh_proses()
@@ -840,7 +840,7 @@ def _bon_untuk_bukti(vid):
     v = db.session.get(PurchaseVoucher, vid)
     if not v:
         raise BonError('Bon tidak ditemukan', 404)
-    if v.created_by != get_jwt_identity() and not _boleh_proses():
+    if v.created_by != int(get_jwt_identity()) and not _boleh_proses():
         raise BonError('Bon ini bukan milik Anda', 403)
     if v.status in ('posted', 'ditolak', 'cancelled'):
         raise BonError(f'Bon ini berstatus {v.status}, buktinya tidak bisa diubah lagi', 409)
@@ -919,7 +919,7 @@ def ambil_bukti(vid, aid):
     v = db.session.get(PurchaseVoucher, vid)
     if not v:
         raise BonError('Bon tidak ditemukan', 404)
-    if not _boleh_lihat_semua() and v.created_by != get_jwt_identity():
+    if not _boleh_lihat_semua() and v.created_by != int(get_jwt_identity()):
         raise BonError('Bon ini bukan milik Anda', 403)
     a = db.session.get(PurchaseVoucherAttachment, aid)
     if not a or a.voucher_id != v.id:
