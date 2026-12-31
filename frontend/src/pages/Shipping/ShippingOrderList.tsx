@@ -5,6 +5,8 @@ import { format } from 'date-fns/format'
 import { useListTools, type ListColumn } from '../../hooks/useListTools'
 import { ListToolbar, SortTh } from '../../components/ui/ListTools'
 
+import toast from 'react-hot-toast'
+import { pesanGagal, unduhPengiring } from '../../components/Shipping/unduh'
 import { TableSkeleton } from '../../components/ui/Skeleton'
 const STATUS_LABEL: Record<string, string> = {
   preparing: 'Disiapkan', packed: 'Dikemas', shipped: 'Dikirim', in_transit: 'Dalam perjalanan', delivered: 'Terkirim', cancelled: 'Batal',
@@ -24,6 +26,9 @@ const COLUMNS: ListColumn<any>[] = [
   { key: 'driver_name', label: 'Sopir', value: (o) => o.driver_name },
   { key: 'vehicle_number', label: 'No. Kendaraan', value: (o) => o.vehicle_number },
 ]
+
+const packingList = (o: any) => unduhPengiring('packing-list', o.id, `Packing-List-${o.shipping_number}.pdf`)
+  .catch(async (e) => toast.error(await pesanGagal(e, 'Packing list gagal dicetak')))
 
 export default function ShippingOrderList() {
   const { data, isLoading } = useGetShippingOrdersQuery({ per_page: 1000 })
@@ -78,7 +83,10 @@ export default function ShippingOrderList() {
                     <td>{order.driver_name || '-'}</td>
                     <td>{order.vehicle_number || '-'}</td>
                     <td>
-                      <Link to={`/app/shipping/orders/${order.id}`} className="text-sm text-primary-700 hover:underline dark:text-primary-300">Lihat</Link>
+                      <div className="flex gap-3 whitespace-nowrap text-sm">
+                        <Link to={`/app/shipping/orders/${order.id}`} className="text-primary-700 hover:underline dark:text-primary-300">Lihat</Link>
+                        {order.status !== 'cancelled' && <button type="button" onClick={() => packingList(order)} className="text-primary-700 hover:underline dark:text-primary-300">Packing list</button>}
+                      </div>
                     </td>
                   </tr>
                 ))}

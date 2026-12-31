@@ -4,6 +4,8 @@ import toast from 'react-hot-toast'
 import axiosInstance from '../../utils/axiosConfig'
 import { IsianFakturPajakForm, fakturPajakKosong, kirimFakturPajak } from '../../components/Finance/FakturPajak'
 import SearchableSelect from '../../components/SearchableSelect'
+import PilihanPpn from '../../components/Sales/PilihanPpn'
+import { pecahPpn, type ModePpn } from '../../utils/ppn'
 import NumberInput from '../../components/ui/NumberInput'
 import { MATA_UANG, uang } from '../../utils/uangMuka'
 import { jatuhTempoDari, SYARAT_BAYAR } from '../../utils/syaratBayar'
@@ -26,8 +28,7 @@ interface DasarSO {
   uraian: string[]
 }
 
-/** Invoice uang muka (DP) pelanggan. Nilainya diisi sebagai DPP; PPN ditambahkan
- *  di atasnya karena faktur pajaknya terbit saat DP (Finance, 2026-12-15). */
+/** Invoice uang muka (DP) pelanggan. PPN dihitung sekarang karena faktur pajaknya terbit saat DP (Finance, 2026-12-15). */
 export default function DownPaymentInvoiceForm() {
   const navigate = useNavigate()
   const [params] = useSearchParams()
@@ -42,6 +43,9 @@ export default function DownPaymentInvoiceForm() {
   const [persen, setPersen] = useState('30')
   const [nilai, setNilai] = useState('')
   const [tarif, setTarif] = useState('11')
+  const [pilihanPpn, setPilihanPpn] = useState<ModePpn>('exclude')
+  // A percentage counts the DPP of the order, so there is no typed price that could contain PPN.
+  const modePpn: ModePpn = cara === 'persen' && pilihanPpn === 'include' ? 'exclude' : pilihanPpn
   const [mataUang, setMataUang] = useState('IDR')
   const [kurs, setKurs] = useState('')
   const [tanggal, setTanggal] = useState(hariIni())
@@ -69,6 +73,7 @@ export default function DownPaymentInvoiceForm() {
       setPersen(String(d.down_payment_percent || ''))
       setNilai(String(d.subtotal))
       setTarif(String(d.subtotal ? Math.round((d.tax_amount / d.subtotal) * 10000) / 100 : 0))
+      setPilihanPpn(d.tax_mode === 'none' || !d.tax_amount ? 'none' : 'exclude')
       setMataUang(d.currency)
       setKurs(d.currency === 'IDR' ? '' : String(d.exchange_rate))
       setTanggal((d.invoice_date || '').slice(0, 10))
@@ -96,7 +101,8 @@ export default function DownPaymentInvoiceForm() {
       setCustomerId(d.customer_id)
       // SO-nya tidak diganti: pertahankan isian invoice yang sedang diubah.
       if (lama && lama.sales_order_id === Number(soId)) return
-      setTarif(String(d.tax_rate))
+      setTarif(String(d.tax_rate || 11))
+      setPilihanPpn(d.tax_rate ? 'exclude' : 'none')
       setCara('persen')
       const hari = /net\D{0,2}(\d+)/i.exec(d.payment_terms || '')?.[1]
       if (hari && SYARAT_BAYAR[`net_${hari}`]) pilihSyarat(`net_${hari}`)
@@ -117,13 +123,13 @@ export default function DownPaymentInvoiceForm() {
 
   const hitung = useMemo(() => {
     const k = mataUang === 'IDR' ? 1 : Number(kurs) || 0
-    const dpp = cara === 'persen'
+    const diisi = cara === 'persen'
       ? (dasar && k ? (dasar.dpp * (Number(persen) || 0)) / 100 / k : 0)
       : Number(nilai) || 0
-    const ppn = dpp * (Number(tarif) || 0) / 100
+    const { dpp, ppn } = pecahPpn(diisi, 0, Number(tarif) || 0, modePpn)
     const lebih = !!dasar && !!k && dasar.down_payment_issued + dpp * k > dasar.dpp + Math.max(1, 0.01 * k)
     return { dpp, ppn, total: dpp + ppn, lebih }
-  }, [cara, dasar, persen, nilai, tarif, mataUang, kurs])
+  }, [cara, dasar, persen, nilai, tarif, modePpn, mataUang, kurs])
 
   const simpan = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -136,6 +142,7 @@ export default function DownPaymentInvoiceForm() {
         customer_id: Number(customerId),
         sales_order_id: soId ? Number(soId) : undefined,
         ...(cara === 'persen' ? { percent: Number(persen) } : { amount: Number(nilai) }),
+        tax_mode: modePpn,
         tax_rate: Number(tarif) || 0,
         currency: mataUang,
         exchange_rate: mataUang === 'IDR' ? undefined : Number(kurs),
@@ -208,6 +215,8 @@ export default function DownPaymentInvoiceForm() {
             </select>
             <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">Menentukan akun uang muka yang dipakai di jurnal.</p>
           </div>
+          <PilihanPpn value={modePpn} onChange={setPilihanPpn} tanpa={cara === 'persen' ? ['include'] : []}
+            ket={{ exclude: 'PPN dihitung di atas nilai DP.', include: 'Nilai yang diketik sama dengan total ditagih.' }} />
           {mataUang !== 'IDR' && (
             <div>
               <label className="mb-2 block text-sm font-medium">Kurs 1 {mataUang} ke Rupiah *</label>
@@ -231,7 +240,7 @@ export default function DownPaymentInvoiceForm() {
               </div>
             ) : (
               <div>
-                <label className="mb-2 block text-sm font-medium">Nilai DP sebelum PPN ({mataUang}) *</label>
+                <label className="mb-2 block text-sm font-medium">Nilai DP {modePpn === 'include' ? 'termasuk PPN ' : modePpn === 'exclude' ? 'sebelum PPN ' : ''}({mataUang}) *</label>
                 <NumberInput className="input-field text-right" value={nilai} onChange={(e: any) => setNilai(e.target.value)} />
               </div>
             )}
@@ -253,12 +262,12 @@ export default function DownPaymentInvoiceForm() {
           </div>
           <div className="card space-y-2 p-6 text-sm">
             <div className="flex justify-between"><span>DPP</span><span className="tabular-nums">{uang(hitung.dpp, mataUang)}</span></div>
-            <div className="flex items-center justify-between">
-              <span>PPN (%)</span>
+            {modePpn !== 'none' && <div className="flex items-center justify-between">
+              <span>{modePpn === 'include' ? 'PPN termasuk (%)' : 'PPN (%)'}</span>
               <span className="flex items-center gap-2 tabular-nums">
                 <NumberInput className="input-field w-20 text-right" value={tarif} onChange={(e: any) => setTarif(e.target.value)} /> {uang(hitung.ppn, mataUang)}
               </span>
-            </div>
+            </div>}
             <div className="flex justify-between border-t pt-2 text-base font-bold"><span>TOTAL DITAGIH</span><span className="tabular-nums">{uang(hitung.total, mataUang)}</span></div>
             {hitung.lebih && (
               <p className="rounded-md bg-red-50 p-2 text-red-700 dark:bg-red-900/20 dark:text-red-300">Total DP melebihi nilai Sales Order.</p>

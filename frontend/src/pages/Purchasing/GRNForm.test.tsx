@@ -20,7 +20,9 @@ import GRNForm from './GRNForm'
 
 const buka = async () => {
   const { container } = render(<MemoryRouter initialEntries={['/app/purchasing/grn/new?po_id=14&supplier_id=123']}><GRNForm /></MemoryRouter>)
-  await waitFor(() => expect((screen.getByTitle('Satuan penerimaan') as HTMLSelectElement).value).toBe('ROL'))
+  // The unit follows the order and cannot be changed.
+  await waitFor(() => expect(screen.getByTitle('Satuan mengikuti PO').textContent).toBe('ROLL'))
+  expect(screen.queryByTitle('Satuan penerimaan')).toBeNull()
   return container.querySelector('[data-col="qty"]') as HTMLInputElement
 }
 

@@ -5,7 +5,7 @@ import { toast } from 'react-hot-toast';
 import PurchaseInvoicePrintDialog from './PurchaseInvoicePrintDialog';
 
 interface DocumentGenerateButtonProps {
-  transactionType: 'exit_permit' | 'packing_list' | 'proforma' | 'proforma_kwitansi' | 'quotation' | 'invoice_kwitansi' | 'sales_order_print' | 'sales_order_produksi' | 'work_order' | 'purchase_order' | 'invoice' | 'purchase_invoice' | 'three_way_match' | 'payment' | 'shipping_order' | 'grn' | 'purchase_requisition' | 'reimbursement' | 'material_issue' | 'stock_transfer';
+  transactionType: 'exit_permit' | 'packing_list' | 'proforma' | 'proforma_kwitansi' | 'quotation' | 'invoice_kwitansi' | 'sales_order_print' | 'sales_order_produksi' | 'work_order' | 'purchase_order' | 'invoice' | 'purchase_invoice' | 'three_way_match' | 'payment' | 'grn' | 'purchase_requisition' | 'reimbursement' | 'material_issue' | 'stock_transfer';
   transactionId: number;
   transactionNumber: string;
   label?: string;
@@ -69,8 +69,6 @@ export default function DocumentGenerateButton({
         return { type: 'Packing List', endpoint: 'generate-packing-list' };
       case 'exit_permit':
         return { type: 'Surat Ijin Keluar', endpoint: 'generate-exit-permit' };
-      case 'shipping_order':
-        return { type: 'Surat Jalan', endpoint: 'generate-from-shipping-order' };
       default:
         return { type: 'Document', endpoint: 'generate' };
     }

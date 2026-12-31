@@ -129,6 +129,10 @@ _DOCUMENT_TYPE_FIELDS = {
         {'path': 'hdr_extra', 'label': 'Header: Ref. SO', 'type': 'scalar'},
         {'path': 'driver_name', 'label': 'Nama Sopir', 'type': 'scalar'},
         {'path': 'vehicle_number', 'label': 'No. Kendaraan', 'type': 'scalar'},
+        {'path': 'expedition', 'label': 'Ekspedisi', 'type': 'scalar'},
+        {'path': 'total_text', 'label': 'Total Qty + Satuan', 'type': 'scalar'},
+        {'path': 'total_berat', 'label': 'Total Berat', 'type': 'scalar'},
+        {'path': 'total_kubikasi', 'label': 'Total Kubikasi', 'type': 'scalar'},
         {'path': 'total_karton', 'label': 'Total Karton', 'type': 'scalar'},
         {'path': 'items', 'label': 'Daftar Barang', 'type': 'list', 'columns': [
             {'path': 'no', 'label': 'No.'}, {'path': 'code', 'label': 'Kode'}, {'path': 'product_name', 'label': 'Nama Produk'},

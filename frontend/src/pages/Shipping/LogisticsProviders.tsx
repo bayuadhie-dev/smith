@@ -1,7 +1,7 @@
 import React, { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useLanguage } from '../../contexts/LanguageContext';
-import { confirmDialog } from '../../components/ui';
+import { confirmDialog, showError } from '../../components/ui';
 import {
   useGetLogisticsProvidersQuery,
   useCreateLogisticsProviderMutation,
@@ -32,8 +32,9 @@ export default function LogisticsProviders() {
   const [formData, setFormData] = useState({
     name: '',
     service_type: 'regular',
-    contact_info: '',
-    pricing_model: 'weight_based',
+    contact_person: '',
+    phone: '',
+    email: '',
     is_active: true
   })
 
@@ -59,14 +60,15 @@ export default function LogisticsProviders() {
       setFormData({
         name: '',
         service_type: 'regular',
-        contact_info: '',
-        pricing_model: 'weight_based',
+        contact_person: '',
+        phone: '',
+        email: '',
         is_active: true
       })
       setShowForm(false)
       setEditingProvider(null)
     } catch (error) {
-      console.error('Error saving provider:', error)
+      showError((error as any)?.data?.error || 'Ekspedisi gagal disimpan')
     }
   }
 
@@ -74,8 +76,9 @@ export default function LogisticsProviders() {
     setFormData({
       name: provider.name,
       service_type: provider.service_type,
-      contact_info: provider.contact_info,
-      pricing_model: provider.pricing_model,
+      contact_person: provider.contact_person || '',
+      phone: provider.phone || '',
+      email: provider.email || '',
       is_active: provider.is_active
     })
     setEditingProvider(provider)
@@ -83,11 +86,11 @@ export default function LogisticsProviders() {
   }
 
   const handleDelete = async (id: number) => {
-    if (await confirmDialog('Apakah Anda yakin ingin menghapus provider ini?')) {
+    if (await confirmDialog('Apakah Anda yakin ingin menghapus ekspedisi ini?')) {
       try {
         await deleteProvider(id).unwrap()
       } catch (error) {
-        console.error('Error deleting provider:', error)
+        showError('Ekspedisi tidak bisa dihapus karena sudah dipakai di surat jalan. Nonaktifkan saja.')
       }
     }
   }
@@ -100,15 +103,6 @@ export default function LogisticsProviders() {
       next_day: 'Next Day'
     }
     return labels[serviceType as keyof typeof labels] || serviceType
-  }
-
-  const getPricingModelLabel = (model: string) => {
-    const labels = {
-      weight_based: 'Berdasarkan Berat',
-      distance_based: 'Berdasarkan Jarak',
-      flat_rate: 'Tarif Tetap'
-    }
-    return labels[model as keyof typeof labels] || model
   }
 
   if (isLoading) {
@@ -124,7 +118,7 @@ export default function LogisticsProviders() {
       <div className="flex flex-wrap justify-between items-center gap-3">
         <div>
           <div className="fn-label mb-1.5">PENGIRIMAN · EKSPEDISI</div>
-          <h1 className="text-[28px] font-semibold text-gray-900 dark:text-white tracking-tight leading-tight">Kelola Provider Logistik</h1>
+          <h1 className="text-[28px] font-semibold text-gray-900 dark:text-white tracking-tight leading-tight">Ekspedisi</h1>
         </div>
         <div className="flex items-center gap-4 flex-wrap">
           <button
@@ -138,7 +132,7 @@ export default function LogisticsProviders() {
             className="btn-primary inline-flex items-center gap-2"
           >
             <PlusIcon className="h-5 w-5" />
-            Tambah Provider
+            Tambah Ekspedisi
           </button>
         </div>
       </div>
@@ -148,13 +142,13 @@ export default function LogisticsProviders() {
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
           <div className="bg-white dark:bg-gray-800 rounded-lg p-6 w-full max-w-md max-h-[90vh] overflow-y-auto">
             <h2 className="text-lg font-medium text-gray-900 dark:text-white mb-4">
-              {editingProvider ? 'Edit Provider' : 'Tambah Provider Baru'}
+              {editingProvider ? 'Ubah Ekspedisi' : 'Tambah Ekspedisi'}
             </h2>
             
             <form onSubmit={handleSubmit} className="space-y-4">
               <div>
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-2">
-                  Nama Provider
+                  Nama Ekspedisi
                 </label>
                 <input
                   type="text"
@@ -183,35 +177,12 @@ export default function LogisticsProviders() {
                 </select>
               </div>
 
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-2">
-                  Kontak Info
+              {([['contact_person', 'Nama kontak', 'text'], ['phone', 'Telepon', 'tel'], ['email', 'Email', 'email']] as const).map(([k, label, jenis]) => (
+                <label key={k} className="block text-sm font-medium text-gray-700 dark:text-gray-200">
+                  <span className="mb-2 block">{label}</span>
+                  <input type={jenis} name={k} value={formData[k]} onChange={handleInputChange} className="input" />
                 </label>
-                <input
-                  type="text"
-                  name="contact_info"
-                  value={formData.contact_info}
-                  onChange={handleInputChange}
-                  className="input"
-                  placeholder="Email atau telepon"
-                />
-              </div>
-
-              <div>
-                <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-2">
-                  Model Pricing
-                </label>
-                <select
-                  name="pricing_model"
-                  value={formData.pricing_model}
-                  onChange={handleInputChange}
-                  className="input"
-                >
-                  <option value="weight_based">Berdasarkan Berat</option>
-                  <option value="distance_based">Berdasarkan Jarak</option>
-                  <option value="flat_rate">Tarif Tetap</option>
-                </select>
-              </div>
+              ))}
 
               <div className="flex items-center">
                 <input
@@ -222,7 +193,7 @@ export default function LogisticsProviders() {
                   className="h-4 w-4 text-blue-600 focus:ring-blue-500 border-gray-300 dark:border-gray-600 rounded dark:text-blue-400"
                 />
                 <label className="ml-2 block text-sm text-gray-700 dark:text-gray-200">
-                  Provider Aktif
+                  Aktif
                 </label>
               </div>
 
@@ -235,13 +206,15 @@ export default function LogisticsProviders() {
                     setFormData({
                       name: '',
                       service_type: 'regular',
-                      contact_info: '',
-                      pricing_model: 'weight_based',
+                      contact_person: '',
+                      phone: '',
+                      email: '',
                       is_active: true
                     })
                   }}
                   className="btn-outline"
                 >
+                  Batal
                 </button>
                 <button
                   type="submit"
@@ -258,24 +231,27 @@ export default function LogisticsProviders() {
 
       {/* Providers List */}
       <div className="card">
-        <h2 className="text-lg font-medium text-gray-900 dark:text-white mb-4">Daftar Provider Logistik</h2>
+        <h2 className="text-lg font-medium text-gray-900 dark:text-white mb-4">Daftar Ekspedisi</h2>
         
         <div className="overflow-x-auto">
           <table className="min-w-full divide-y divide-gray-200 dark:divide-gray-700">
             <thead className="bg-gray-50 dark:bg-gray-900">
               <tr>
                 <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+                  Nama
                 </th>
                 <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
                   Jenis Layanan
                 </th>
                 <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
-                  Model Pricing
+                  Kontak
                 </th>
                 <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+                  Telepon / Email
                 </th>
                 <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">{t('common.status')}</th>
                 <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 dark:text-gray-400 uppercase tracking-wider">
+                  Aksi
                 </th>
               </tr>
             </thead>
@@ -296,10 +272,10 @@ export default function LogisticsProviders() {
                     {getServiceTypeLabel(provider.service_type)}
                   </td>
                   <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500 dark:text-gray-400">
-                    {getPricingModelLabel(provider.pricing_model)}
+                    {provider.contact_person || '-'}
                   </td>
                   <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500 dark:text-gray-400">
-                    {provider.contact_info || '-'}
+                    {[provider.phone, provider.email].filter(Boolean).join(' / ') || '-'}
                   </td>
                   <td className="px-6 py-4 whitespace-nowrap">
                     <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${
@@ -310,6 +286,7 @@ export default function LogisticsProviders() {
                       {provider.is_active ? (
                         <>
                           <CheckCircleIcon className="h-3 w-3 mr-1" />
+                          Aktif
                         </>
                       ) : (
                         <>
@@ -344,13 +321,13 @@ export default function LogisticsProviders() {
         {(!providersData?.logistics_providers || providersData.logistics_providers.length === 0) && (
           <div className="text-center py-8">
             <TruckIcon className="h-12 w-12 text-gray-300 mx-auto mb-4" />
-            <p className="text-gray-500 dark:text-gray-400">Belum ada provider logistik</p>
+            <p className="text-gray-500 dark:text-gray-400">Belum ada ekspedisi</p>
             <button
               onClick={() => setShowForm(true)}
               className="mt-2 btn-primary inline-flex items-center gap-2"
             >
               <PlusIcon className="h-4 w-4" />
-              Tambah Provider Pertama
+              Tambah Ekspedisi
             </button>
           </div>
         )}

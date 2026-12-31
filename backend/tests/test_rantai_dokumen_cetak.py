@@ -74,8 +74,12 @@ def test_satu_pesanan_dari_penawaran_sampai_izin_keluar(client, app, auth_header
     assert faktur.status_code == 201, faktur.get_json()
     for i in (dp_id, faktur.get_json()['invoice_id']):
         awal += [_cetak(client, sales, f'generate-from-invoice/{i}'), _cetak(client, sales, f'generate-kwitansi-from-invoice/{i}')]
-    keluar = [_cetak(client, gudang, f'{u}/{sj.id}') for u in
-              ('generate-from-shipping-order', 'generate-packing-list', 'generate-exit-permit')]
+    r = client.post(f'/api/shipping/orders/{sj.id}/cetak', headers=gudang, json={'kertas': 'a4'})
+    assert r.status_code == 200 and r.data[:4] == b'%PDF'
+    from models.document_management import Document
+    keluar = [Document.query.filter_by(document_type='surat_jalan', reference_id=sj.id).one()]
+    keluar += [_cetak(client, gudang, f'{u}/{sj.id}') for u in
+              ('generate-packing-list', 'generate-exit-permit')]
 
     for d in awal + keluar:
         assert 'PT Uji Uang Muka' in d.html_content, d.document_type

@@ -1532,6 +1532,14 @@ def _display_qty(item):
     """Jumlah GRN sebagaimana diinput Finance (mis. 94 ROL), bukan satuan dasar (PCS). Dipakai tampilan dan cetak.
     Memakai catatan yang diinput; untuk GRN lama tanpa catatan, dipilih satuan turunan terbesar yang membagi jumlah dengan bulat."""
     qty = float(item.quantity_received or 0)
+    poi = item.po_item
+    if poi and poi.uom and qty:
+        # A receipt reads in the unit of its order, whatever unit was typed or stored.
+        from utils.satuan_po import jumlah_satuan_po, satuan_sama
+        dalam_po = jumlah_satuan_po(item, qty)
+        if dalam_po != qty or satuan_sama(item.uom, poi.uom):
+            dalam_po = round(dalam_po, 6)
+            return dalam_po, poi.uom, qty / dalam_po if dalam_po else 1.0
     if item.entered_uom and item.entered_qty is not None and qty:
         factor = qty / float(item.entered_qty) if float(item.entered_qty) else 1.0
         return float(item.entered_qty), item.entered_uom, factor

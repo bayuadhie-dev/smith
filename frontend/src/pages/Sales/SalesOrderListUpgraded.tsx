@@ -134,8 +134,8 @@ const SalesOrderListUpgraded: React.FC = () => {
   };
 
   const handleCancelOrder = async (id: number, status?: string) => {
-    if (status === 'draft') {
-      if (!(await confirmDialog('Hapus Sales Order draf ini? Order akan dihapus permanen.'))) return;
+    if (status === 'draft' || status === 'cancelled') {
+      if (!(await confirmDialog(`Hapus Sales Order ${status === 'draft' ? 'draf' : 'yang sudah dibatalkan'} ini? Pesanannya dihapus permanen dan tidak bisa dikembalikan.`))) return;
       try {
         await axiosInstance.delete(`/api/sales/orders/${id}`);
         toast.success('Order dihapus');
@@ -370,13 +370,13 @@ const SalesOrderListUpgraded: React.FC = () => {
                               <PrinterIcon className="h-4 w-4 mr-2" />
                               Cetak
                             </button>
-                            {!['delivered', 'cancelled'].includes(order.status) && (
+                            {order.status !== 'delivered' && (
                               <button
                                 onClick={() => handleCancelOrder(order.id, order.status)}
                                 className="flex items-center w-full px-4 py-2 text-sm text-red-600 hover:bg-red-50 dark:text-red-400"
                               >
                                 <XMarkIcon className="h-4 w-4 mr-2" />
-                                Batalkan Pesanan
+                                {['draft', 'cancelled'].includes(order.status) ? 'Hapus Pesanan' : 'Batalkan Pesanan'}
                               </button>
                             )}
                           </div>

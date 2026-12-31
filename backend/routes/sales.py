@@ -1370,22 +1370,23 @@ def _sync_sales_order_journal(order, old_total, new_total, user_id):
 @jwt_required()
 @require_permission('sales_orders.delete', 'sales_orders.edit')
 def delete_draft_order(id):
-    """Hapus Sales Order yang masih draf dan belum punya dokumen turunan (transaksi yang dibatalkan tidak disimpan)."""
+    """Delete a draft or cancelled sales order without a delivery note, invoice or payment."""
     from sqlalchemy.exc import IntegrityError
+    from utils.hapus_so import HapusSOError, hapus
     try:
-        order = db.session.get(SalesOrder, id)
+        order = db.session.query(SalesOrder).filter_by(id=id).with_for_update().first()
         if not order:
             return jsonify({'error': 'Order tidak ditemukan'}), 404
-        if order.status != 'draft':
-            return jsonify({'error': 'Hanya Sales Order berstatus draf yang bisa dihapus. Order yang sudah dikonfirmasi dibatalkan lewat alur biasa.'}), 400
         number = order.order_number
-        SalesOrderItem.query.filter_by(order_id=order.id).delete()
-        db.session.delete(order)
+        hapus(order)
         db.session.commit()
         return jsonify({'message': f'Order {number} dihapus', 'deleted': True}), 200
+    except HapusSOError as e:
+        db.session.rollback()
+        return jsonify({'error': str(e)}), 400
     except IntegrityError:
         db.session.rollback()
-        return jsonify({'error': 'Order ini sudah punya dokumen turunan (pengiriman, faktur, atau SPK), jadi tidak bisa dihapus.'}), 400
+        return jsonify({'error': 'Order ini masih dipakai dokumen lain, jadi tidak bisa dihapus.'}), 400
     except Exception as e:
         db.session.rollback()
         return jsonify({'error': str(e)}), 500

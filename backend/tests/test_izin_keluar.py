@@ -43,7 +43,7 @@ def test_gudang_mencetak_izin_keluar_dan_surat_jalan(client, app, db_session, sj
     for teks in ('SURAT IJIN KELUAR', 'SIK-202612-00009', 'B 1 XY', 'Checker', 'Security', 'Inventory', 'Ekspedisi'):
         assert teks in html, teks
     assert 'Rp' not in html
-    assert client.post(f'/api/documents/generate-from-shipping-order/{sj.id}', headers=h).status_code == 201
+    assert client.post(f'/api/shipping/orders/{sj.id}/cetak', headers=h, json={'kertas': 'a4'}).status_code == 200
 
 
 def test_cetak_ulang_memperbarui_dokumen_yang_sama(client, auth_headers, db_session, sj):

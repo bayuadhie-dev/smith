@@ -15,10 +15,11 @@ import {
 } from '@heroicons/react/24/outline';
 import SearchableSelect from '../../components/SearchableSelect';
 import BomItemsGrid from './BomItemsGrid';
-import { batchLabel, batchPacks, BomLine, Catalog, CatalogItem, costOf, emptyLine, hasItem, isBlank, lineErrors, priceOf } from './bomGrid';
+import { batchLabel, batchPacks, BomLine, Catalog, CatalogItem, costOf, emptyLine, hasItem, isBlank, lineErrors, priceOf, isCarton } from './bomGrid';
 import { useBolehLihatHarga } from '../../hooks/useBolehLihatHarga';
 import { showSuccess } from '../../components/ui';
 import { useItemsChanged } from '../../utils/itemsChanged';
+import { labelSatuan, useSatuan } from '../../hooks/useSatuan'
 import NumberInput from '../../components/ui/NumberInput'
 import { getApiURL } from '../../utils/apiConfig'
 interface Product {
@@ -82,7 +83,7 @@ const BOMForm: React.FC = () => {
     effective_date: new Date().toISOString().split('T')[0],
     expiry_date: '',
     batch_size: 1,
-    batch_uom: 'carton',
+    batch_uom: 'CTN',
     pack_per_carton: 1,
     premix_batch_size: '',
     premix_batch_uom: 'KG',
@@ -97,9 +98,7 @@ const BOMForm: React.FC = () => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
-  const uomOptions = [
-    'carton', 'pcs', 'kg', 'g', 'liter', 'ml', 'meter', 'cm', 'box', 'pack', 'unit', 'KG'
-  ];
+  const satuan = useSatuan();
 
   useEffect(() => {
     fetchProducts();
@@ -205,7 +204,7 @@ const BOMForm: React.FC = () => {
           effective_date: data.effective_date || new Date().toISOString().split('T')[0],
           expiry_date: data.expiry_date || '',
           batch_size: data.batch_size || 1,
-          batch_uom: data.batch_uom || 'carton',
+          batch_uom: data.batch_uom || 'CTN',
           pack_per_carton: data.pack_per_carton || 1,
           premix_batch_size: data.premix_batch_size ?? '',
           premix_batch_uom: data.premix_batch_uom || 'KG',
@@ -287,6 +286,7 @@ const BOMForm: React.FC = () => {
       // Prepare data with only valid items
       const dataToSend = {
         ...formData,
+        pack_per_carton: berkarton ? formData.pack_per_carton : 1,
         items: validItems
       };
 
@@ -365,6 +365,9 @@ const BOMForm: React.FC = () => {
   };
 
   const selectedProduct = products.find(p => p.id === formData.product_id);
+  // Only finished goods are packed in cartons; fabric, premix and other WIP are not.
+  const berkarton = !selectedProduct || selectedProduct.material_type === 'finished_goods' || isCarton(formData.batch_uom);
+  const pilihanSatuan = satuan.filter((u) => (berkarton || !isCarton(u.code)) && u.code !== formData.batch_uom);
   const getTotalItems = () => formData.items.filter(hasItem).length;
   const getCriticalItems = () => formData.items.filter(item => item.is_critical).length;
   
@@ -456,7 +459,8 @@ const BOMForm: React.FC = () => {
                     setFormData(prev => ({
                       ...prev,
                       product_id: Number(value) || 0,
-                      pack_per_carton: product?.pack_per_carton || prev.pack_per_carton
+                      pack_per_carton: product?.pack_per_carton || prev.pack_per_carton,
+                      batch_uom: !product ? prev.batch_uom : product.material_type === 'finished_goods' ? 'CTN' : product.primary_uom
                     }));
                   }}
                   placeholder="Pilih produk"
@@ -511,9 +515,9 @@ const BOMForm: React.FC = () => {
                 />
               </div>
 
-              <div>
+              {berkarton && <div>
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-2">
-                  Pack per Carton *
+                  Isi per karton *
                 </label>
                 <NumberInput
                   name="pack_per_carton"
@@ -525,9 +529,9 @@ const BOMForm: React.FC = () => {
                   className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
                 />
                 <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                  Number of packs in one carton
+                  Jumlah satuan jual dalam satu karton
                 </p>
-              </div>
+              </div>}
 
               <div>
                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-2">
@@ -543,7 +547,7 @@ const BOMForm: React.FC = () => {
                   className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
                 />
                 <p className="mt-1 text-xs text-gray-500 dark:text-gray-400">
-                  Setara {batchPacks(formData).toLocaleString('id-ID')} pack. Qty komponen di bawah untuk satu batch ini.
+                  Setara {batchPacks(formData).toLocaleString('id-ID')} {selectedProduct?.primary_uom || 'pack'}. Qty komponen di bawah untuk satu batch ini.
                 </p>
               </div>
 
@@ -558,13 +562,9 @@ const BOMForm: React.FC = () => {
                   required
                   className="w-full px-3 py-2 border border-gray-300 dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
                 >
-                  {/* A stored unit missing from the list used to show up as "carton" while PCK was being saved. */}
-                  {!uomOptions.includes(formData.batch_uom) && <option value={formData.batch_uom}>{formData.batch_uom}</option>}
-                  {uomOptions.map(uom => (
-                    <option key={uom} value={uom}>
-                      {uom}
-                    </option>
-                  ))}
+                  {/* The stored unit stays selectable even when the master does not list it. */}
+                  <option value={formData.batch_uom}>{labelSatuan(formData.batch_uom, satuan)}</option>
+                  {pilihanSatuan.map((u) => <option key={u.code} value={u.code}>{labelSatuan(u.code, satuan)}</option>)}
                 </select>
               </div>
 
@@ -643,6 +643,7 @@ const BOMForm: React.FC = () => {
                 <BomItemsGrid
                   lines={formData.items}
                   catalog={catalog}
+                  satuan={satuan.map((u) => u.code)}
                   showCost={showCost}
                   onChange={(update) => setFormData(prev => ({ ...prev, items: update(prev.items) }))}
                 />

@@ -105,6 +105,34 @@ class ShippingItem(db.Model):
     handling_units = db.relationship('HandlingUnit', back_populates='shipping_item', cascade='all, delete-orphan')
 
 
+class DeliveryNotePrint(db.Model):
+    """One print of a delivery note, or one requested change of it (`perubahan` filled in).
+    The first print is free; every later print and every change is asked for with a reason
+    and approved first (Giwa 2026-12-30, changes 2026-12-31)."""
+    __tablename__ = 'delivery_note_prints'
+
+    id = db.Column(db.Integer, primary_key=True)
+    shipping_id = db.Column(db.Integer, db.ForeignKey('shipping_orders.id', ondelete='CASCADE'), nullable=False, index=True)
+    status = db.Column(db.String(20), nullable=False)  # menunggu, disetujui, ditolak, dicetak; a change: menunggu, diterapkan, ditolak
+    perubahan = db.Column(db.JSON(none_as_null=True), nullable=True)  # [{kolom, nama, lama, baru, nilai}]
+    cetakan_ke = db.Column(db.Integer, nullable=True)  # filled in when it is printed
+    kertas = db.Column(db.String(20), nullable=True)
+    alasan = db.Column(db.Text, nullable=True)
+    diminta_oleh = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
+    diminta_pada = db.Column(db.DateTime, nullable=True)
+    diputus_oleh = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
+    diputus_pada = db.Column(db.DateTime, nullable=True)
+    catatan = db.Column(db.Text, nullable=True)
+    dicetak_oleh = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
+    dicetak_pada = db.Column(db.DateTime, nullable=True)
+
+    shipping_order = db.relationship('ShippingOrder', backref=db.backref('cetakan', cascade='all, delete-orphan',
+                                                                         order_by='DeliveryNotePrint.id'))
+    peminta = db.relationship('User', foreign_keys=[diminta_oleh])
+    pemutus = db.relationship('User', foreign_keys=[diputus_oleh])
+    pencetak = db.relationship('User', foreign_keys=[dicetak_oleh])
+
+
 class HandlingUnit(db.Model):
     """Satu unit kemasan fisik (pallet/karton besar) dalam satu ShippingItem.
 

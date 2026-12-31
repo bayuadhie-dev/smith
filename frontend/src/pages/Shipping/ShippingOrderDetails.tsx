@@ -1,5 +1,7 @@
 import RiwayatPanel from '../../components/RiwayatPanel'
 import DocumentGenerateButton from '../../components/DocumentGenerateButton';
+import CetakSuratJalan from '../../components/Shipping/CetakSuratJalan';
+import { CARA_KIRIM } from './caraKirim';
 import React, { useState, useEffect } from 'react';
 import { useNavigate, useParams, Link } from 'react-router-dom';
 import { useLanguage } from '../../contexts/LanguageContext';
@@ -22,7 +24,6 @@ import {
   PencilIcon as Edit,
   PhoneIcon,
   PlusIcon,
-  PrinterIcon,
   QrCodeIcon,
   TruckIcon,
   TruckIcon as Truck,
@@ -303,10 +304,6 @@ const ShippingOrderDetails: React.FC = () => {
     }
   };
 
-  const printShippingLabel = () => {
-    window.print();
-  };
-
   const downloadPOD = async () => {
     try {
       const response = await fetch(getApiURL(`/api/shipping/orders/${id}/pod`), {
@@ -422,7 +419,6 @@ const ShippingOrderDetails: React.FC = () => {
           </span>
           
           <div className="flex items-center gap-2 flex-wrap">
-            <DocumentGenerateButton transactionType="shipping_order" transactionId={order.id} transactionNumber={order.shipping_number} label="Cetak Surat Jalan" />
             {order.status !== 'cancelled' && (
               <>
                 <DocumentGenerateButton transactionType="packing_list" transactionId={order.id} transactionNumber={`Packing-List-${order.shipping_number}`} label="Cetak Packing List" />
@@ -430,23 +426,18 @@ const ShippingOrderDetails: React.FC = () => {
               </>
             )}
             <button
-              onClick={printShippingLabel}
-              className="px-3 py-2 text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700 dark:bg-gray-900 focus:ring-2 focus:ring-gray-500 focus:ring-offset-2"
-            >
-              <PrinterIcon className="h-4 w-4" />
-            </button>
-            <button
               onClick={downloadPOD}
               className="px-3 py-2 text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-700 dark:bg-gray-900 focus:ring-2 focus:ring-gray-500 focus:ring-offset-2"
             >
               <ArrowDownTrayIcon className="h-4 w-4" />
             </button>
-            <Link
+            {order.status !== 'cancelled' && <Link
               to={`/app/shipping/orders/${id}/edit`}
+              title="Ajukan perubahan"
               className="px-3 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 focus:ring-2 focus:ring-blue-500 focus:ring-offset-2"
             >
               <Edit className="h-4 w-4" />
-            </Link>
+            </Link>}
             {order.status === 'cancelled' && (
               <button
                 onClick={deleteOrder}
@@ -460,6 +451,8 @@ const ShippingOrderDetails: React.FC = () => {
         </div>
       </div>
 
+      <CetakSuratJalan shippingId={order.id} nomor={order.shipping_number} batal={order.status === 'cancelled'} onBerubah={fetchOrderDetails} />
+
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Main Content */}
         <div className="lg:col-span-2 space-y-6">
@@ -471,7 +464,7 @@ const ShippingOrderDetails: React.FC = () => {
               <div className="space-y-4">
                 <div>
                   <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-1">
-                    Shipping Date
+                    Tanggal kirim
                   </label>
                   <div className="flex items-center gap-2 text-gray-900 dark:text-white">
                     <Calendar className="h-4 w-4 text-gray-400" />
@@ -481,13 +474,13 @@ const ShippingOrderDetails: React.FC = () => {
                 
                 <div>
                   <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-1">
-                    Expected Delivery
+                    Perkiraan tiba
                   </label>
                   <div className="flex items-center gap-2 text-gray-900 dark:text-white">
                     <ClockIcon className="h-4 w-4 text-gray-400" />
                     {order.expected_delivery_date 
                       ? new Date(order.expected_delivery_date).toLocaleDateString()
-                      : 'Not specified'
+                      : '-'
                     }
                   </div>
                 </div>
@@ -495,7 +488,7 @@ const ShippingOrderDetails: React.FC = () => {
                 {order.actual_delivery_date && (
                   <div>
                     <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-1">
-                      Actual Delivery
+                      Tanggal tiba
                     </label>
                     <div className="flex items-center gap-2 text-green-600 dark:text-green-400">
                       <CheckCircle className="h-4 w-4" />
@@ -508,26 +501,27 @@ const ShippingOrderDetails: React.FC = () => {
               <div className="space-y-4">
                 <div>
                   <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-1">
-                    Delivery Method
+                    Cara kirim
                   </label>
                   <div className="flex items-center gap-2 text-gray-900 dark:text-white">
                     <Truck className="h-4 w-4 text-gray-400" />
-                    {order.delivery_method}
+                    {CARA_KIRIM[order.delivery_method] || order.delivery_method}
                   </div>
                 </div>
 
                 <div>
                   <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-1">
+                    Ekspedisi
                   </label>
-                  <div className="text-gray-900 dark:text-white">{order.logistics_provider_name || 'Not specified'}</div>
+                  <div className="text-gray-900 dark:text-white">{order.logistics_provider_name || '-'}</div>
                 </div>
                 
                 <div>
                   <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-1">
-                    Tracking Number
+                    No. resi
                   </label>
                   <div className="text-gray-900 dark:text-white font-mono">
-                    {order.tracking_number || 'Not assigned'}
+                    {order.tracking_number || '-'}
                   </div>
                 </div>
               </div>
@@ -863,17 +857,17 @@ const ShippingOrderDetails: React.FC = () => {
 
           {/* CubeIcon Information */}
           <div className="bg-white dark:bg-gray-800 rounded-lg shadow-sm border border-gray-200 dark:border-gray-700 p-6">
-            <h3 className="text-lg font-medium text-gray-900 dark:text-white mb-4">CubeIcon Information</h3>
+            <h3 className="text-lg font-medium text-gray-900 dark:text-white mb-4">Berat dan kubikasi</h3>
             
             <div className="space-y-3">
               <div className="flex justify-between">
                 <span className="text-gray-600 dark:text-gray-300">Total berat</span>
-                <span className="text-gray-900 dark:text-white">{order.total_weight} kg</span>
+                <span className="text-gray-900 dark:text-white">{order.total_weight ? `${Number(order.total_weight).toLocaleString('id-ID', { maximumFractionDigits: 3 })} kg` : '-'}</span>
               </div>
               
               <div className="flex justify-between">
-                <span className="text-gray-600 dark:text-gray-300">Total volume</span>
-                <span className="text-gray-900 dark:text-white">{order.total_volume} m³</span>
+                <span className="text-gray-600 dark:text-gray-300">Total kubikasi</span>
+                <span className="text-gray-900 dark:text-white">{order.total_volume ? `${Number(order.total_volume).toLocaleString('id-ID', { maximumFractionDigits: 3 })} m³` : '-'}</span>
               </div>
             </div>
             

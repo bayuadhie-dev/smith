@@ -264,7 +264,7 @@ def buat_invoice_dp(data, user_id, nomor=None):
     from datetime import datetime
     from models.approval_workflow import PendingJournalEntry
     from models.sales import Customer, SalesOrder
-    from utils import generate_number_v2
+    from utils import generate_number_v2, ppn_penjualan
     from utils.finance_helpers import (get_or_create_singleton, is_period_locked, post_pending_journal,
                                        resolve_accounts_receivable)
 
@@ -283,8 +283,9 @@ def buat_invoice_dp(data, user_id, nomor=None):
         persen = float(data.get('percent') or 0)
         dpp = float(data.get('amount') or 0)
         tarif = float(data['tax_rate']) if data.get('tax_rate') not in (None, '') else None
+        mode = ppn_penjualan.baca_mode(data.get('tax_mode'))
     except (KeyError, TypeError, ValueError):
-        raise InvoiceInputError('Tanggal atau angka uang muka tidak valid')
+        raise InvoiceInputError('Tanggal, angka, atau pilihan PPN uang muka tidak valid')
     if is_period_locked(tanggal.date(), transaction_type='sales_invoice'):
         raise InvoiceInputError(f'Periode {tanggal.strftime("%Y-%m")} sudah ditutup (period-close).')
 
@@ -296,17 +297,23 @@ def buat_invoice_dp(data, user_id, nomor=None):
         if not 0 < persen <= 100:
             raise InvoiceInputError('Persen DP harus di antara 0 dan 100')
         dpp = dasar['dpp'] * persen / 100 / kurs
-    dpp = round(dpp, 2)
+    if mode == ppn_penjualan.NONE:
+        tarif = 0.0
+    elif tarif is None:
+        tarif = dasar['tax_rate'] if so else ppn_penjualan.TARIF_UMUM
+    if not 0 <= tarif <= 100:
+        raise InvoiceInputError('Tarif PPN tidak valid')
+    if mode == ppn_penjualan.INCLUDE and not persen:
+        # The typed amount is what the customer pays; a percentage already counts the DPP.
+        _, _, dpp, ppn = ppn_penjualan.pecah(dpp, 0, tarif, mode)
+    else:
+        dpp = round(dpp, 2)
+        ppn = round(dpp * tarif / 100, 2)
     if dpp <= 0:
         raise InvoiceInputError('Nilai DP harus lebih dari 0')
     if so and dasar['down_payment_issued'] + dpp * kurs > dasar['dpp'] + max(1.0, 0.01 * kurs):
         raise InvoiceInputError(f"DP melebihi nilai {so.order_number}: DPP SO Rp {dasar['dpp']:,.0f}, "
                                 f"DP yang sudah terbit Rp {dasar['down_payment_issued']:,.0f}")
-    if tarif is None:
-        tarif = dasar['tax_rate'] if so else 11.0
-    if not 0 <= tarif <= 100:
-        raise InvoiceInputError('Tarif PPN tidak valid')
-    ppn = round(dpp * tarif / 100, 2)
     akun_dp = akun_uang_muka(ccy)
     akun_ppn = get_or_create_singleton(TaxAccountSettings, commit=False).akun_ppn_keluaran_id
     if ppn and not akun_ppn:
@@ -316,7 +323,9 @@ def buat_invoice_dp(data, user_id, nomor=None):
     uraian = (data.get('description') or '').strip() or uraian_otomatis(so, persen)
     inv = Invoice(invoice_number=nomor, invoice_type='sales', is_down_payment=True, invoice_date=tanggal,
                   due_date=jatuh_tempo, customer_id=customer_id, sales_order_id=so.id if so else None,
-                  currency=ccy, exchange_rate=kurs, subtotal=dpp, discount_amount=0, tax_amount=ppn,
+                  currency=ccy, exchange_rate=kurs, subtotal=dpp, discount_amount=0,
+                  # Stored as DPP + PPN, so an amount typed with PPN in it is kept as 'exclude'.
+                  tax_mode=mode if mode == ppn_penjualan.NONE else ppn_penjualan.EXCLUDE, tax_amount=ppn,
                   total_amount=round(dpp + ppn, 2), balance_due=round(dpp + ppn, 2), status='sent',
                   payment_terms=data.get('payment_terms'), notes=data.get('notes'), created_by=user_id)
     db.session.add(inv)

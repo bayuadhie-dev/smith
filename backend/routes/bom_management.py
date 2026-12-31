@@ -196,6 +196,19 @@ def get_boms():
     except Exception as e:
         return jsonify(error_response(str(e), 500)), 500
 
+@bom_management_bp.route('/boms/<int:bom_id>/rincian', methods=['GET'])
+@jwt_required()
+@require_permission('bom.view')
+def bom_breakdown(bom_id):
+    """The BOM opened down to its raw materials, for ?jumlah= units (default one batch)."""
+    from utils.rincian_bom import rincian
+    bom = db.session.get(BillOfMaterials, bom_id) or abort(404)
+    jumlah = request.args.get('jumlah', type=float)
+    if jumlah is not None and jumlah <= 0:
+        return jsonify({'error': 'Jumlah harus lebih dari 0'}), 400
+    return jsonify(rincian(bom, jumlah)), 200
+
+
 @bom_management_bp.route('/boms/<int:bom_id>', methods=['GET'])
 @jwt_required()
 @require_permission('bom.view')

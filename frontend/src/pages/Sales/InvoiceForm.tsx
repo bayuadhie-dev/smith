@@ -498,6 +498,7 @@ const InvoiceForm: React.FC = () => {
                   ))}
                 </select>
               </div>
+              <PilihanPpn value={formData.tax_mode} onChange={gantiModePpn} />
             </div>
           </div>
 
@@ -649,7 +650,6 @@ const InvoiceForm: React.FC = () => {
             <div className="p-4 bg-gray-50 dark:bg-gray-900 rounded-lg">
               <h4 className="font-medium text-gray-900 dark:text-white mb-3">Ringkasan</h4>
               <div className="space-y-2 text-sm">
-                <div className="mb-3 max-w-sm"><PilihanPpn value={formData.tax_mode} onChange={gantiModePpn} /></div>
                 <div className="flex justify-between">
                   <span>{formData.tax_mode === 'include' ? 'Subtotal (sebelum PPN):' : 'Subtotal:'}</span>
                   <span>{formData.currency} {getSubtotal().toLocaleString('id-ID')}</span>

@@ -101,7 +101,7 @@ def test_hapus_hanya_sesudah_batal(client, auth_headers, kirim):
     url, sid = f'/api/shipping/orders/{kirim.id}', kirim.id
     assert client.delete(url, headers=auth_headers).status_code == 400
     assert client.put(url, headers=auth_headers, json={'status': 'cancelled'}).status_code == 400
-    assert client.put(url, headers=auth_headers, json={'notes': 'tanpa status'}).status_code == 200
+    assert client.put(url, headers=auth_headers, json={'notes': 'tanpa alasan'}).status_code == 400  # a change needs a reason and an approval
     _batal(client, auth_headers, kirim)
     r = client.delete(url, headers=auth_headers)
     assert r.status_code == 200, r.get_json()

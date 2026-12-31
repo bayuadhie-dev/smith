@@ -19,7 +19,7 @@ from .production import (
     LiveMonitoringCheck, LiveMonitoringChecklistAnswer
 )
 from .quality import QualityTest, QualityInspection, CAPA, QualityStandard
-from .shipping import ShippingOrder, ShippingItem, DeliveryTracking, LogisticsProvider, HandlingUnit
+from .shipping import ShippingOrder, ShippingItem, DeliveryTracking, LogisticsProvider, HandlingUnit, DeliveryNotePrint
 from .surat_jalan import SuratJalanUji, SuratJalanUjiBaris
 from .mbf_report import MBFReport, MBFReportDetail
 from .returns import CustomerReturn, ReturnItem, ReturnQCRecord, ReturnDisposition
@@ -134,7 +134,7 @@ __all__ = [
     # Quality models
     'QualityTest', 'QualityInspection', 'CAPA', 'QualityStandard',
     # Shipping models
-    'ShippingOrder', 'ShippingItem', 'DeliveryTracking', 'LogisticsProvider', 'HandlingUnit',
+    'ShippingOrder', 'ShippingItem', 'DeliveryTracking', 'LogisticsProvider', 'HandlingUnit', 'DeliveryNotePrint',
     'SuratJalanUji', 'SuratJalanUjiBaris',
     # Returns models
     'CustomerReturn', 'ReturnItem', 'ReturnQCRecord', 'ReturnDisposition',

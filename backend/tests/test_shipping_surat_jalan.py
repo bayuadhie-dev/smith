@@ -20,8 +20,8 @@ def test_shipping_create_and_print_surat_jalan(client, auth_headers, db_session,
         'items': [{'product_id': test_product.id, 'quantity': 4, 'uom': 'PCS'}]})
     assert r.status_code == 201, r.get_json()
     sid = r.get_json()['shipping_id']
-    d = client.post(f'/api/documents/generate-from-shipping-order/{sid}', headers=auth_headers)
-    assert d.status_code == 201, d.get_json()
+    d = client.post(f'/api/shipping/orders/{sid}/cetak', headers=auth_headers, json={'kertas': 'a4'})
+    assert d.status_code == 200, d.get_json()
     from models.document_management import Document
     data = Document.query.filter_by(reference_type='shipping_order', reference_id=sid).first().document_data
     assert data['driver_name'] == 'Pak Budi' and data['vehicle_number'] == 'B 1234 XY' and data['notes'] == 'hati-hati'

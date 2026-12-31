@@ -111,6 +111,32 @@ def create_shipping_order():
         return jsonify({'error': str(e)}), 500
 
 
+def _cek_ekspedisi(cara, provider_id):
+    """Only when the form says it goes by expedition; older callers never send delivery_method."""
+    if cara == 'expedition' and not provider_id:
+        raise ShippingInputError('Pilih ekspedisinya. Kalau dikirim atau diambil sendiri, ganti cara kirimnya.')
+    if provider_id and not db.session.get(LogisticsProvider, provider_id):
+        raise ShippingInputError('Ekspedisi tidak ditemukan di master')
+
+
+def _angka_positif(v, nama):
+    try:
+        n = float(v or 0)
+    except (TypeError, ValueError):
+        raise ShippingInputError(f'{nama} harus berupa angka')
+    if n < 0:
+        raise ShippingInputError(f'{nama} tidak boleh kurang dari 0')
+    return n
+
+
+def _berat_volume(data):
+    """Typed totals win; left out, they come from the size and weight in the item master."""
+    from utils.berat_kubikasi import hitung_kiriman
+    otomatis = hitung_kiriman(data.get('items')) if None in (data.get('total_weight'), data.get('total_volume')) else {}
+    ambil = lambda k, nama: otomatis[k] if data.get(k) is None else _angka_positif(data[k], nama)   # noqa: E731
+    return ambil('total_weight', 'Berat'), ambil('total_volume', 'Kubikasi')
+
+
 def create_shipping_order_core(data, user_id, commit=True):
     """Buat Surat Jalan + potong stok FIFO + jurnal HPP. commit=False dipakai Pusat Impor
     (savepoint dipegang pemanggil). Kesalahan input -> ShippingInputError."""
@@ -161,6 +187,8 @@ def create_shipping_order_core(data, user_id, commit=True):
                 if requesting > remaining + 0.01:
                     raise ShippingInputError(f'Kuantitas kirim untuk produk ini ({requesting}) melebihi sisa yang belum dikirim ({remaining} dari {ordered} dipesan, {already_shipped} sudah dikirim).')
 
+        _cek_ekspedisi(data.get('delivery_method'), data.get('logistics_provider_id'))
+        berat, volume = _berat_volume(data)
         shipping_number = generate_number('SHP', ShippingOrder, 'shipping_number')
 
         order = ShippingOrder(
@@ -177,6 +205,7 @@ def create_shipping_order_core(data, user_id, commit=True):
             driver_phone=data.get('driver_phone'),
             delivery_method=data.get('delivery_method') or 'expedition',
             shipping_address=data.get('shipping_address'),
+            total_weight=berat, total_volume=volume,
             notes=data.get('notes'),
             prepared_by=user_id
         )
@@ -502,7 +531,8 @@ def get_providers():
                 'id': p.id,
                 'name': p.company_name,
                 'service_type': p.service_type or 'regular',
-                'contact_info': p.email or p.phone or '',
+                'contact_info': p.phone or p.email or '',
+                'contact_person': p.contact_person or '', 'phone': p.phone or '', 'email': p.email or '',
                 'pricing_model': 'weight_based',  # Default for now
                 'is_active': p.is_active,
                 'created_at': p.created_at.isoformat()
@@ -518,15 +548,21 @@ def create_provider():
     try:
         data = request.get_json()
         
+        nama = (data.get('name') or '').strip()
+        if not nama:
+            return jsonify({'error': 'Nama ekspedisi belum diisi'}), 400
+        if LogisticsProvider.query.filter(db.func.lower(LogisticsProvider.company_name) == nama.lower()).first():
+            return jsonify({'error': f'{nama} sudah ada di master ekspedisi'}), 400
         # Generate provider code
         code = f"LP{get_local_now().strftime('%Y%m%d')}{LogisticsProvider.query.count() + 1:03d}"
         
         provider = LogisticsProvider(
             code=code,
-            company_name=data['name'],
+            company_name=nama,
             service_type=data.get('service_type', 'regular'),
-            phone=data.get('contact_info', '') if '@' not in data.get('contact_info', '') else None,
-            email=data.get('contact_info', '') if '@' in data.get('contact_info', '') else None,
+            contact_person=(data.get('contact_person') or '').strip() or None,
+            phone=(data.get('phone') or '').strip() or None,
+            email=(data.get('email') or '').strip() or None,
             is_active=data.get('is_active', True)
         )
         
@@ -553,13 +589,9 @@ def update_provider(id):
         provider.service_type = data.get('service_type', provider.service_type)
         provider.is_active = data.get('is_active', provider.is_active)
         
-        contact_info = data.get('contact_info', '')
-        if '@' in contact_info:
-            provider.email = contact_info
-            provider.phone = None
-        else:
-            provider.phone = contact_info
-            provider.email = None
+        for k in ('contact_person', 'phone', 'email'):
+            if k in data:
+                setattr(provider, k, (data[k] or '').strip() or None)
         
         db.session.commit()
         
@@ -710,64 +742,24 @@ def get_shipping_order(order_id):
 @jwt_required()
 @require_permission('shipping.edit')
 def update_shipping_order(order_id):
+    """Ask for a change. Nothing is written until an approver agrees."""
+    from utils.cetak_surat_jalan import CetakError, ke_dict
+    from utils.ubah_surat_jalan import ajukan
+    data = request.get_json(silent=True) or {}
+    # Status has its own route: it moves stock and journals.
+    if 'status' in data or 'items' in data:
+        return jsonify({'error': 'Status diubah lewat tombolnya, dan barang yang sudah terpotong stoknya tidak bisa diubah'}), 400
     try:
-        order = db.session.get(ShippingOrder, order_id) or abort(404)
-        data = request.get_json()
-        # Cancelling returns stock and reverses the journal, so it only goes through /status.
-        if data.get('status') != order.status and 'cancelled' in (data.get('status'), order.status) and 'status' in data:
-            return jsonify({'error': 'Pakai tombol Batalkan surat jalan; surat jalan yang sudah batal tidak bisa diaktifkan lagi'}), 400
-        
-        # Update order fields
-        if 'customer_id' in data:
-            order.customer_id = data['customer_id']
-        if 'shipping_date' in data:
-            order.shipping_date = datetime.fromisoformat(data['shipping_date'])
-        if 'expected_delivery_date' in data:
-            order.expected_delivery_date = datetime.fromisoformat(data['expected_delivery_date']) if data['expected_delivery_date'] else None
-        if 'actual_delivery_date' in data:
-            order.actual_delivery_date = datetime.fromisoformat(data['actual_delivery_date']) if data['actual_delivery_date'] else None
-        if 'delivery_method' in data:
-            order.delivery_method = data['delivery_method']
-        if 'logistics_provider_id' in data:
-            order.logistics_provider_id = data['logistics_provider_id']
-        if 'tracking_number' in data:
-            order.tracking_number = data['tracking_number']
-        if 'driver_name' in data:
-            order.driver_name = data['driver_name']
-        if 'driver_phone' in data:
-            order.driver_phone = data['driver_phone']
-        if 'vehicle_number' in data:
-            order.vehicle_number = data['vehicle_number']
-        if 'vehicle_type' in data:
-            order.vehicle_type = data['vehicle_type']
-        if 'status' in data:
-            order.status = data['status']
-        if 'shipping_cost' in data:
-            order.shipping_cost = data['shipping_cost']
-        if 'total_weight' in data:
-            order.total_weight = data['total_weight']
-        if 'total_volume' in data:
-            order.total_volume = data['total_volume']
-        if 'number_of_packages' in data:
-            order.number_of_packages = data['number_of_packages']
-        if 'shipping_address' in data:
-            order.shipping_address = data['shipping_address']
-        if 'notes' in data:
-            order.notes = data['notes']
-        
-        order.updated_at = get_local_now()
-        
-        db.session.commit()
-        if data.get('status') == 'delivered':
-            try:
-                from utils.notify_events import notify_shipment_delivered
-                notify_shipment_delivered(order)
-            except Exception:
-                pass
-        return jsonify(success_response('api.success')), 200
-    except Exception as e:
-        db.session.rollback()
-        return jsonify({'error': str(e)}), 500
+        if 'delivery_method' in data or 'logistics_provider_id' in data:
+            _cek_ekspedisi(data.get('delivery_method'), data.get('logistics_provider_id'))
+        for kolom, nama in (('total_weight', 'Berat'), ('total_volume', 'Kubikasi'), ('shipping_cost', 'Ongkos kirim'),
+                            ('number_of_packages', 'Jumlah koli')):
+            if kolom in data:
+                data[kolom] = _angka_positif(data[kolom], nama)
+        r = ajukan(order_id, data, int(get_jwt_identity()))
+        return jsonify({'message': 'Perubahan diajukan dan menunggu persetujuan', 'permintaan': ke_dict(r)}), 202
+    except (ShippingInputError, CetakError) as e:
+        return _gagal_cetak(e)
 
 @shipping_bp.route('/orders/<int:order_id>', methods=['DELETE'])
 @jwt_required()
@@ -1460,3 +1452,107 @@ def create_shipping_from_qc():
         import traceback
         traceback.print_exc()
         return jsonify({'error': str(e)}), 500
+
+
+# ---- printing: once freely, again only after an approval (utils/cetak_surat_jalan.py) ----
+
+CETAK = ('documents.create', 'shipping.create', 'shipping.dispatch')
+
+
+@shipping_bp.route('/berat-kubikasi', methods=['POST'])
+@jwt_required()
+@require_permission('shipping.view', 'shipping.create')
+def berat_kubikasi():
+    from utils.berat_kubikasi import hitung_kiriman
+    return jsonify(hitung_kiriman((request.get_json(silent=True) or {}).get('items'))), 200
+
+
+def _gagal_cetak(e):
+    db.session.rollback()
+    return jsonify({'error': str(e)}), e.status
+
+
+def _penyetuju_saya():
+    from utils.cetak_surat_jalan import penyetuju
+    return int(get_jwt_identity()) in [u.id for u in penyetuju()]
+
+
+@shipping_bp.route('/orders/<int:order_id>/cetak', methods=['GET'])
+@jwt_required()
+@require_permission('shipping.view')
+def keadaan_cetak(order_id):
+    from utils import cetak_surat_jalan as c
+    try:
+        return jsonify(c.keadaan(order_id, get_jwt_identity())), 200
+    except c.CetakError as e:
+        return _gagal_cetak(e)
+
+
+@shipping_bp.route('/orders/<int:order_id>/cetak/pratinjau', methods=['GET'])
+@jwt_required()
+@require_permission('shipping.view')
+def pratinjau_cetak(order_id):
+    from utils import cetak_surat_jalan as c
+    try:
+        html = c.pratinjau(order_id, request.args.get('kertas'), int(get_jwt_identity()))
+        db.session.commit()   # the default template may have been created just now
+        return jsonify({'html': html}), 200
+    except c.CetakError as e:
+        return _gagal_cetak(e)
+
+
+@shipping_bp.route('/orders/<int:order_id>/cetak', methods=['POST'])
+@jwt_required()
+@require_permission(*CETAK)
+def cetak_surat_jalan(order_id):
+    from flask import send_file
+    from utils import cetak_surat_jalan as c
+    try:
+        pdf, nomor = c.cetak(order_id, (request.get_json(silent=True) or {}).get('kertas'), int(get_jwt_identity()))
+    except c.CetakError as e:
+        return _gagal_cetak(e)
+    return send_file(pdf, mimetype='application/pdf', as_attachment=True, download_name=f'{nomor}.pdf')
+
+
+@shipping_bp.route('/orders/<int:order_id>/cetak-ulang', methods=['POST'])
+@jwt_required()
+@require_permission(*CETAK)
+def ajukan_cetak_ulang(order_id):
+    from utils import cetak_surat_jalan as c
+    try:
+        r = c.ajukan(order_id, (request.get_json(silent=True) or {}).get('alasan'), int(get_jwt_identity()))
+        return jsonify({'message': 'Permintaan cetak ulang terkirim', 'permintaan': c.ke_dict(r)}), 201
+    except c.CetakError as e:
+        return _gagal_cetak(e)
+
+
+@shipping_bp.route('/cetak-ulang', methods=['GET'])
+@jwt_required()
+def daftar_cetak_ulang():
+    """For approvers, whatever their role, and for whoever may see delivery notes."""
+    from utils import cetak_surat_jalan as c
+    saya = _penyetuju_saya()
+
+    @require_permission('shipping.view')
+    def periksa():
+        return None
+    if not saya:
+        tolak = periksa()
+        if tolak is not None:
+            return tolak
+    return jsonify({'permintaan': [c.ke_dict(r) for r in c.daftar()], 'saya_penyetuju': saya,
+                    'penyetuju': [u.full_name or u.username for u in c.penyetuju()]}), 200
+
+
+@shipping_bp.route('/cetak-ulang/<int:cid>/putuskan', methods=['POST'])
+@jwt_required()
+def putuskan_cetak_ulang(cid):
+    from utils import cetak_surat_jalan as c
+    d = request.get_json(silent=True) or {}
+    if not isinstance(d.get('setuju'), bool):
+        return jsonify({'error': 'Pilih setuju atau tolak'}), 400
+    try:
+        r = c.putuskan(cid, d['setuju'], d.get('catatan'), int(get_jwt_identity()))
+        return jsonify({'message': ('Permintaan disetujui' if d['setuju'] else 'Permintaan ditolak'), 'permintaan': c.ke_dict(r)}), 200
+    except c.CetakError as e:
+        return _gagal_cetak(e)

@@ -380,6 +380,7 @@ export default function SalesInvoiceFormNew() {
               {MATA_UANG.map((m) => <option key={m} value={m}>{m}</option>)}
             </select>
           </div>
+          <PilihanPpn value={modePpn} onChange={setModePpn} />
           {mataUang !== 'IDR' && (
             <div>
               <label className="block text-sm font-medium mb-2">Kurs 1 {mataUang} ke Rupiah *</label>
@@ -553,7 +554,6 @@ export default function SalesInvoiceFormNew() {
             <textarea className="input-field" rows={3} value={notes} onChange={(e) => setNotes(e.target.value)} />
           </div>
           <div className="card p-6 space-y-2 text-sm">
-            <PilihanPpn value={modePpn} onChange={setModePpn} />
             <div className="flex justify-between"><span>{modePpn === 'include' ? 'Subtotal (sebelum PPN)' : 'Subtotal'}</span><span>{rp(totals.gross)}</span></div>
             <div className="flex justify-between"><span>Diskon</span><span>{rp(totals.disc)}</span></div>
             {totals.dp > 0 && <div className="flex justify-between"><span>Uang muka</span><span>-{rp(totals.dp)}</span></div>}

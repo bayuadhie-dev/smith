@@ -6,6 +6,7 @@ import axiosInstance from '../../utils/axiosConfig'
 import SearchableSelect from '../../components/SearchableSelect'
 import NumberInput from '../../components/ui/NumberInput'
 import { useGetLogisticsProvidersQuery } from '../../services/shippingApi'
+import { CARA_KIRIM } from './caraKirim'
 
 interface Line {
   so_item_id: number
@@ -39,7 +40,26 @@ export default function ShippingOrderForm() {
   const navigate = useNavigate()
   const { id } = useParams<{ id: string }>()
   const { data: providersData } = useGetLogisticsProvidersQuery({})
-  const providers: any[] = providersData?.logistics_providers || providersData?.providers || []
+  const [f, setF] = useState({
+    shipping_date: new Date().toISOString().split('T')[0],
+    shipping_address: '',
+    driver_name: '',
+    driver_phone: '',
+    vehicle_number: '',
+    vehicle_type: '',
+    delivery_method: 'expedition',
+    logistics_provider_id: '',
+    tracking_number: '',
+    total_weight: '',
+    total_volume: '',
+    notes: '',
+  })
+  const providers: any[] = (providersData?.logistics_providers || []).filter((p: any) => p.is_active || String(p.id) === f.logistics_provider_id)
+  // Weight and volume follow the item master until someone types their own figure.
+  const [hitungan, setHitungan] = useState<{ total_weight: number; total_volume: number; belum_lengkap: string[] } | null>(null)
+  const [diketik, setDiketik] = useState({ total_weight: false, total_volume: false })
+  const [lama, setLama] = useState<any>(null)
+  const [alasan, setAlasan] = useState('')
 
   const [orders, setOrders] = useState<any[]>([])
   const [soId, setSoId] = useState<number | string | null>(null)
@@ -55,18 +75,6 @@ export default function ShippingOrderForm() {
   const [manual, setManual] = useState<ManualLine[]>([])
   const [uoms, setUoms] = useState<string[]>([])
   const [stockOpts, setStockOpts] = useState<Record<string, any[]>>({})
-  const [f, setF] = useState({
-    shipping_date: new Date().toISOString().split('T')[0],
-    shipping_address: '',
-    driver_name: '',
-    driver_phone: '',
-    vehicle_number: '',
-    vehicle_type: '',
-    logistics_provider_id: '',
-    tracking_number: '',
-    notes: '',
-  })
-
   useEffect(() => {
     axiosInstance.get('/api/sales/orders?per_page=500')
       .then((r) => setOrders((r.data?.orders || []).filter((o: any) => !SHIPPABLE_EXCLUDED.includes(String(o.status || '').toLowerCase()))))
@@ -136,21 +144,63 @@ export default function ShippingOrderForm() {
   const set = (k: string, v: string) => setF((p) => ({ ...p, [k]: v }))
   const setShip = (idx: number, v: string) => setLines((ls) => ls.map((l, i) => (i === idx ? { ...l, ship: v } : l)))
 
-  if (id) {
-    return (
-      <div className="p-6 max-w-2xl space-y-3">
-        <div>
-          <div className="fn-label mb-1.5">PENGIRIMAN · SURAT JALAN</div>
-          <h1 className="text-[28px] font-semibold tracking-tight leading-tight">Surat Jalan tidak dapat diubah</h1>
-        </div>
-        <p className="text-gray-600 dark:text-gray-300">Stok sudah terpotong saat surat jalan dibuat. Untuk koreksi, batalkan surat jalan lalu buat yang baru.</p>
-        <Link to={`/app/shipping/orders/${id}`} className="btn-primary inline-block">Kembali ke detail</Link>
-      </div>
-    )
+  useEffect(() => {
+    if (!id) return
+    axiosInstance.get(`/api/shipping/orders/${id}`).then((r) => {
+      const o = r.data.shipping_order
+      setLama(o)
+      setDiketik({ total_weight: !!o.total_weight, total_volume: !!o.total_volume })
+      const isi: any = { ...o, shipping_date: String(o.shipping_date).slice(0, 10), logistics_provider_id: o.logistics_provider_id ? String(o.logistics_provider_id) : '' }
+      setF((p) => Object.fromEntries(Object.keys(p).map((k) => [k, isi[k] ? String(isi[k]) : ''])) as typeof p)
+    }).catch(() => toast.error('Gagal memuat surat jalan'))
+  }, [id])
+
+  const kiriman = useMemo(() => JSON.stringify(
+    id ? (lama?.items || []).map((i: any) => ({ product_id: i.product_id, quantity: i.quantity, uom: i.uom }))
+      : mode === 'so' ? lines.filter((l) => Number(l.ship) > 0).map((l) => ({ product_id: l.product_id, quantity: Number(l.ship), uom: l.uom }))
+        : manual.filter((l) => String(l.product_id || '').startsWith('p:') && Number(l.qty) > 0)
+          .map((l) => ({ product_id: Number(String(l.product_id).slice(2)), quantity: Number(l.qty), uom: l.uom })),
+  ), [id, lama, mode, lines, manual])
+  useEffect(() => {
+    if (kiriman === '[]') { setHitungan(null); return }
+    let batal = false
+    const t = setTimeout(() => axiosInstance.post('/api/shipping/berat-kubikasi', { items: JSON.parse(kiriman) })
+      .then((r) => { if (!batal) setHitungan(r.data) }).catch(() => { if (!batal) setHitungan(null) }), 400)
+    return () => { batal = true; clearTimeout(t) }
+  }, [kiriman])
+  const angka = (k: 'total_weight' | 'total_volume') => (diketik[k] ? f[k] : hitungan?.[k] ? String(hitungan[k]) : '')
+  const ketikAngka = (k: 'total_weight' | 'total_volume', v: string) => { setDiketik((d) => ({ ...d, [k]: v !== '' })); set(k, v) }
+
+  const kepala = () => ({
+    shipping_date: f.shipping_date,
+    delivery_method: f.delivery_method,
+    logistics_provider_id: f.delivery_method === 'expedition' && f.logistics_provider_id ? Number(f.logistics_provider_id) : null,
+    total_weight: Number(angka('total_weight')) || 0,
+    total_volume: Number(angka('total_volume')) || 0,
+    ...Object.fromEntries((['shipping_address', 'driver_name', 'driver_phone', 'vehicle_number', 'vehicle_type', 'tracking_number', 'notes'] as const)
+      .map((k) => [k, f[k].trim() || null])),
+  })
+  const ekspedisiKosong = () => {
+    if (f.delivery_method !== 'expedition' || f.logistics_provider_id) return false
+    toast.error('Pilih ekspedisinya, atau ganti cara kirimnya')
+    return true
   }
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (ekspedisiKosong()) return
+    if (id) {
+      if (alasan.trim().length < 5) { toast.error('Isi alasan perubahannya'); return }
+      setSaving(true)
+      try {
+        await axiosInstance.put(`/api/shipping/orders/${id}`, { ...kepala(), alasan })
+        toast.success('Perubahan diajukan dan menunggu persetujuan')
+        navigate(`/app/shipping/orders/${id}`)
+      } catch (err: any) {
+        toast.error(err.response?.data?.error || 'Gagal menyimpan surat jalan')
+      } finally { setSaving(false) }
+      return
+    }
     let items: any[] = []
     if (mode === 'so') {
       if (!so) { toast.error('Pilih Sales Order dulu'); return }
@@ -182,15 +232,7 @@ export default function ShippingOrderForm() {
       const res = await axiosInstance.post('/api/shipping/orders', {
         sales_order_id: mode === 'so' ? so.id : undefined,
         customer_id: mode === 'so' ? so.customer_id : Number(customerId),
-        shipping_date: f.shipping_date,
-        shipping_address: f.shipping_address || undefined,
-        driver_name: f.driver_name || undefined,
-        driver_phone: f.driver_phone || undefined,
-        vehicle_number: f.vehicle_number || undefined,
-        vehicle_type: f.vehicle_type || undefined,
-        logistics_provider_id: f.logistics_provider_id ? Number(f.logistics_provider_id) : undefined,
-        tracking_number: f.tracking_number || undefined,
-        notes: f.notes || undefined,
+        ...kepala(),
         items,
       })
       toast.success('Surat Jalan dibuat, stok terpotong')
@@ -206,11 +248,14 @@ export default function ShippingOrderForm() {
     <div className="mx-auto max-w-6xl space-y-4 pb-10">
       <div>
         <div className="fn-label mb-1.5">PENGIRIMAN · SURAT JALAN</div>
-        <h1 className="text-[28px] font-semibold text-gray-900 dark:text-white tracking-tight leading-tight">Surat Jalan Baru</h1>
-        <p className="text-gray-600 dark:text-gray-300">Isian di bawah sama dengan yang tercetak di dokumen Surat Jalan. Stok terpotong otomatis (FIFO) saat disimpan.</p>
+        <h1 className="text-[28px] font-semibold text-gray-900 dark:text-white tracking-tight leading-tight">{id ? `Ubah ${lama?.shipping_number || 'Surat Jalan'}` : 'Surat Jalan Baru'}</h1>
+        <p className="text-gray-600 dark:text-gray-300">{id
+          ? 'Perubahan berlaku setelah disetujui. Barang dan jumlahnya tidak bisa diubah karena stoknya sudah terpotong. Kalau salah, batalkan surat jalan lalu buat yang baru.'
+          : 'Isian di bawah sama dengan yang tercetak di dokumen Surat Jalan. Stok terpotong otomatis (FIFO) saat disimpan.'}</p>
       </div>
       <form onSubmit={submit} className="space-y-6">
         <div className="card p-6 grid grid-cols-1 md:grid-cols-2 gap-4">
+          {!id && <>
           <div className="md:col-span-2 flex flex-wrap gap-4 text-sm">
             <label className="inline-flex items-center gap-2">
               <input type="radio" checked={mode === 'so'} onChange={() => setMode('so')} /> Berdasarkan Sales Order
@@ -242,11 +287,12 @@ export default function ShippingOrderForm() {
               />
             </div>
           )}
+          </>}
           <div>
             <label className="block text-sm font-medium mb-2">Tanggal *</label>
             <input type="date" className="input-field" value={f.shipping_date} onChange={(e) => set('shipping_date', e.target.value)} required />
           </div>
-          {mode === 'so' && (
+          {!id && mode === 'so' && (
             <>
               <div>
                 <label className="block text-sm font-medium mb-2">Kepada (Pelanggan)</label>
@@ -279,19 +325,40 @@ export default function ShippingOrderForm() {
             <input className="input-field" value={f.vehicle_type} onChange={(e) => set('vehicle_type', e.target.value)} placeholder="Truk, Van, ..." />
           </div>
           <div>
-            <label className="block text-sm font-medium mb-2">Ekspedisi (opsional)</label>
-            <select className="input-field" value={f.logistics_provider_id} onChange={(e) => set('logistics_provider_id', e.target.value)}>
-              <option value="">- Kirim sendiri -</option>
-              {providers.map((p: any) => <option key={p.id} value={p.id}>{p.company_name || p.name}</option>)}
+            <label className="block text-sm font-medium mb-2" htmlFor="cara-kirim">Cara kirim *</label>
+            <select id="cara-kirim" className="input-field" value={f.delivery_method} onChange={(e) => set('delivery_method', e.target.value)}>
+              {Object.entries(CARA_KIRIM).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
             </select>
           </div>
+          {f.delivery_method === 'expedition' && (
+            <div>
+              <label className="block text-sm font-medium mb-2" htmlFor="ekspedisi">Ekspedisi *</label>
+              <select id="ekspedisi" className="input-field" value={f.logistics_provider_id} onChange={(e) => set('logistics_provider_id', e.target.value)}>
+                <option value="">- Pilih ekspedisi -</option>
+                {providers.map((p: any) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              </select>
+              {providers.length === 0 && <p className="mt-1 text-xs text-amber-700 dark:text-amber-300">Master ekspedisi masih kosong. <Link to="/app/shipping/providers" className="underline">Tambah ekspedisi</Link></p>}
+            </div>
+          )}
           <div>
             <label className="block text-sm font-medium mb-2">No. Resi (opsional)</label>
             <input className="input-field" value={f.tracking_number} onChange={(e) => set('tracking_number', e.target.value)} />
           </div>
+          <div>
+            <label className="block text-sm font-medium mb-2" htmlFor="total-berat">Total berat (kg)</label>
+            <NumberInput id="total-berat" className="input-field text-right" value={angka('total_weight')} onChange={(e: any) => ketikAngka('total_weight', e.target.value)} />
+          </div>
+          <div>
+            <label className="block text-sm font-medium mb-2" htmlFor="total-kubikasi">Total kubikasi (m³)</label>
+            <NumberInput id="total-kubikasi" className="input-field text-right" value={angka('total_volume')} onChange={(e: any) => ketikAngka('total_volume', e.target.value)} />
+          </div>
+          <p className="text-xs text-gray-500 dark:text-gray-400 md:col-span-2">
+            Dihitung dari berat dan ukuran per karton di master barang. Bisa diketik sendiri; kosongkan untuk kembali ke hitungan.
+            {!!hitungan?.belum_lengkap.length && <span className="block text-amber-700 dark:text-amber-300">Belum ikut terhitung karena masternya belum lengkap: {hitungan.belum_lengkap.join(', ')}.</span>}
+          </p>
         </div>
 
-        <div className="card p-6">
+        {!id && <div className="card p-6">
           <h2 className="text-lg font-semibold mb-3">Barang</h2>
           {mode === 'manual' ? (
             <div className="space-y-3">
@@ -384,7 +451,14 @@ export default function ShippingOrderForm() {
               <p className="text-xs text-gray-500 text-right dark:text-gray-400">Batch dipilih otomatis (FIFO) dan tercetak di kolom Batch.</p>
             </div>
           )}
-        </div>
+        </div>}
+
+        {id && (
+          <div className="card p-6">
+            <label className="mb-2 block text-sm font-medium" htmlFor="alasan-ubah">Alasan perubahan *</label>
+            <textarea id="alasan-ubah" className="input-field" rows={2} value={alasan} onChange={(e) => setAlasan(e.target.value)} placeholder="Contoh: sopir diganti" />
+          </div>
+        )}
 
         <div className="card p-6">
           <label className="block text-sm font-medium mb-2">Catatan</label>
@@ -392,8 +466,8 @@ export default function ShippingOrderForm() {
         </div>
 
         <div className="flex justify-end gap-3 flex-wrap">
-          <button type="button" className="btn-secondary" onClick={() => navigate('/app/shipping/orders')}>Batal</button>
-          <button type="submit" className="btn-primary disabled:opacity-50" disabled={saving || (mode === 'so' ? !so : !customerId)}>{saving ? 'Menyimpan...' : 'Simpan Surat Jalan'}</button>
+          <button type="button" className="btn-secondary" onClick={() => navigate(id ? `/app/shipping/orders/${id}` : '/app/shipping/orders')}>Batal</button>
+          <button type="submit" className="btn-primary disabled:opacity-50" disabled={saving || (id ? !lama : mode === 'so' ? !so : !customerId)}>{saving ? 'Menyimpan...' : id ? 'Ajukan perubahan' : 'Simpan Surat Jalan'}</button>
         </div>
       </form>
     </div>

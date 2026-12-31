@@ -6,7 +6,11 @@ import { formatRupiah } from '../../utils/currencyUtils';
 import BomItemCell from './BomItemCell';
 import { BomLine, Catalog, CellRange, clipboardCells, copyCells, costOf, needsFactor, pasteCells, priceOf, renumber, setItem } from './bomGrid';
 
+const NO_UNITS: string[] = [];
+
 interface Props {
+  /** Unit codes of the unit master. */
+  satuan?: string[];
   lines: BomLine[];
   catalog: Catalog;
   showCost: boolean;
@@ -18,7 +22,7 @@ const FIELD = 'w-full rounded border border-gray-300 px-2 py-1.5 text-sm focus:r
 const preview = (v: string[]) => v.slice(0, 5).join(', ') + (v.length > 5 ? `, dan ${v.length - 5} lagi` : '');
 
 /** BOM components as a table that copies and pastes like Excel (item number, description, qty, UoM). */
-export default function BomItemsGrid({ lines, catalog, showCost, onChange }: Props) {
+export default function BomItemsGrid({ lines, catalog, satuan = NO_UNITS, showCost, onChange }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const uomList = useId();
   const [from, setFrom] = useState<Cell | null>(null);
@@ -30,7 +34,7 @@ export default function BomItemsGrid({ lines, catalog, showCost, onChange }: Pro
   } : null;
   const block = range && (range.row1 !== range.row2 || range.col1 !== range.col2) ? range : null;
 
-  const uoms = useMemo(() => [...new Set(['KG', 'PCS', 'LTR', 'ROL', 'MTR', ...catalog.items.map((i) => i.uom.toUpperCase())])].filter(Boolean).sort(), [catalog]);
+  const uoms = useMemo(() => [...new Set([...satuan, ...catalog.items.map((i) => i.uom.toUpperCase())])].filter(Boolean).sort(), [catalog, satuan]);
   const total = lines.reduce((sum, l) => sum + costOf(l, catalog), 0);
 
   useEffect(() => {

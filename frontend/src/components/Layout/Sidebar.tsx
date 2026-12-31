@@ -564,6 +564,7 @@ function SidebarContent({ collapsed = false, onToggleCollapse }: { collapsed?: b
             { name: 'Surat Jalan (uji coba)', description: 'Sales menyusun, gudang mengecek, tanpa potong stok', href: '/app/shipping/surat-jalan-uji', icon: ClipboardDocumentListIcon },
             { name: 'Pelacakan Kiriman', href: '/app/shipping/tracking', icon: MapPinIcon },
             { name: 'Kalkulator Ongkos Kirim', href: '/app/shipping/calculator', icon: CalculatorIcon },
+            { name: 'Persetujuan Surat Jalan', description: 'Cetak ulang dan perubahan isi', href: '/app/shipping/cetak-ulang', icon: ClipboardDocumentListIcon },
             { name: 'Ekspedisi', href: '/app/shipping/providers', icon: TruckIcon },
           ]
         },

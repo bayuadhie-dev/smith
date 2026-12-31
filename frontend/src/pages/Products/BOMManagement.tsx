@@ -21,6 +21,7 @@ import NumberInput from '../../components/ui/NumberInput'
 import { TableSkeleton } from '../../components/ui/Skeleton'
 import { useUrlFilter } from '../../hooks/useUrlState'
 import { getApiURL } from '../../utils/apiConfig'
+import RincianBom from './RincianBom'
 import { batchLabel, batchPacks, isCarton, premixLabel } from './bomGrid'
 
 interface BOMItem {
@@ -95,6 +96,7 @@ const BOMManagement: React.FC = () => {
   const [showBOMModal, setShowBOMModal] = useState(false);
   const [showItemModal, setShowItemModal] = useState(false);
   const [expandedBOMs, setExpandedBOMs] = useState<Set<number>>(new Set());
+  const [rincian, setRincian] = useState<Set<number>>(new Set());
   const [loadingItems, setLoadingItems] = useState<Set<number>>(new Set());
   
   // Form states
@@ -491,6 +493,15 @@ const BOMManagement: React.FC = () => {
                 <div className="text-sm text-gray-600 dark:text-gray-300">Ukuran Batch Premix</div>
                 <div className={bom.premix_batch_size ? 'text-lg font-semibold text-gray-900 dark:text-white' : 'text-sm text-gray-500 dark:text-gray-400'}>{premixLabel(bom)}</div>
               </div>
+            </div>
+
+            <div className="border-t pt-4 mb-4 dark:border-gray-700">
+              <button type="button" aria-expanded={rincian.has(bom.id)} className="flex items-center font-medium text-gray-700 hover:text-gray-900 dark:text-white"
+                onClick={() => setRincian((s) => { const n = new Set(s); if (!n.delete(bom.id)) n.add(bom.id); return n })}>
+                {rincian.has(bom.id) ? <ChevronDownIcon className="mr-2 h-5 w-5" /> : <ChevronRightIcon className="mr-2 h-5 w-5" />}
+                Rincian sampai bahan baku
+              </button>
+              {rincian.has(bom.id) && <div className="mt-3"><RincianBom bomId={bom.id} /></div>}
             </div>
 
             {/* BOM Items - Expandable */}

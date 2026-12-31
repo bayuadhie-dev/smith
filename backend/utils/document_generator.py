@@ -396,21 +396,27 @@ def _baris_surat_jalan(so_ship):
     return items_data, total_qty, karton_baris
 
 
-def generate_surat_jalan_from_shipping_order(shipping_id, user_id):
-    """Printable Surat Jalan for an existing ShippingOrder. Stock was already deducted when the
-    shipping order was created, so this only renders - it never touches inventory."""
-    from models.shipping import ShippingOrder
+def _angka_id(v):
+    """1234.5 -> '1.234,5' with at most three decimals."""
+    return f'{float(v or 0):,.3f}'.rstrip('0').rstrip('.').replace(',', '_').replace('.', ',').replace('_', '.')
+
+
+def _ekspedisi(sj):
+    if sj.logistics_provider:
+        return sj.logistics_provider.company_name
+    return {'self_pickup': 'Diambil sendiri', 'own': 'Kirim sendiri'}.get(sj.delivery_method, '')
+
+
+def html_surat_jalan(so_ship, jenis_template, user_id):
+    """(template, data, HTML) of a delivery note. Stock was already deducted when it was made, so this only renders."""
     from utils.karton import total_karton
 
-    so_ship = db.session.get(ShippingOrder, shipping_id)
-    if not so_ship:
-        raise ValueError('Surat Jalan tidak ditemukan')
-    template = ensure_default_template(user_id, 'surat_jalan')
-    doc_number = generate_number('SJ', Document, 'document_number')
+    template = ensure_default_template(user_id, jenis_template)
     sales_order = so_ship.sales_order
     customer = so_ship.customer
 
     items_data, total_qty, karton_baris = _baris_surat_jalan(so_ship)
+    satuan = {r['uom'] for r in items_data}
     d = so_ship.shipping_date.strftime('%d-%m-%Y') if so_ship.shipping_date else ''
     document_data = {
         'document_number': so_ship.shipping_number,
@@ -424,32 +430,19 @@ def generate_surat_jalan_from_shipping_order(shipping_id, user_id):
         'hdr_extra': f'Ref. SO: {sales_order.order_number}' if sales_order else '',
         'items': items_data,
         'total_quantity': total_qty,
+        # Adding KG to PCS says nothing; the total only appears when every row shares a unit.
+        'total_text': f"{_format_value(total_qty, 'num')} {satuan.pop() or ''}".strip() if len(satuan) == 1 else '-',
         'total_karton': total_karton(karton_baris),
+        'total_berat': f"{_format_value(float(so_ship.total_weight), 'num')} kg" if so_ship.total_weight else '-',
+        'total_kubikasi': f"{_angka_id(so_ship.total_volume)} m\u00b3" if so_ship.total_volume else '-',
         'notes': so_ship.notes or '',
         'po_number': _po_pelanggan(sales_order),
-        'driver_name': so_ship.driver_name or '',
+        'expedition': _ekspedisi(so_ship),
+        'driver_name': so_ship.driver_name or so_ship.pickup_person_name or '',
         'vehicle_number': so_ship.vehicle_number or '',
         'company': get_company_context(),
     }
-    document = Document(
-        document_number=doc_number,
-        document_title=f'Surat Jalan {so_ship.shipping_number}',
-        document_type='surat_jalan',
-        template_version_id=template.current_version_id,
-        document_data=document_data,
-        reference_type='shipping_order',
-        reference_id=so_ship.id,
-        reference_number=so_ship.shipping_number,
-        status='generated',
-        created_by=user_id,
-    )
-    document.html_content = render_template_version_to_html(template.current_version, document_data)
-    db.session.add(document)
-    db.session.flush()
-    db.session.add(DocumentLog(document_id=document.id, activity_type='auto_generated',
-                               activity_description=f'Surat Jalan dicetak dari pengiriman {so_ship.shipping_number}', user_id=user_id))
-    db.session.commit()
-    return document
+    return template, document_data, render_template_version_to_html(template.current_version, document_data)
 
 
 def _po_pelanggan(so):
@@ -508,8 +501,7 @@ def generate_pengiring_surat_jalan(shipping_id, user_id, jenis):
         'sales_order_number': so.order_number if so else '', 'po_number': _po_pelanggan(so),
         'customer_name': customer.company_name if customer else '',
         'customer_address': sj.shipping_address or (so.delivery_address if so else None) or (customer.billing_address if customer else ''),
-        'expedition': (sj.logistics_provider.company_name if sj.logistics_provider else '')
-                      or ('Diambil sendiri' if sj.delivery_method == 'self_pickup' else ''),
+        'expedition': _ekspedisi(sj),
         'driver_name': sj.driver_name or sj.pickup_person_name or '',
         'vehicle': ' / '.join(filter(None, [sj.vehicle_number, sj.vehicle_type])),
         'items': rows, 'batches': _baris_per_batch(sj),

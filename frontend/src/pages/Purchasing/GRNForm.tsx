@@ -11,6 +11,8 @@ import NumberInput from '../../components/ui/NumberInput'
 import { showError, showSuccess } from '../../components/ui/Toast'
 import { cariOpsi, faktorSatuan } from '../../utils/satuanPo'
 
+interface OpsiSatuan { options: { code: string; factor: number }[]; base: string | null }
+
 interface Row {
   key: string
   po_item_id: number | null
@@ -285,30 +287,33 @@ export default function GRNForm() {
   }
   // `ordered` and `receivedBefore` stay in the PO's own unit; this turns them into base units.
   const faktorPo = (r: Row) => faktorSatuan(r.uomOptions, r.poUom || r.uom)
-  const uomCache = useRef<Record<string, { code: string; factor: number }[]>>({})
+  const uomCache = useRef<Record<string, OpsiSatuan>>({})
   useEffect(() => {
     if (isEdit) return
     rows.forEach((r, i) => {
       if (r.uomOptions || r.is_service || (!r.material_id && !r.product_id)) return
       const key = r.material_id ? `m${r.material_id}` : `p${r.product_id}`
-      const apply = (opts: { code: string; factor: number }[]) => setRows((rs) => rs.map((x) => (x.key === r.key ? { ...x, uomOptions: opts } : x)))
+      // Satuan barisnya diluruskan ke satuan DASAR barang, dan satuan dari PO
+      // (mis. ROL) jadi satuan ketik - yang mengetik tetap mengetik "30" seperti
+      // di surat jalan, tapi stoknya terisi 240.000.
+      const apply = ({ options, base }: OpsiSatuan) => setRows((rs) => rs.map((x) => {
+        if (x.key !== r.key) return x
+        const dariPo = x.po_item_id !== null ? cariOpsi(options, x.poUom || '')?.code : undefined
+        const beda = !!base && !!x.uom && base.toLowerCase() !== x.uom.toLowerCase()
+        return {
+          ...x,
+          uomOptions: options,
+          ...(beda ? { entryUom: dariPo || x.entryUom || cariOpsi(options, x.uom)?.code || x.uom, uom: base! }
+            : dariPo ? { entryUom: dariPo } : {}),
+        }
+      }))
       if (uomCache.current[key]) { apply(uomCache.current[key]); return }
       axiosInstance.get('/api/purchasing/uom-options', { params: r.material_id ? { material_id: r.material_id } : { product_id: r.product_id } })
         .then((res) => {
-          uomCache.current[key] = res.data.options || []
-          // Satuan barisnya diluruskan ke satuan DASAR barang, dan satuan dari
-          // PO (mis. ROL) jadi satuan ketik bawaan - jadi yang mengetik tetap
-          // mengetik "30" seperti di surat jalan, tapi stoknya terisi 240.000.
-          const dasar = res.data.base
-          setRows((rs) => rs.map((x) => (x.key === r.key ? {
-            ...x,
-            uomOptions: uomCache.current[key],
-            ...(dasar && x.uom && dasar.toLowerCase() !== x.uom.toLowerCase()
-              ? { entryUom: x.entryUom || cariOpsi(uomCache.current[key], x.uom)?.code || x.uom, uom: dasar }
-              : {}),
-          } : x)))
+          uomCache.current[key] = { options: res.data.options || [], base: res.data.base || null }
+          apply(uomCache.current[key])
         })
-        .catch(() => { uomCache.current[key] = []; apply([]) })
+        .catch(() => { uomCache.current[key] = { options: [], base: null }; apply(uomCache.current[key]) })
     })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rows.map((r) => r.key).join('|')])
@@ -325,6 +330,8 @@ export default function GRNForm() {
       batch_number: '', lot_number: '', production_date: '', expiry_date: '', notes: '', open: false,
     }])
   }
+  // A PO line is received in the unit it was ordered in; stock is converted behind it.
+  const terkunciPo = (r: Row) => r.po_item_id !== null && !!r.poUom && !!cariOpsi(r.uomOptions, r.poUom)
   const parseBatches = (v: string) => Array.from(new Set(v.split(/[,;\n]+/).map((x) => x.trim()).filter(Boolean)))
   const batchQtys = (r: Row): { batch: string; qty: number }[] => {
     const list = parseBatches(r.batch_number)
@@ -582,7 +589,7 @@ export default function GRNForm() {
                     <th className="pb-2 pr-3 text-right w-36">{isEdit ? 'Diterima' : 'Diterima Sekarang'}</th>
                     <th className="pb-2 pr-3 w-56">Keterangan</th>
                     <th className="pb-2 pr-3 w-64">Lokasi Gudang</th>
-                    <th className="pb-2 pr-3 w-40">Batch</th>
+                    <th className="pb-2 pr-3 w-40">Batch supplier (opsional)</th>
                     <th className="pb-2 w-10"></th>
                   </tr>
                 </thead>
@@ -613,7 +620,7 @@ export default function GRNForm() {
                               <>
                                 <div className="flex items-center gap-1">
                                   <NumberInput data-col="qty" className="input-field text-right" value={r.qty as any} onChange={(e: any) => update(i, { qty: e.target.value })} />
-                                  {(r.uomOptions?.length || 0) > 1 && (
+                                  {terkunciPo(r) ? <span className="whitespace-nowrap px-1 text-sm" title="Satuan mengikuti PO">{r.poUom}</span> : (r.uomOptions?.length || 0) > 1 && (
                                     <select className="input-field w-20 px-1" value={cariOpsi(r.uomOptions, r.entryUom || r.uom)?.code || r.uom} onChange={(e) => update(i, { entryUom: e.target.value })} title="Satuan penerimaan">
                                       {r.uomOptions!.map((o) => <option key={o.code} value={o.code}>{o.code}</option>)}
                                     </select>

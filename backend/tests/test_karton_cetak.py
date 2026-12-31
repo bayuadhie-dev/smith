@@ -50,9 +50,9 @@ def test_invoice_and_surat_jalan_print(client, auth_headers, db_session, test_cu
         ShippingItem(shipping_id=sj.id, product_id=test_product.id, quantity=230, uom='ROL', batch_number='B')])
     db_session.commit()
     for url, ref in ((f'/api/documents/generate-from-invoice/{inv.id}', ('invoice', inv.id)),
-                     (f'/api/documents/generate-from-shipping-order/{sj.id}', ('shipping_order', sj.id))):
-        r = client.post(url, headers=auth_headers)
-        assert r.status_code == 201, r.get_json()
+                     (f'/api/shipping/orders/{sj.id}/cetak', ('shipping_order', sj.id))):
+        r = client.post(url, headers=auth_headers, json={'kertas': 'a4'})
+        assert r.status_code in (200, 201), r.get_json()
         doc = Document.query.filter_by(reference_type=ref[0], reference_id=ref[1]).first()
         baris = (doc.document_data.get('line_items') or doc.document_data.get('items'))[0]
         assert (baris['karton'], baris['quantity'], baris['uom']) == ('70', 630, 'ROL')

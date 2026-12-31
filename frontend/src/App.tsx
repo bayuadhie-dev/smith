@@ -230,6 +230,7 @@ const ShippingReportsForm = lazy(() => muat(() => import('./pages/Shipping/Shipp
 const DeliveryTracking = lazy(() => muat(() => import('./pages/Shipping/DeliveryTracking')))
 const ShippingCalculator = lazy(() => muat(() => import('./pages/Shipping/ShippingCalculator')))
 const LogisticsProviders = lazy(() => muat(() => import('./pages/Shipping/LogisticsProviders')))
+const CetakUlang = lazy(() => muat(() => import('./pages/Shipping/CetakUlang')))
 const FinanceDashboard = lazy(() => muat(() => import('./pages/Finance/FinanceDashboard')))
 const AccountingManagement = lazy(() => muat(() => import('./pages/Finance/AccountingManagement')))
 const JournalEntryPage = lazy(() => muat(() => import('./pages/Finance/JournalEntryPage')))
@@ -833,6 +834,7 @@ function AppChildRoutes() {
                 <Route path="shipping/tracking" element={<DeliveryTracking />} />
                 <Route path="shipping/calculator" element={<ShippingCalculator />} />
                 <Route path="shipping/providers" element={<LogisticsProviders />} />
+                <Route path="shipping/cetak-ulang" element={<CetakUlang />} />
                 <Route path="shipping/surat-jalan-uji" element={<SJUjiDaftar />} />
                 <Route path="shipping/surat-jalan-uji/baru" element={<SJUjiForm />} />
                 <Route path="shipping/surat-jalan-uji/:id/ubah" element={<SJUjiForm />} />

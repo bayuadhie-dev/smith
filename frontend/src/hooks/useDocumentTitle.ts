@@ -44,6 +44,7 @@ const ROUTE_TITLES: Record<string, string> = {
   '/app/shipping/orders': 'Surat Jalan',
   '/app/shipping/tracking': 'Pelacakan Kiriman',
   '/app/shipping/providers': 'Ekspedisi',
+  '/app/shipping/cetak-ulang': 'Persetujuan Surat Jalan',
   '/app/shipping/calculator': 'Kalkulator Ongkos',
   '/app/shipping/reports': 'Laporan Pengiriman',
   '/app/shipping': 'Pengiriman',

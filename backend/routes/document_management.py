@@ -567,13 +567,17 @@ def preview_document(id):
     """Get document HTML preview"""
     try:
         document = db.session.get(Document, id) or abort(404)
+        html = document.html_content
+        if _surat_jalan(document) and html:
+            from utils.cetak_surat_jalan import _tempel
+            html = _tempel(html, cap='ARSIP')
         
         return jsonify({
             'document': {
                 'id': document.id,
                 'document_number': document.document_number,
                 'document_title': document.document_title,
-                'html_content': document.html_content,
+                'html_content': html,
                 'status': document.status,
                 # Peringatan wajib tidak-bisa-di-dismiss untuk dokumen usang (R11, §7.1) —
                 # frontend WAJIB tampilkan ini besar-besar tiap dokumen superseded dibuka.
@@ -677,6 +681,8 @@ def generate_pdf(id):
     try:
         current_user_id = get_jwt_identity()
         document = db.session.get(Document, id) or abort(404)
+        if _surat_jalan(document):
+            return jsonify({'error': SURAT_JALAN_SATU_PINTU}), 409
         
         if not WEASYPRINT_AVAILABLE:
             return jsonify({'error': 'PDF generation not available. Install WeasyPrint.'}), 500
@@ -732,6 +738,8 @@ def generate_excel(id):
     try:
         current_user_id = get_jwt_identity()
         document = db.session.get(Document, id) or abort(404)
+        if _surat_jalan(document):
+            return jsonify({'error': SURAT_JALAN_SATU_PINTU}), 409
         
         if not OPENPYXL_AVAILABLE:
             return jsonify({'error': 'Excel generation not available. Install openpyxl.'}), 500
@@ -897,6 +905,8 @@ def record_print(id):
     try:
         current_user_id = get_jwt_identity()
         document = db.session.get(Document, id) or abort(404)
+        if _surat_jalan(document):
+            return jsonify({'error': SURAT_JALAN_SATU_PINTU}), 409
         
         document.print_count += 1
         document.last_printed_at = get_local_now()
@@ -1277,21 +1287,20 @@ def generate_papers_of_delivery_note(shipping_id, jenis):
                     'document_number': document.document_number}), 201
 
 
-# The warehouse writes delivery notes (shipping.create) but has no documents.create.
+SURAT_JALAN_SATU_PINTU = 'Surat jalan dicetak dari halaman detail surat jalan. Muat ulang halaman kalau tombolnya belum berubah.'
+
+
+def _surat_jalan(document):
+    """Delivery notes print once; every other way to a file would go around that."""
+    return document.document_type == 'surat_jalan' and document.reference_type == 'shipping_order'
+
+
 @document_bp.route('/generate-from-shipping-order/<int:shipping_id>', methods=['POST'])
 @jwt_required()
 @require_permission('documents.create', 'shipping.create', 'shipping.dispatch')
 def generate_from_shipping_order(shipping_id):
-    """Print Surat Jalan for an existing shipping order (no stock movement)."""
-    try:
-        from utils.document_generator import generate_surat_jalan_from_shipping_order
-        document = generate_surat_jalan_from_shipping_order(shipping_id, get_jwt_identity())
-        return jsonify({'message': 'Surat Jalan generated successfully', 'document_id': document.id,
-                        'document_number': document.document_number}), 201
-    except ValueError as e:
-        return jsonify({'error': str(e)}), 404
-    except Exception as e:
-        return jsonify({'error': str(e)}), 500
+    """Only tabs opened before 2026-12-31 still call this."""
+    return jsonify({'error': SURAT_JALAN_SATU_PINTU}), 409
 
 
 @document_bp.route('/generate-sales-order/<int:so_id>', methods=['POST'])
