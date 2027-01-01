@@ -49,6 +49,7 @@ interface Row {
   kelompok: string | null;
   ppn_code: string | null;
   erp_approval: boolean;
+  wajib_batch_qc?: boolean;
   is_active: boolean;
   barcode?: string | null;
   brand?: string | null;
@@ -163,6 +164,7 @@ export default function MasterDataBarangTab() {
       kelompok: p.kelompok,
       ppn_code: p.ppn_code,
       erp_approval: p.erp_approval,
+      wajib_batch_qc: p.wajib_batch_qc,
       is_active: p.is_active,
       barcode: p.barcode,
       brand: p.brand,
@@ -179,6 +181,7 @@ export default function MasterDataBarangTab() {
       kelompok: m.kelompok,
       ppn_code: m.ppn_code,
       erp_approval: m.erp_approval,
+      wajib_batch_qc: m.wajib_batch_qc,
       is_active: m.is_active,
       barcode: m.barcode,
       brand: m.brand,
@@ -266,6 +269,7 @@ export default function MasterDataBarangTab() {
         barcode: form.barcode ?? null,
         brand: form.brand ?? null,
         require_batch: !!form.require_batch,
+        wajib_batch_qc: form.wajib_batch_qc !== false,
         require_expiry: !!form.require_expiry,
         item_length_m: form.item_length_m ?? null,
         item_width_m: form.item_width_m ?? null,
@@ -406,6 +410,7 @@ export default function MasterDataBarangTab() {
                       <span className={`badge ${row.erp_approval ? 'badge-warning' : 'badge-success'}`}>
                         {row.erp_approval ? 'Perlu QC Release' : 'Auto Release'}
                       </span>
+                      {row.wajib_batch_qc === false && <div className="mt-1 text-xs text-gray-500 dark:text-gray-400">Tanpa nomor batch QC</div>}
                     </td>
                     <td>
                       <span className={`badge ${row.is_active ? 'badge-success' : 'badge-danger'}`}>
@@ -639,6 +644,13 @@ export default function MasterDataBarangTab() {
                     />
                     <label htmlFor="erp_approval" className="text-sm">
                       Perlu QC Release (batch masuk berstatus quarantine sampai di-release QC)
+                    </label>
+                  </div>
+                  <div className="col-span-2">
+                    <label className="flex items-start gap-2 text-sm">
+                      <input type="checkbox" className="mt-0.5" checked={form.wajib_batch_qc !== false} onChange={(e) => setForm({ ...form, wajib_batch_qc: e.target.checked })} />
+                      <span>Wajib nomor batch internal dari QC
+                        <span className="block text-xs text-gray-500 dark:text-gray-400">Barang yang diterima terkunci sampai QC mengisi nomornya di Batch Barang Masuk. Cabut untuk barang pembantu seperti isolasi atau lakban; berlaku untuk penerimaan berikutnya.</span></span>
                     </label>
                   </div>
                 </div>

@@ -1260,7 +1260,9 @@ def create_grn():
             db.session.add(grn_item)
 
             if location_id and stocked:
-                batch_number = batch_internal.tahan(grn_item, batch_number)
+                tunggu_qc = batch_internal.wajib(grn_item)
+                if tunggu_qc:
+                    batch_number = batch_internal.tahan(grn_item, batch_number)
                 # Process inventory update
                 inv_query = Inventory.query.filter_by(location_id=location_id)
                 if product_id:
@@ -1276,8 +1278,16 @@ def create_grn():
                 if not inventory:
                     # Semua barang di master bertanda wajib persetujuan, jadi stok
                     # normalnya lahir karantina dan baru lepas saat GRN disetujui.
-                    # Since 2026-12-31 every line also waits for its internal batch from QC.
-                    status_awal = 'quarantine'
+                    # Since 2026-12-31 a line also waits for its internal batch from QC, unless its item says not to.
+                    if tunggu_qc:
+                        status_awal = 'quarantine'
+                    elif tanpa_persetujuan:
+                        status_awal = 'available'
+                    else:
+                        from utils.inventory_helpers import resolve_initial_stock_status
+                        status_awal = resolve_initial_stock_status(
+                            'available', product=db.session.get(Product, product_id) if product_id else None,
+                            material=db.session.get(Material, material_id) if material_id else None)
                     inventory = Inventory(
                         product_id=product_id,
                         material_id=material_id,
@@ -2502,11 +2512,24 @@ def _tambah_item_saat_koreksi(grn, item_data, user_id):
     if jasa or not location_id:
         return grn_item, [], 0.0
 
-    batch_number = batch_internal.tahan(grn_item, batch_number)
-    stok = Inventory(product_id=product_id, material_id=material_id, location_id=location_id,
-                     quantity_on_hand=0, quantity_available=0, batch_number=batch_number,
-                     supplier_batch=grn_item.batch_pemasok, stock_status='quarantine', grn_id=grn.id)
-    db.session.add(stok)
+    if batch_internal.wajib(grn_item):
+        batch_number = batch_internal.tahan(grn_item, batch_number)
+        stok = Inventory(product_id=product_id, material_id=material_id, location_id=location_id,
+                         quantity_on_hand=0, quantity_available=0, batch_number=batch_number,
+                         supplier_batch=grn_item.batch_pemasok, stock_status='quarantine', grn_id=grn.id)
+        db.session.add(stok)
+    else:
+        from utils.inventory_helpers import resolve_initial_stock_status
+        q = Inventory.query.filter_by(location_id=location_id, batch_number=batch_number)
+        q = q.filter_by(product_id=product_id) if product_id else q.filter_by(material_id=material_id)
+        stok = q.first()
+        if not stok:
+            stok = Inventory(product_id=product_id, material_id=material_id, location_id=location_id,
+                             quantity_on_hand=0, quantity_available=0, batch_number=batch_number, grn_id=grn.id,
+                             stock_status='available' if grn_tanpa_persetujuan() else resolve_initial_stock_status(
+                                 'available', product=barang if product_id else None,
+                                 material=barang if material_id else None))
+            db.session.add(stok)
     stok.quantity_on_hand = float(stok.quantity_on_hand or 0) + diterima_baik
     stok.quantity_available = float(stok.quantity_available or 0) + diterima_baik
     stok.updated_at = get_local_now()

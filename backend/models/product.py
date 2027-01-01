@@ -64,6 +64,8 @@ class Material(db.Model):
     item_height_m = db.Column(db.Numeric(10, 3), nullable=True)
     item_weight_kg = db.Column(db.Numeric(10, 3), nullable=True)
     require_batch = db.Column(db.Boolean, nullable=False, default=False, server_default='false')    # "Menggunakan No. Seri" (tipe batch)
+    # Receipts wait in quarantine until QC gives the internal batch number (utils/batch_internal.py).
+    wajib_batch_qc = db.Column(db.Boolean, nullable=False, default=True, server_default='true')
     require_expiry = db.Column(db.Boolean, nullable=False, default=False, server_default='false')   # "Pakai tanggal kadaluarsa"
 
     # Account Preferences (Barang & Jasa, per-item override), same 3-level fallback pattern as Product
@@ -151,6 +153,8 @@ class Product(db.Model):
     item_height_m = db.Column(db.Numeric(10, 3), nullable=True)
     item_weight_kg = db.Column(db.Numeric(10, 3), nullable=True)
     require_batch = db.Column(db.Boolean, nullable=False, default=False, server_default='false')    # "Menggunakan No. Seri" (tipe batch)
+    # Receipts wait in quarantine until QC gives the internal batch number (utils/batch_internal.py).
+    wajib_batch_qc = db.Column(db.Boolean, nullable=False, default=True, server_default='true')
     require_expiry = db.Column(db.Boolean, nullable=False, default=False, server_default='false')   # "Pakai tanggal kadaluarsa"
 
     # ===== Account Preferences (Barang & Jasa 9-slot, per-item override) =====

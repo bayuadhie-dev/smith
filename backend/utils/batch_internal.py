@@ -18,6 +18,14 @@ class BatchError(ValueError):
     pass
 
 
+def wajib(item):
+    """Does this receipt line wait for QC? Each item decides; unknown items do (owner, 2027-01-01)."""
+    from models.product import Material, Product
+    barang = (db.session.get(Material, item.material_id) if item.material_id
+              else db.session.get(Product, item.product_id) if item.product_id else None)
+    return getattr(barang, 'wajib_batch_qc', True) is not False
+
+
 def menunggu(batch_number):
     return bool(batch_number) and str(batch_number).startswith(AWALAN)
 

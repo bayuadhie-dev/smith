@@ -154,3 +154,24 @@ def test_a_request_says_why_visible_stock_cannot_be_approved(g):
     assert isi(g, (tunggu(g)[0]['id'], 'FSN-9')).status_code == 200
     r = g['c'].put(url, headers=g['h'])
     assert r.status_code == 200, r.get_json()
+
+
+def test_items_marked_free_are_usable_at_once_and_the_rest_still_wait(g):
+    """Owner, 2027-01-01: each item decides; helpers like tape do not wait for QC."""
+    from models.product import Material
+    r = g['c'].put(f"/api/materials/{g['mat']}", headers=g['h'], json={'wajib_batch_qc': False})
+    assert r.status_code == 200, r.get_json()
+    assert g['c'].get(f"/api/materials/{g['mat']}", headers=g['h']).get_json()['material']['wajib_batch_qc'] is False
+    gid = terima(g, 'ISO-1')
+    assert stok(g) == [('ISO-1', None, 100, 'available')] and tunggu(g) == []
+    it, = g['c'].get(f'/api/purchasing/grn/{gid}', headers=g['h']).get_json()['items']
+    assert (it['batch_number'], it['status_batch']) == ('ISO-1', None)
+    r = g['c'].put(f'/api/purchasing/grn/{gid}', headers=g['h'], json={'items': [
+        {'material_id': g['mat'], 'quantity_received': 5, 'quantity_accepted': 5, 'uom': 'KG', 'location_id': g['a'], 'batch_number': 'ISO-2'}]})
+    assert r.status_code == 200, r.get_json()
+    assert ('ISO-2', None, 5, 'available') in stok(g) and tunggu(g) == []
+    assert pindah(g, 50).status_code == 200
+    db.session.get(Material, g['mat']).wajib_batch_qc = True
+    db.session.commit()
+    terima(g, 'ISO-3')
+    assert [b['batch_pemasok'] for b in tunggu(g)] == ['ISO-3']

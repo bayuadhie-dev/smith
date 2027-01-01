@@ -84,7 +84,7 @@ def get_material(material_id):
                 'supplier_id': material.supplier_id,
                 'supplier': material.supplier.company_name if material.supplier else None,
                 'kelompok': material.kelompok,
-                'barcode': material.barcode, 'brand': material.brand, 'require_batch': material.require_batch, 'require_expiry': material.require_expiry,
+                'barcode': material.barcode, 'brand': material.brand, 'require_batch': material.require_batch, 'wajib_batch_qc': material.wajib_batch_qc, 'require_expiry': material.require_expiry,
                 'item_length_m': float(material.item_length_m) if material.item_length_m is not None else None,
                 'item_width_m': float(material.item_width_m) if material.item_width_m is not None else None,
                 'item_height_m': float(material.item_height_m) if material.item_height_m is not None else None,
@@ -192,7 +192,7 @@ def update_material(material_id):
         for _f in ('item_length_m', 'item_width_m', 'item_height_m', 'item_weight_kg'):
             if _f in data:
                 setattr(material, _f, data[_f] if data[_f] not in ('', None) else None)
-        for _f in ('require_batch', 'require_expiry'):
+        for _f in ('require_batch', 'require_expiry', 'wajib_batch_qc'):
             if _f in data:
                 setattr(material, _f, bool(data[_f]))
         if 'erp_approval' in data:

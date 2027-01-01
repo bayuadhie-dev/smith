@@ -142,7 +142,7 @@ def get_materials():
                 'kelompok': m.kelompok,
                 'ppn_code': m.ppn_code,
                 'barcode': m.barcode, 'brand': m.brand,
-                'erp_approval': m.erp_approval,
+                'erp_approval': m.erp_approval, 'wajib_batch_qc': m.wajib_batch_qc,
                 'current_stock': stok.get(m.id, (0.0, 0.0))[0],
                 'reserved_stock': stok.get(m.id, (0.0, 0.0))[1],
                 'min_stock_level': float(m.min_stock_level) if m.min_stock_level else 0,
