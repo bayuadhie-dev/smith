@@ -275,10 +275,10 @@ def _pengguna_aktif(menit):
             'terekam': True,
         })
 
-    # Super admin: tidak ada jejaknya di audit log, jadi dipakai waktu masuk.
+    # Akun yang tidak dicatat: tidak ada jejaknya di audit log, jadi dipakai waktu masuk.
     # last_login sudah jam WIB, berbeda dengan log yang UTC.
     batas_masuk = get_local_now() - timedelta(minutes=menit)
-    for u in User.query.filter(User.is_active.is_(True), User.is_super_admin.is_(True)).all():
+    for u in User.query.filter(User.is_active.is_(True), User.catat_aktivitas.is_(False)).all():
         if u.id in terakhir or not u.last_login or u.last_login < batas_masuk:
             continue
         hasil.append({

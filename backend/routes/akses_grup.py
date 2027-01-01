@@ -2,11 +2,11 @@
 import re
 
 from flask import Blueprint, jsonify, request
-from flask_jwt_extended import jwt_required
+from flask_jwt_extended import get_jwt_identity, jwt_required
 
 from models import db
-from models.user import AccessTrial, Role, User, UserRole
-from utils import akses
+from models.user import AccessTrial, Role, RoleAccessHistory, User, UserRole
+from utils import akses, akses_dampak
 from utils.auth_decorators import require_super_admin
 from utils.timezone import get_local_now
 
@@ -55,7 +55,8 @@ def katalog():
     p = akses.peta()
     return jsonify({
         'submenu': [{'kunci': x['kunci'], 'modul': x['modul'], 'bagian': x['bagian'], 'nama': x['nama'],
-                     'hak': [h for h in akses.HAK if h in p.hak[x['kunci']]]} for x in akses.katalog()],
+                     'hak': [h for h in akses.HAK if h in p.hak[x['kunci']]], 'sendiri': x['kunci'] in akses.SENDIRI}
+                    for x in akses.katalog()],
         'khusus': [{'hak': k, 'nama': v} for k, v in akses.IZIN_KHUSUS.items()],
     })
 
@@ -121,9 +122,18 @@ def _isi(r, data):
     return None
 
 
+class _Batal(Exception):
+    pass
+
+
 def _simpan(r, data, kode):
     try:
-        salah = _isi(r, data)
+        with akses.terekam([r], get_jwt_identity()):
+            salah = _isi(r, data)
+            if salah:
+                raise _Batal(salah)
+    except _Batal as e:
+        salah = str(e)
     except (TypeError, ValueError):
         salah = 'Isian tidak dapat dibaca'
     if salah:
@@ -165,7 +175,8 @@ def mode(gid):
     if baru == 'uji' and r.akses_mode != 'uji':
         ids = [ur.user_id for ur in r.users]
         AccessTrial.query.filter(AccessTrial.user_id.in_(ids)).delete(synchronize_session=False)
-    akses.ganti_mode(r, baru)
+    with akses.terekam([r], get_jwt_identity()):
+        akses.ganti_mode(r, baru)
     db.session.commit()
     return jsonify(_grup(r, True))
 
@@ -196,6 +207,75 @@ def hapus(gid):
         return _salah('Grup tidak ditemukan', 404)
     if any(ur.user and ur.user.is_active for ur in r.users):
         return _salah('Grup masih punya pengguna. Pindahkan penggunanya dulu')
-    r.is_active = False
+    with akses.terekam([r], get_jwt_identity()):
+        r.is_active = False
     db.session.commit()
     return jsonify({'message': 'Grup dihapus'})
+
+
+@akses_grup_bp.route('/<int:gid>/riwayat', methods=['GET'])
+@jwt_required()
+@require_super_admin()
+def riwayat(gid):
+    """Versions of a group, newest first, each with what changed since the one before."""
+    if not _ambil(gid):
+        return _salah('Grup tidak ditemukan', 404)
+    baris = RoleAccessHistory.query.filter_by(role_id=gid).order_by(RoleAccessHistory.id.desc()).limit(101).all()
+    hasil = []
+    for i, b in enumerate(baris[:100]):
+        kini, lama = b.isi, baris[i + 1].isi if i + 1 < len(baris) else None
+        hak, dulu = {tuple(x) for x in kini['hak']}, {tuple(x) for x in lama['hak']} if lama else set()
+        hasil.append({
+            'id': b.id, 'waktu': b.waktu.isoformat() + 'Z', 'oleh': (b.user.full_name or b.user.username) if b.user else None,
+            'awal': bool(kini.get('awal')) or lama is None, 'hak': [list(x) for x in sorted(hak) if akses.sah(*x)], 'jumlah_hak': len(hak),
+            'ditambah': [list(x) for x in sorted(hak - dulu)] if lama else [], 'dicabut': [list(x) for x in sorted(dulu - hak)] if lama else [],
+            'masuk': sorted(set(kini['pengguna']) - set(lama['pengguna'])) if lama else [],
+            'keluar': sorted(set(lama['pengguna']) - set(kini['pengguna'])) if lama else [],
+            'lain': [f'{t}: {dari or "-"} > {ke or "-"}' for t, dari, ke in (
+                ('Nama', lama['nama'], kini['nama']), ('Pemakaian', lama['mode'], kini['mode']),
+                ('Jam', ' sampai '.join(filter(None, lama['jam'])), ' sampai '.join(filter(None, kini['jam'])))) if dari != ke] if lama else [],
+        })
+    return jsonify({'riwayat': hasil})
+
+
+@akses_grup_bp.route('/dampak', methods=['POST'])
+@jwt_required()
+@require_super_admin()
+def dampak():
+    """What a change would stop, without saving it.
+
+    Group: {grup_id, hak?, pengguna?, mode?}. Account: {user_id, role_ids}."""
+    d = request.get_json(silent=True) or {}
+    try:
+        if d.get('user_id'):
+            orang = {int(d['user_id'])}
+            tujuan = {next(iter(orang)): {int(i) for i in d.get('role_ids') or []}}
+            gid = hak = mode = None
+        else:
+            r = _ambil(int(d.get('grup_id') or 0))
+            if not r:
+                return _salah('Grup tidak ditemukan', 404)
+            gid, mode = r.id, d.get('mode') or None
+            hak = None if d.get('hak') is None else {(str(k), str(h)) for k, h in d['hak']}
+            if (mode and mode not in akses.MODE) or (hak and any(not akses.sah(k, h) for k, h in hak)):
+                return _salah('Isian tidak dikenal')
+            kini = {ur.user_id for ur in r.users}
+            minta = kini if d.get('pengguna') is None else {int(i) for i in d['pengguna']}
+            orang, tujuan = kini | minta, {}
+    except (TypeError, ValueError):
+        return _salah('Isian tidak dapat dibaca')
+    grup = {r.id: r for r in Role.query.filter_by(is_active=True)}
+    biasa = {}
+
+    def isi(i, baru=False):
+        k = (i, baru and i == gid)
+        if k not in biasa:
+            biasa[k] = akses_dampak.isi_grup(grup[i], *((hak, mode) if k[1] else ()))
+        return biasa[k]
+
+    perubahan = []
+    for u in User.query.filter(User.id.in_(orang), User.is_active.is_(True), User.is_super_admin.is_(False)):
+        lama = {ur.role_id for ur in u.roles if ur.role_id in grup}
+        baru = (tujuan[u.id] & grup.keys()) if gid is None else (lama | {gid} if u.id in minta else lama - {gid})
+        perubahan.append((u, [isi(i) for i in lama], [isi(i, True) for i in baru]))
+    return jsonify(akses_dampak.hitung(perubahan))

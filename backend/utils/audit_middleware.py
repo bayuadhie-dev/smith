@@ -42,7 +42,10 @@ def get_user_info():
     always False, and the ONLY users actually excluded from audit logging
     were ones literally named "admin". Any real super_admin account with a
     different username (e.g. the developer's own account) was being logged
-    like any other user. Now checks the real `is_super_admin` flag."""
+    like any other user. 
+
+    2027-01-01: decided by users.catat_aktivitas. Only the owner's account is
+    skipped; other super admins are recorded like everyone else."""
     try:
         # Skip JWT verification for OPTIONS requests (CORS preflight)
         if request.method == 'OPTIONS':
@@ -58,8 +61,8 @@ def get_user_info():
 
             user = db.session.get(User, user_id)
             if user:
-                if user.is_super_admin:
-                    return None, True  # user_id, is_super_admin (excluded)
+                if not user.catat_aktivitas:
+                    return None, True  # user_id, excluded
                 return user_id, False
         return None, False
     except Exception as e:
@@ -520,10 +523,10 @@ def audit_log_action(action, resource_type, get_resource_id=None, get_resource_n
                 verify_jwt_in_request(optional=True)
                 user_id = get_jwt_identity()
                 
-                # Skip if super admin (see get_user_info() comment above)
+                # Skip accounts that are not recorded (see get_user_info() above)
                 if user_id:
                     user = db.session.get(User, user_id)
-                    if user and user.is_super_admin:
+                    if user and not user.catat_aktivitas:
                         return f(*args, **kwargs)
                 
                 # Get resource ID

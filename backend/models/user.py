@@ -19,6 +19,8 @@ class User(db.Model):
     is_admin = db.Column(db.Boolean, default=False, nullable=False)  # Staff Admin (Admin Produksi, Admin Gudang)
     is_super_admin = db.Column(db.Boolean, default=False, nullable=False)  # System Administrator (full access)
     last_login = db.Column(db.DateTime, nullable=True)
+    # False = the audit trail skips this account (the owner's own; set by migration, no screen changes it).
+    catat_aktivitas = db.Column(db.Boolean, default=True, nullable=False, server_default='true')
     must_change_password = db.Column(db.Boolean, default=False, nullable=False, server_default='false')
     created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
@@ -151,6 +153,19 @@ class RoleAccess(db.Model):
     hak = db.Column(db.String(40), nullable=False)
 
     __table_args__ = (db.UniqueConstraint('role_id', 'kunci', 'hak', name='unique_role_access'),)
+
+
+class RoleAccessHistory(db.Model):
+    """What a group looked like after each change. See riwayat in utils/akses.py."""
+    __tablename__ = 'role_access_history'
+
+    id = db.Column(db.Integer, primary_key=True)
+    role_id = db.Column(db.Integer, db.ForeignKey('roles.id', ondelete='CASCADE'), nullable=False, index=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='SET NULL'), nullable=True)
+    waktu = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    isi = db.Column(db.JSON, nullable=False)
+
+    user = db.relationship('User')
 
 
 class AccessTrial(db.Model):

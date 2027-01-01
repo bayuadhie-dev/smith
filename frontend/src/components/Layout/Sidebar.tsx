@@ -67,7 +67,9 @@ import {
   MagnifyingGlassIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
-  ArrowUturnLeftIcon
+  ArrowUturnLeftIcon,
+  KeyIcon,
+  LinkIcon,
 } from '@heroicons/react/24/outline'
 import clsx from 'clsx'
 import axiosInstance from '../../utils/axiosConfig'
@@ -686,14 +688,23 @@ function SidebarContent({ collapsed = false, onToggleCollapse }: { collapsed?: b
             { name: 'Kelola Manual', href: '/app/manual/admin', icon: Cog6ToothIcon, superAdminOnly: true },
           ]
         },
-        { name: 'Preferensi Akun', href: '/app/settings/account-preferences', icon: Cog6ToothIcon, adminOnly: true },
-        { name: 'Accurate Integration', href: '/app/integration/accurate', icon: ArrowPathIcon, adminOnly: true },
-        { name: 'Pengaturan Sistem', href: '/app/settings', icon: Cog6ToothIcon, permission: 'settings', superAdminOnly: true },
-        { name: 'Pengguna', description: 'Akun yang boleh masuk dan Akses Grup yang dipakainya', href: '/app/settings/pengguna', icon: UsersIcon, superAdminOnly: true },
-        { name: 'Akses Grup', description: 'Siapa boleh membuka, membuat, mengubah, menghapus apa, per submenu', href: '/app/settings/akses-grup', icon: Cog6ToothIcon, superAdminOnly: true },
-        { name: 'Konfigurasi Approval', description: 'Siapa me-review dan menyetujui per jenis transaksi, plus pemisahan tugas', href: '/app/settings/approval-config', icon: Cog6ToothIcon, permission: 'settings', superAdminOnly: true },
-        { name: 'Laporan Pemisahan Tugas', description: 'Akun yang bisa mengajukan sekaligus meloloskan, dan dokumen yang disetujui pengajunya sendiri', href: '/app/settings/sod-report', icon: Cog6ToothIcon, permission: 'settings', superAdminOnly: true },
-        { name: 'Tautan Pengawasan Ethanol', description: 'Salin atau ganti tautan kartu ethanol untuk Bea Cukai', href: '/app/settings/tautan-ethanol', icon: Cog6ToothIcon, permission: 'settings', superAdminOnly: true },
+        // Tiap baris tetap menulis superAdminOnly/adminOnly sendiri; aksesKatalog.test.ts membacanya per baris.
+        {
+          name: 'Pengaturan',
+          icon: Cog6ToothIcon,
+          adminOnly: true,
+          children: [
+            { name: 'Pengaturan Umum', description: 'Profil perusahaan, sistem, keamanan, notifikasi, email, dan cadangan data', href: '/app/settings', icon: Cog6ToothIcon, permission: 'settings', superAdminOnly: true },
+            { name: 'Pengguna', description: 'Akun yang boleh masuk dan Akses Grup yang dipakainya', href: '/app/settings/pengguna', icon: UsersIcon, superAdminOnly: true },
+            { name: 'Akses Grup', description: 'Siapa boleh membuka, membuat, mengubah, menghapus apa, per submenu', href: '/app/settings/akses-grup', icon: KeyIcon, superAdminOnly: true },
+            { name: 'Konfigurasi Approval', description: 'Siapa me-review dan menyetujui per jenis transaksi, plus pemisahan tugas', href: '/app/settings/approval-config', icon: DocumentCheckIcon, permission: 'settings', superAdminOnly: true },
+            { name: 'Laporan Pemisahan Tugas', description: 'Akun yang bisa mengajukan sekaligus meloloskan, dan dokumen yang disetujui pengajunya sendiri', href: '/app/settings/sod-report', icon: ScaleIcon, permission: 'settings', superAdminOnly: true },
+            { name: 'Jejak Audit', description: 'Siapa melakukan apa dan kapan', href: '/app/settings/audit-trail', icon: ClipboardDocumentListIcon, superAdminOnly: true },
+            { name: 'Preferensi Akun', href: '/app/settings/account-preferences', icon: BookOpenIcon, adminOnly: true },
+            { name: 'Accurate Integration', href: '/app/integration/accurate', icon: ArrowPathIcon, adminOnly: true },
+            { name: 'Tautan Pengawasan Ethanol', description: 'Salin atau ganti tautan kartu ethanol untuk Bea Cukai', href: '/app/settings/tautan-ethanol', icon: LinkIcon, permission: 'settings', superAdminOnly: true },
+          ]
+        },
       ]
     }
   ]

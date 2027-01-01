@@ -334,6 +334,7 @@ def get_users():
                 'is_active': u.is_active,
                 'is_admin': u.is_admin,
                 'is_super_admin': u.is_super_admin,
+                'catat_aktivitas': u.catat_aktivitas,
                 'phone': u.phone,
                 'department': u.department,
                 'position': u.position,
@@ -490,9 +491,12 @@ def create_user():
         role_ids = data.get('role_ids') or []
         if role_ids:
             from models.user import Role, UserRole
-            sah = {r.id for r in Role.query.filter(Role.id.in_(role_ids), Role.is_active.is_(True)).all()}
-            for rid in sah:
-                db.session.add(UserRole(user_id=new_user.id, role_id=rid))
+            from utils.akses import terekam
+            grup = Role.query.filter(Role.id.in_(role_ids), Role.is_active.is_(True)).all()
+            sah = {r.id for r in grup}
+            with terekam(grup, get_jwt_identity()):
+                for rid in sah:
+                    db.session.add(UserRole(user_id=new_user.id, role_id=rid))
         db.session.commit()
         
         return jsonify({
@@ -577,13 +581,17 @@ def update_user(user_id):
         # Groups are saved together with the account. Links to inactive groups stay as they are.
         if 'role_ids' in data:
             from models import UserRole
+            from utils.akses import terekam
             diminta = set(data['role_ids'] or [])
-            aktif = {r.id for r in Role.query.filter(Role.is_active.is_(True)).all()}
+            aktif = {r.id: r for r in Role.query.filter(Role.is_active.is_(True)).all()}
             punya = {ur.role_id: ur for ur in UserRole.query.filter_by(user_id=user.id).all()}
-            for rid in (aktif & punya.keys()) - diminta:
-                db.session.delete(punya[rid])
-            for rid in (aktif & diminta) - punya.keys():
-                db.session.add(UserRole(user_id=user.id, role_id=rid))
+            berubah = (punya.keys() ^ diminta) & aktif.keys()
+            with terekam([aktif[i] for i in berubah], get_jwt_identity()):
+                for rid in berubah:
+                    if rid in punya:
+                        db.session.delete(punya[rid])
+                    else:
+                        db.session.add(UserRole(user_id=user.id, role_id=rid))
 
         user.updated_at = get_local_now()
         db.session.commit()

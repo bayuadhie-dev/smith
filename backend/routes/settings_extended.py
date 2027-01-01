@@ -248,7 +248,7 @@ def get_audit_logs():
 
         # Build query - exclude super_admin users (see docstring above)
         query = AuditLog.query.join(User, AuditLog.user_id == User.id).filter(
-            User.is_super_admin == False
+            User.catat_aktivitas.is_(True)
         )
         
         # Apply filters
@@ -334,7 +334,7 @@ def export_audit_logs():
 
         # Build query - exclude super_admin users
         query = AuditLog.query.join(User, AuditLog.user_id == User.id).filter(
-            User.is_super_admin == False
+            User.catat_aktivitas.is_(True)
         )
         
         # Apply filters
@@ -388,7 +388,7 @@ def get_audit_logs_summary():
         today_start = get_local_today()
         week_start = today_start - timedelta(days=7)
 
-        base = AuditLog.query.join(User, AuditLog.user_id == User.id).filter(User.is_super_admin == False)
+        base = AuditLog.query.join(User, AuditLog.user_id == User.id).filter(User.catat_aktivitas.is_(True))
 
         today_count = base.filter(AuditLog.timestamp >= today_start).count()
         week_count = base.filter(AuditLog.timestamp >= week_start).count()

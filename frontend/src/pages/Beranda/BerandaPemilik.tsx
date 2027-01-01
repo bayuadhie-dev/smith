@@ -241,8 +241,8 @@ export default function BerandaPemilik() {
             </ul>
           )}
           <p className="mt-3 text-[11px] text-gray-400">
-            Diperbarui tiap {DETIK_AKTIF} detik. Gerakan akun super admin memang tidak direkam,
-            jadi mereka hanya terlihat dari waktu masuk terakhirnya.
+            Diperbarui tiap {DETIK_AKTIF} detik. Gerakan akunmu sendiri memang tidak direkam,
+            jadi hanya terlihat dari waktu masuk terakhir.
           </p>
         </section>
       </div>
@@ -479,7 +479,7 @@ function DaftarKesalahan() {
             </div>
           )}
           <p className="mt-3 text-[11px] text-gray-400">
-            Gerakan akun super admin tidak direkam, jadi kesalahan yang hanya dialami akun super admin tidak muncul di sini.
+            Gerakan akunmu sendiri tidak direkam, jadi kesalahan yang hanya kamu alami tidak muncul di sini.
           </p>
         </section>
       )}

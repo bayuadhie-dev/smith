@@ -1,5 +1,6 @@
 from flask import Blueprint, request, jsonify
 from flask_jwt_extended import jwt_required, get_jwt_identity
+from utils.akses import saring_sendiri
 from utils.auth_decorators import require_permission
 from utils.sod import langgar_sendiri
 from datetime import datetime, date
@@ -188,7 +189,7 @@ def list_prs():
         requested_by = request.args.get('requested_by', type=int)
         search = request.args.get('search', '').strip()
 
-        q = PurchaseRequisition.query
+        q = saring_sendiri(PurchaseRequisition.query, 'purchasing/requisitions')
         if status:
             q = q.filter(PurchaseRequisition.status == status)
         if priority:

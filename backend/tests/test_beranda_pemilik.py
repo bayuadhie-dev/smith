@@ -147,11 +147,12 @@ def test_jendela_waktu_dihormati(client, db_session, pemilik, test_user):
     assert any(p['username'] == test_user.username for p in lebar['pengguna'])
 
 
-def test_super_admin_lain_muncul_apa_adanya(client, db_session, pemilik, super_admin_lain):
-    """Gerakan super admin memang tidak direkam audit log. Daripada seolah tidak
-    ada, dia tetap muncul lewat waktu masuk dan ditandai tidak terekam."""
+def test_akun_yang_tidak_dicatat_muncul_apa_adanya(client, db_session, pemilik, super_admin_lain):
+    """Akun yang dikecualikan dari audit log tidak boleh seolah tidak ada: dia
+    tetap muncul lewat waktu masuk dan ditandai tidak terekam."""
     from utils.timezone import get_local_now
     super_admin_lain.last_login = get_local_now() - timedelta(minutes=2)   # jam WIB, seperti saat masuk sungguhan
+    super_admin_lain.catat_aktivitas = False
     db_session.commit()
 
     d = client.get('/api/beranda-pemilik/pengguna-aktif',
@@ -160,6 +161,13 @@ def test_super_admin_lain_muncul_apa_adanya(client, db_session, pemilik, super_a
     baris = next(p for p in d['pengguna'] if p['username'] == 'internalaudit')
     assert baris['terekam'] is False
     assert 'tidak direkam' in baris['sedang']
+
+
+def test_super_admin_lain_terekam_seperti_pengguna_biasa(client, db_session, pemilik, super_admin_lain):
+    client.get('/api/sales/orders', headers=_token(client, super_admin_lain.username))
+    d = client.get('/api/beranda-pemilik/pengguna-aktif',
+                   headers=_token(client, pemilik.username)).get_json()
+    assert next(p for p in d['pengguna'] if p['username'] == 'internalaudit')['terekam'] is True
 
 
 def test_lubang_data_menyebut_jumlah_dan_alasannya(client, db_session, pemilik, test_material):

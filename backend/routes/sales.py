@@ -2,6 +2,7 @@ from flask import Blueprint, request, jsonify, abort, current_app
 from flask_jwt_extended import jwt_required, get_jwt_identity
 from models import db, Customer, SalesOrder, SalesOrderItem, ForecastHeader, ForecastLine, ForecastLineConversion, ForecastLineMonth, Product, Notification
 from utils.i18n import success_response, error_response, get_message
+from utils.akses import saring_sendiri
 from utils.auth_decorators import require_permission
 from models.sales import (
     Lead, Opportunity, SalesPipeline, PipelineStage, CustomerContact,
@@ -481,6 +482,7 @@ def get_orders():
             joinedload(SalesOrder.customer),
             selectinload(SalesOrder.items)
         )
+        query = saring_sendiri(query, 'sales/orders')
         
         if status:
             query = query.filter_by(status=status)
@@ -2313,7 +2315,7 @@ def get_quotations():
         status = request.args.get('status', '')
         customer_id = request.args.get('customer_id', type=int)
 
-        query = Quotation.query
+        query = saring_sendiri(Quotation.query, 'sales/quotations')
         if search:
             query = query.join(Customer, Quotation.customer_id == Customer.id).filter(or_(
                 Quotation.quote_number.ilike(f'%{search}%'), Customer.company_name.ilike(f'%{search}%')))

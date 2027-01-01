@@ -20,6 +20,7 @@ import json
 import os
 import re
 from collections import defaultdict
+from contextlib import contextmanager
 from datetime import datetime
 from functools import lru_cache
 
@@ -202,12 +203,15 @@ def menu_user(user):
 
 def putusan(user, metode, rute):
     """True/False when the catalog knows this function, None when it does not."""
+    return putusan_hak(hak_user(user), metode, rute)
+
+
+def putusan_hak(hak, metode, rute):
     p = peta()
     sel = p.sel.get((metode, rute))
     dukung = p.pendukung.get((metode, rute))
     if not sel and not dukung:
         return None
-    hak = hak_user(user)
     if any((KHUSUS, i) in hak for i in p.izin.get((metode, rute), ())):
         return True
     if sel and sel & hak:
@@ -223,11 +227,60 @@ def periksa(user, izin_lama_lolos):
         return izin_lama_lolos
     if model_baru(user):
         p = putusan(user, request.method, request.url_rule.rule)
-        return izin_lama_lolos if p is None else p
+        return (izin_lama_lolos if p is None else p) and not milik_orang_lain(user)
     if izin_lama_lolos and dalam_uji(user):
         if putusan(user, request.method, request.url_rule.rule) is False:
             _catat_uji(user)
     return izin_lama_lolos
+
+
+# --- only your own transactions ----------------------------------------------
+# As in Accurate: Buat, Ubah or Hapus without Lihat means "your own documents only".
+# Whoever approves or processes a document has to see everybody's.
+
+SENDIRI = {
+    'sales/quotations': ('models.sales', 'Quotation', 'prepared_by', '/api/sales/quotations/<int:'),
+    'sales/orders': ('models.sales', 'SalesOrder', 'created_by', '/api/sales/orders/<int:'),
+    'purchasing/requisitions': ('models.purchasing', 'PurchaseRequisition', 'requested_by', '/api/purchasing/purchase-requisitions/<int:'),
+}
+
+
+def hanya_sendiri(user, kunci):
+    if not user or user.is_super_admin or not model_baru(user):
+        return False
+    punya = {h for k, h in hak_user(user) if k == kunci}
+    return bool(punya & {'buat', 'ubah', 'hapus'}) and not punya & {'lihat', 'setujui', 'proses'}
+
+
+def _model_sendiri(kunci):
+    from importlib import import_module
+    modul, kelas, kolom, _awal = SENDIRI[kunci]
+    model = getattr(import_module(modul), kelas)
+    return model, getattr(model, kolom)
+
+
+def saring_sendiri(query, kunci):
+    """Narrow a list to the current user's own documents when that is all they may see."""
+    from flask_jwt_extended import get_jwt_identity
+    from models.user import User
+    user = db.session.get(User, int(get_jwt_identity()))
+    return query.filter(_model_sendiri(kunci)[1] == user.id) if hanya_sendiri(user, kunci) else query
+
+
+def milik_orang_lain(user):
+    """True when this request opens, changes or prints a document the user may not see."""
+    rute, isi = request.url_rule.rule, request.view_args or {}
+    nomor = next((v for v in isi.values() if isinstance(v, int)), None)
+    if nomor is None:
+        return False
+    bagian = rute.split('/')
+    cetak = CETAK.get(bagian[3]) if len(bagian) > 3 and bagian[2] == 'documents' else None
+    for kunci, (_m, _k, _c, awal) in SENDIRI.items():
+        if (kunci == cetak or rute.startswith(awal)) and hanya_sendiri(user, kunci):
+            model, kolom = _model_sendiri(kunci)
+            pemilik = db.session.query(kolom).filter(model.id == nomor).first()
+            return pemilik is not None and pemilik[0] != user.id
+    return False
 
 
 def nama_submenu(metode, rute):
@@ -352,3 +405,35 @@ def ganti_mode(role, mode):
             role.izin_lama = None
         role.akses_mode = mode
     db.session.expire(role, ['permissions'])
+
+
+# --- history of a group ------------------------------------------------------
+
+def potret(role):
+    from models.user import RoleAccess, User, UserRole
+    db.session.flush()
+    orang = (db.session.query(User.username).join(UserRole, UserRole.user_id == User.id)
+             .filter(UserRole.role_id == role.id).order_by(User.username))
+    return {'nama': role.name, 'mode': role.akses_mode, 'jam': [role.jam_mulai, role.jam_selesai], 'aktif': bool(role.is_active),
+            'pengguna': [u for u, in orang],
+            'hak': sorted([k, h] for k, h in db.session.query(RoleAccess.kunci, RoleAccess.hak).filter_by(role_id=role.id))}
+
+
+@contextmanager
+def terekam(roles, pelaku_id):
+    """Keep what the groups looked like before and after the block. The caller commits."""
+    from models.user import RoleAccessHistory, User
+    roles = [r for r in roles if r]
+    lama = {r.id: potret(r) for r in roles if r.id}
+    yield
+    pelaku = db.session.get(User, int(pelaku_id)) if pelaku_id else None
+    oleh = pelaku.id if pelaku and pelaku.catat_aktivitas else None
+    kini = datetime.utcnow()
+    for r in roles:
+        baru = potret(r)
+        if baru == lama.get(r.id):
+            continue
+        if r.id in lama and not RoleAccessHistory.query.filter_by(role_id=r.id).first():
+            db.session.add(RoleAccessHistory(role_id=r.id, user_id=None, waktu=r.updated_at or kini, isi={**lama[r.id], 'awal': True}))
+            db.session.flush()
+        db.session.add(RoleAccessHistory(role_id=r.id, user_id=oleh, waktu=kini, isi=baru))
